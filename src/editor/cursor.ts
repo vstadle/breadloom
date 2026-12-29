@@ -7,7 +7,7 @@ import { editInline, reveal, seenDoc, select, toScreen, toWorld, useEditor } fro
 import { hitWiring, terminalNear } from '../wiring/edit.ts'
 import { legsOf } from '../wiring/footprints.ts'
 import { nameOf } from '../wiring/words.ts'
-import { nudge, pointer } from './actions.ts'
+import { nudge, onlyWires, pointer } from './actions.ts'
 
 /** The sheet without a mouse: a cursor stands for the pointer, and Enter for its button. */
 
@@ -58,7 +58,9 @@ const placeOf = (doc: SchematicDoc, id: Id): Point | undefined => (onWiring() ? 
 /** Arrows: move what is selected, otherwise the cursor. */
 export function arrow(x: number, y: number, far: boolean): void {
   const { doc, cursor, mode, selection } = get()
-  const by = { x: x * (far ? 10 : 2), y: y * (far ? 10 : 2) }
+  // Parts go from hole to hole, wires can stop in between.
+  const step = (far ? 5 : 1) * (mode.type === 'idle' && onlyWires(doc, selection) ? 1 : 2)
+  const by = { x: x * step, y: y * step }
   if (mode.type === 'idle' && selection.size) {
     focusSheet()
     const id = [...selection][0]!

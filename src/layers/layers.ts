@@ -1,10 +1,12 @@
 import { defOf } from '../catalog/index.ts'
-import type { Component, Id, SchematicDoc } from '../core/types.ts'
+import type { Component, Id, SchematicDoc, Wire } from '../core/types.ts'
 import { newId } from '../core/wires.ts'
+import { allWires, changeWires, groupOf, membersOf, wireOf } from './groups.ts'
 
 /**
  * Layers split a circuit into parts to look at one by one: the soil sensor and its converter, the LED… A part belongs to
- * one layer at most. Wires, names and power symbols belong to none: they follow the parts they join (see seen.ts).
+ * one layer at most. A wire follows the parts it joins, unless a layer was chosen for it or for its group. Names and power
+ * symbols always follow (see seen.ts).
  * Layers change nothing to the circuit: nets, alerts, simulation and KiCad export ignore them.
  */
 export type Level = 'full' | 'faint' | 'hidden'
@@ -20,9 +22,19 @@ export const NO_LAYER = ''
 /** Power symbols only exist on the schematic: they name a net, they aren't parts to buy. */
 export const isReal = (doc: SchematicDoc, c: Component): boolean => !defOf(doc, c.kind).netName
 
+const exists = (doc: SchematicDoc, layer: string): boolean => layer === NO_LAYER || doc.layers.some((l) => l.id === layer)
+
+/** Layer chosen for a wire, or for its group. Undefined when it follows the parts it joins. */
+export function chosenLayer(doc: SchematicDoc, w: Wire): string | undefined {
+  const layer = w.group === undefined ? w.layer : groupOf(doc, w)?.layer
+  return layer !== undefined && exists(doc, layer) ? layer : undefined
+}
+
+/** Layer of a part, or the one chosen for a wire. */
 export function layerOf(doc: SchematicDoc, id: Id): string {
-  const layer = doc.components[id]?.layer
-  return layer && doc.layers.some((l) => l.id === layer) ? layer : NO_LAYER
+  const wire = wireOf(doc, id)
+  const layer = wire ? chosenLayer(doc, wire) : doc.components[id]?.layer
+  return layer && exists(doc, layer) ? layer : NO_LAYER
 }
 
 /** Every layer that has a row in the panel, the parts without a layer last. */
@@ -32,20 +44,45 @@ export const layerIds = (doc: SchematicDoc): string[] => [...doc.layers.map((l) 
 export const partsOf = (doc: SchematicDoc, layer: string): Id[] =>
   Object.values(doc.components).filter((c) => isReal(doc, c) && layerOf(doc, c.id) === layer).map((c) => c.id)
 
-/** Moves the real parts among `ids` to a layer. */
-export function moveToLayer(doc: SchematicDoc, ids: Iterable<Id>, layer: string): SchematicDoc {
+/**
+ * Moves parts, wires and groups of wires to a layer. Null lets the wires follow their parts again. A wire that goes without
+ * the rest of its group leaves it.
+ */
+export function moveToLayer(doc: SchematicDoc, ids: Iterable<Id>, layer: string | null): SchematicDoc {
+  const chosen = new Set(ids)
+  const place = <T extends { readonly layer?: string }>(item: T): T => {
+    if (item.layer === (layer ?? undefined)) return item
+    const { layer: _, ...rest } = item
+    return (layer === null ? rest : { ...rest, layer }) as T
+  }
+  const whole = new Set(doc.groups.filter((g) => chosen.has(g.id) || membersOf(doc, g.id).every((id) => chosen.has(id))).map((g) => g.id))
+  const groups = doc.groups.map((g) => (whole.has(g.id) ? place(g) : g))
+  let next = groups.some((g, i) => g !== doc.groups[i]) ? { ...doc, groups } : doc
+  next = changeWires(next, (w) => {
+    if (!chosen.has(w.id) || (w.group !== undefined && whole.has(w.group))) return w
+    const { group: _, ...alone } = w
+    return place(w.group === undefined ? w : alone as typeof w)
+  })
+  if (layer === null) return next
   const moved: Record<Id, Component> = {}
-  for (const id of ids) {
+  for (const id of chosen) {
     const c = doc.components[id]
     if (!c || !isReal(doc, c) || layerOf(doc, id) === layer) continue
     const { layer: _, ...rest } = c
     moved[id] = layer === NO_LAYER ? rest : { ...rest, layer }
   }
-  return Object.keys(moved).length ? { ...doc, components: { ...doc.components, ...moved } } : doc
+  return Object.keys(moved).length ? { ...next, components: { ...next.components, ...moved } } : next
+}
+
+/** What a selection sends to a layer: its parts, and their wires follow. Its wires only when it holds nothing else. */
+export function movable(doc: SchematicDoc, ids: Iterable<Id>): Id[] {
+  const all = [...ids]
+  const parts = all.filter((id) => doc.components[id] && isReal(doc, doc.components[id]))
+  return parts.length ? parts : all.filter((id) => wireOf(doc, id))
 }
 
 export const MAX_LAYER_NAME = 60
-const cleanName = (name: string): string => name.trim().slice(0, MAX_LAYER_NAME)
+export const cleanName = (name: string): string => name.trim().slice(0, MAX_LAYER_NAME)
 
 /** Adds a layer, with some parts in it already. */
 export function addLayer(doc: SchematicDoc, ids: Iterable<Id> = [], name = ''): { doc: SchematicDoc; id: Id } {
@@ -61,9 +98,10 @@ export function renameLayer(doc: SchematicDoc, id: Id, name: string): SchematicD
   return !clean || !layer || layer.name === clean ? doc : { ...doc, layers: doc.layers.map((l) => (l === layer ? { ...l, name: clean } : l)) }
 }
 
-/** Removes a layer. Its parts stay in the circuit, without a layer. */
+/** Removes a layer. Its parts stay in the circuit, without a layer, and its wires follow their parts again. */
 export function removeLayer(doc: SchematicDoc, id: Id): SchematicDoc {
-  const freed = moveToLayer(doc, partsOf(doc, id), NO_LAYER)
+  const wires = allWires(doc).filter((w) => w.group === undefined && w.layer === id).map((w) => w.id)
+  const freed = moveToLayer(moveToLayer(doc, partsOf(doc, id), NO_LAYER), [...wires, ...doc.groups.filter((g) => g.layer === id).map((g) => g.id)], null)
   return { ...freed, layers: freed.layers.filter((l) => l.id !== id) }
 }
 
@@ -80,7 +118,7 @@ export const around = (doc: SchematicDoc, layer: string, others: Level): Levels 
 /** The level shared by all the layers but this one, when it is itself fully shown. Null when there is no such pattern. */
 export function othersLevel(doc: SchematicDoc, layer: string, levels: Levels): Level | null {
   if (levelOf(levels, layer) !== 'full') return null
-  const found = new Set(layerIds(doc).filter((id) => id !== layer && (id !== NO_LAYER || partsOf(doc, id).length)).map((id) => levelOf(levels, id)))
+  const found = new Set(layerIds(doc).filter((id) => id !== layer && (id !== NO_LAYER || partsOf(doc, id).length > 0 || allWires(doc).some((w) => chosenLayer(doc, w) === id))).map((id) => levelOf(levels, id)))
   return found.size > 1 ? null : [...found][0] ?? 'full'
 }
 

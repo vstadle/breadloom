@@ -1,9 +1,10 @@
 import { useMemo, useRef, useState } from 'react'
 import { defOf, MAX_CONNECTOR_PINS } from '../catalog/index.ts'
 import { computeNets, pinKey, type Net, type Netlist } from '../core/nets.ts'
-import type { Component, Id, SchematicDoc, Wire } from '../core/types.ts'
-import { bringToFront, describe, duplicate, labelAt, mirror, remove, renameNet, rotate, setRef, setValue } from '../editor/actions.ts'
-import { isReal, layerOf, moveToLayer, NO_LAYER } from '../layers/layers.ts'
+import type { Component, Id, SchematicDoc, Wire, WireGroup } from '../core/types.ts'
+import { bringToFront, describe, duplicate, groupSelection, labelAt, mirror, remove, renameNet, rotate, setRef, setValue, ungroupSelection } from '../editor/actions.ts'
+import { groupOf, membersOf, renameGroup, wireOf } from '../layers/groups.ts'
+import { chosenLayer, layerOf, movable, moveToLayer, NO_LAYER } from '../layers/layers.ts'
 import { commit, select, useEditor } from '../store/editor.ts'
 import { WIRE_COLORS } from '../wiring/colors.ts'
 import { BOARDS } from '../wiring/boards.ts'
@@ -150,14 +151,14 @@ function WirePanel({ wire, nets, sim }: { wire: Wire; nets: Netlist; sim: Simula
 }
 
 /** Wires of the wiring view: their color, and what they connect. */
-function JumperPanel({ doc, ids, sim }: { doc: SchematicDoc; ids: ReadonlySet<Id>; sim: Simulation | null }) {
+function JumperPanel({ doc, ids, title, sim }: { doc: SchematicDoc; ids: ReadonlySet<Id>; title: string; sim: Simulation | null }) {
   const wires = [...ids].map((id) => doc.wiring.wires[id]!)
   const nets = wiringNets(doc)
   const legs = wires.length === 1 ? nets.pinsOf.get(nets.ofWire.get(wires[0]!.id)!) ?? [] : []
   const pins = [...new Map(legs.map((l) => [pinKey(l.component, l.pin), l])).values()]
   return (
     <>
-      <h2>{wires.length > 1 ? `${wires.length} fils` : 'Fil'}</h2>
+      <h2>{title}</h2>
       {legs[0] && <Volts sim={sim} net={computeNets(doc).ofPin.get(pinKey(legs[0].component, legs[0].pin))} />}
       <div className="swatches" role="group" aria-label="Couleur du fil">
         {Object.entries(WIRE_COLORS).map(([name, c]) => (
@@ -171,6 +172,31 @@ function JumperPanel({ doc, ids, sim }: { doc: SchematicDoc; ids: ReadonlySet<Id
         </ul>
       )}
     </>
+  )
+}
+
+/** Group that the selected wires make up, all of it and nothing else. */
+function wholeGroup(doc: SchematicDoc, wires: readonly Wire[]): WireGroup | undefined {
+  const group = wires[0] && groupOf(doc, wires[0])
+  return group && wires.every((w) => w.group === group.id) && membersOf(doc, group.id).length === wires.length ? group : undefined
+}
+
+/** No layer chosen: the wires follow the parts they join. */
+const FOLLOWS = 'follows'
+
+/** Layer of the selected parts, or of the selected wires when there is no part among them. */
+function LayerField({ doc, ids }: { doc: SchematicDoc; ids: readonly Id[] }) {
+  const wires = ids.every((id) => wireOf(doc, id))
+  const layers = [...new Set(ids.map((id) => (wires ? chosenLayer(doc, wireOf(doc, id)!) ?? FOLLOWS : layerOf(doc, id))))]
+  return (
+    <label className="form-row"><span>Calque</span>
+      <select value={layers.length > 1 ? 'several' : layers[0]} onChange={(e) => commit(moveToLayer(doc, ids, e.target.value === FOLLOWS ? null : e.target.value))}>
+        {layers.length > 1 && <option value="several" disabled>Plusieurs</option>}
+        {wires && <option value={FOLLOWS}>Suit les composants</option>}
+        <option value={NO_LAYER}>Sans calque</option>
+        {doc.layers.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+      </select>
+    </label>
   )
 }
 
@@ -194,24 +220,29 @@ export function Inspector() {
   const inFront = parts.every((id) => isFront(doc, id))
   const allJumpers = [...selection].every((id) => doc.wiring.wires[id])
   const hasParts = [...selection].some((id) => doc.components[id] || doc.wiring.boards[id])
-  const layers = doc.layers.length ? [...new Set([...selection].filter((id) => doc.components[id] && isReal(doc, doc.components[id])).map((id) => layerOf(doc, id)))] : []
+  const wires = [...selection].flatMap((id) => wireOf(doc, id) ?? [])
+  const onlyWires = wires.length === selection.size
+  const group = onlyWires ? wholeGroup(doc, wires) : undefined
+  const grouped = onlyWires ? wires.filter((w) => groupOf(doc, w)) : []
+  const wireTitle = wires.length === 1 ? 'Fil' : group?.name ?? `${wires.length} fils`
+  const layered = doc.layers.length ? movable(doc, selection) : []
   return (
     <aside className="inspector" aria-label="Sélection">
       {component ? <ComponentPanel doc={doc} c={component} nets={nets} sim={sim} />
-        : allJumpers ? <JumperPanel doc={doc} ids={selection} sim={sim} />
+        : allJumpers ? <JumperPanel doc={doc} ids={selection} title={wireTitle} sim={sim} />
         : board ? <><h2>{BOARDS[board.kind].name}</h2><p className="note">Les cinq trous d’une même colonne sont reliés.{BOARDS[board.kind].rails.length > 0 && ' Les rails + et − le sont sur toute la longueur.'}</p></>
         : wire ? <WirePanel wire={wire} nets={nets} sim={sim} />
+        : onlyWires ? <h2>{wireTitle}</h2>
         : label ? <><h2>Étiquette</h2><TextField key={label.id} label="Nom du fil" value={label.name} onApply={(v) => { renameNet(label.pos, v); return null }} /></>
         : <h2>{selection.size > 1 ? `${selection.size} éléments` : 'Broche non utilisée'}</h2>}
-      {layers.length > 0 && (
-        <label className="form-row"><span>Calque</span>
-          <select value={layers.length > 1 ? 'several' : layers[0]} onChange={(e) => commit(moveToLayer(doc, selection, e.target.value))}>
-            {layers.length > 1 && <option value="several" disabled>Plusieurs</option>}
-            <option value={NO_LAYER}>Sans calque</option>
-            {doc.layers.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
-          </select>
-        </label>
+      {group && (
+        <TextField key={group.id} label="Groupe" value={group.name} onApply={(v) => {
+          if (!v.trim()) return 'Donne un nom au groupe'
+          commit(renameGroup(doc, group.id, v))
+          return null
+        }} />
       )}
+      {layered.length > 0 && <LayerField doc={doc} ids={layered} />}
       <div className="actions">
         {hasParts && <button type="button" onClick={rotate} title="Tourner (R)"><Icon name="rotate" /> Tourner</button>}
         {hasParts && !wiring && <button type="button" onClick={mirror} title="Miroir (M)"><Icon name="mirror" /> Miroir</button>}
@@ -219,6 +250,12 @@ export function Inspector() {
         {parts.length > 0 && (
           <button type="button" className="wide" onClick={() => bringToFront(!inFront)} title={inFront ? 'Les fils passeront devant' : 'Les fils passeront derrière'}>
             <Icon name="layers" /> {inFront ? 'Mettre à l’arrière-plan' : 'Mettre au premier plan'}
+          </button>
+        )}
+        {onlyWires && wires.length > 1 && !group && <button type="button" className="wide" onClick={groupSelection} title="Un clic les prendra ensuite tous (Ctrl + G)"><Icon name="wire" /> Grouper les fils</button>}
+        {grouped.length > 0 && (
+          <button type="button" className="wide" onClick={ungroupSelection} title={`${group ? 'Les fils restent en place' : 'Les autres fils restent groupés'} (Ctrl + Maj + G)`}>
+            <Icon name="ungroup" /> {group ? 'Dissocier le groupe' : 'Retirer du groupe'}
           </button>
         )}
         <button type="button" className="danger" onClick={remove} title="Supprimer (Suppr)"><Icon name="trash" /> Supprimer</button>

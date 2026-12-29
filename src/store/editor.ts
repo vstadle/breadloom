@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { Id, ModuleDef, Point, Rect, Rot, SchematicDoc } from '../core/types.ts'
 import { docBounds, dropUnusedModules, emptyDoc, isTangled } from '../core/commands.ts'
 import { describePart } from '../catalog/index.ts'
+import { dropEmptyGroups } from '../layers/groups.ts'
 import { ALL_SHOWN, around, joinLayer, layerOf, levelOf, NO_LAYER, othersLevel, type Level, type Levels } from '../layers/layers.ts'
 import { seenOf } from '../layers/seen.ts'
 import { newContacts, selfShorts, wiringBounds } from '../wiring/edit.ts'
@@ -175,7 +176,7 @@ export function commitMove(before: SchematicDoc, next: SchematicDoc, selection?:
 /** Applies a change as one undo step. */
 export function commit(changed: SchematicDoc, selection?: Iterable<Id>): void {
   const { doc, past, selection: current, sheet, levels: before } = get()
-  const next = changed === doc ? doc : dropUnusedModules(syncViews(doc, joinLayer(doc, changed, currentLayer({ doc: changed, layer: get().layer })), sheet))
+  const next = changed === doc ? doc : dropEmptyGroups(dropUnusedModules(syncViews(doc, joinLayer(doc, changed, currentLayer({ doc: changed, layer: get().layer })), sheet)))
   // What was just added must be visible.
   const added = next.components === doc.components ? [] : Object.keys(next.components).filter((id) => !doc.components[id])
   const levels = fullyShown(before, added.map((id) => layerOf(next, id)))
@@ -234,7 +235,7 @@ export function select(ids: Iterable<Id>): void {
   const { doc, levels } = get()
   const lost = (shown: Levels) => prune(selection, seenOf(doc, shown).doc).size < prune(selection, doc).size
   if (lost(levels)) {
-    const layers = fullyShown(levels, [...selection].filter((id) => doc.components[id] && levelOf(levels, layerOf(doc, id)) === 'hidden').map((id) => layerOf(doc, id)))
+    const layers = fullyShown(levels, [...selection].filter((id) => levelOf(levels, layerOf(doc, id)) === 'hidden').map((id) => layerOf(doc, id)))
     set({ levels: lost(layers) ? ALL_SHOWN : layers })
   }
   set({ selection, ...QUIET })

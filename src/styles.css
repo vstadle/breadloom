@@ -156,6 +156,8 @@ h2, h3, p, dl, dd, ul { margin: 0; padding: 0; }
 /* Right column: the selection above, the layers below */
 .side { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--panel); }
 .inspector { flex: 1; display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 14px; overflow-y: auto; }
+/* It scrolls as a whole: without this, the list of pins would shrink to nothing first. */
+.inspector > * { flex: none; }
 .inspector h2 { font-size: 16px; font-weight: 600; }
 .inspector table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .inspector th, .inspector td { padding: 3px 0; border-top: 1px solid var(--line); text-align: left; font-weight: 400; }
@@ -235,29 +237,56 @@ dialog::backdrop { background: light-dark(rgb(18 48 59 / 0.4), rgb(0 0 0 / 0.6))
 .inspector tbody { display: table; width: 100%; }
 .quick-add .muted { flex: none; }
 
-/* Layers */
-.layers { flex: none; display: flex; flex-direction: column; gap: 6px; max-height: 45%; padding: 6px 10px 12px 14px; user-select: none; border-top: 1px solid var(--line); }
-.layers-title { display: flex; align-items: center; justify-content: space-between; }
+/* Layers. The panel keeps its height whatever is open in it: no row moves away from the pointer. */
+.layers { flex: 0 0 50%; display: flex; flex-direction: column; gap: 6px; min-height: 0; padding: 6px 10px 12px 14px; user-select: none; border-top: 1px solid var(--line); }
+.layers-title { flex: none; display: flex; align-items: center; justify-content: space-between; }
 .layers-title h2 { margin: 6px 0; font-size: 16px; font-weight: 600; }
-.layers ul { flex: 0 1 auto; min-height: 34px; margin: 0 0 0 -6px; overflow-y: auto; list-style: none; }
-.layers li { display: flex; align-items: center; border-radius: 6px; }
-.layers li[aria-current] { background: var(--accent-soft); }
+.layers-list { flex: 1; min-height: 0; margin-left: -8px; overflow-y: auto; }
+.layers ul { list-style: none; }
+.layers li { border-radius: 6px; }
 .layers button { border: 0; border-radius: 6px; background: none; }
-.layer-tool { flex: none; display: grid; place-items: center; width: 26px; height: 30px; padding: 0; color: var(--muted); }
+.layer-row, .tree-row { display: flex; align-items: center; border-radius: 6px; }
+.layers li.current > .layer-row { background: var(--accent-soft); }
+.layers .over { box-shadow: inset 0 0 0 1.5px var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.chevron { flex: none; display: grid; place-items: center; width: 18px; height: 26px; padding: 0; color: var(--muted); }
+button.chevron:hover { color: var(--ink); }
+.chevron[aria-expanded='true'] .icon { transform: rotate(90deg); }
+.layer-tool { flex: none; display: grid; place-items: center; width: 25px; height: 28px; padding: 0; color: var(--muted); }
 .layer-tool:hover { color: var(--ink); }
-.layer-name { flex: 1; min-width: 0; height: 30px; padding: 0 6px; font-size: 14px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.layers li > input.layer-name { height: 26px; border: 1px solid var(--accent); border-radius: 5px; outline: 0; background: var(--panel); }
-.layers li:not([aria-current]) > button:hover { background: var(--sheet); }
+.layer-name { flex: 1; min-width: 0; height: 28px; padding: 0 5px; font-size: 14px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.layers .name-field { flex: 1; min-width: 0; height: 24px; padding: 0 5px; border: 1px solid var(--accent); border-radius: 5px; outline: 0; background: var(--panel); font-size: 14px; }
+.layers li:not(.current) > .layer-row > button:hover, .tree-row > button:hover:not([aria-pressed='true']) { background: var(--sheet); }
 .layer-name[aria-pressed='true'] { font-weight: 600; }
 .layers li.full .eye { color: var(--ink); }
 /* Same eye, drawn with a broken line. */
 .layers li.faint .eye .icon { stroke-dasharray: 2.6 2.6; stroke-linecap: butt; }
 .layers li.faint .layer-name { color: color-mix(in srgb, var(--ink) 70%, var(--panel)); }
-.layers li.hidden .layer-name { color: var(--muted); }
-.layer-count { flex: none; min-width: 26px; height: 30px; padding: 0 6px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.layers li.hidden .layer-name, .layers li.hidden .tree-name { color: var(--muted); }
+.layers li.faint .thumb, .layers li.hidden .thumb, .layers li.faint .wire-dot, .layers li.hidden .wire-dot { opacity: 0.45; }
+.layer-count, .tree-count { flex: none; min-width: 24px; height: 28px; padding: 0 5px; font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .layer-count:hover:not(:disabled) { color: var(--accent); }
 .layer-count:disabled { cursor: default; opacity: 0.6; }
 .layers :focus-visible { outline-offset: -2px; }
+/* What a layer holds */
+.tree { padding-left: 18px; }
+.tree ul { padding-left: 16px; }
+.tree-row { height: 26px; }
+.tree-row:has(> .tree-name[aria-pressed='true']) { background: var(--accent-soft); }
+.tree-name { flex: 1; display: flex; align-items: center; gap: 7px; min-width: 0; height: 26px; padding: 0 5px 0 2px; font-size: 13px; text-align: left; }
+.tree-name > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tree-name .thumb { flex: none; width: 18px; height: 18px; }
+.tree-name .icon { margin: 0 2px; color: var(--muted); }
+.tree-count { height: auto; text-align: center; }
+.wire-dot { flex: none; width: 10px; height: 10px; margin: 0 2px; border: 1.5px solid; border-radius: 50%; }
+/* As on the sheet: a black wire would be lost on a dark panel. */
+:root[data-theme='dark'] .wire-dot.black { border-color: #93a5ac; }
+/* A closed row that holds the selection */
+.holds { flex: none; width: 6px; height: 6px; margin: 0 4px; border-radius: 50%; background: var(--accent); }
+/* While something is dragged, only the place where it would land is lit. */
+.layers:has(.drag-label) { cursor: grabbing; }
+.layers:has(.drag-label) button { cursor: inherit; }
+.layers:has(.drag-label) button:hover { background: none; }
+.drag-label { position: fixed; z-index: 5; max-width: 220px; padding: 3px 9px; border-radius: 6px; background: var(--ink); color: var(--on-strong); font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 .layers-others { flex: none; display: grid; gap: 4px; padding-right: 4px; font-size: 13px; color: var(--muted); }
 .layers-others > div { display: flex; padding: 2px; border: 1px solid var(--line); border-radius: 8px; }
 .layers-others button { flex: auto; padding: 4px 4px; color: var(--ink); }

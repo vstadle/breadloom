@@ -7,7 +7,7 @@ de sécurité `.json` qui se rouvre avec « Mes schémas », « Ouvrir un fichie
 5 V sur une broche 3,3 V, adresses I2C identiques, modules non alimentés… Un clic sur une alerte montre l'endroit, « Ignorer » la fait taire.
 « Simuler » calcule les tensions et les courants en continu et allume les LED : chaque GPIO se règle sur haut, bas ou entrée, et un clic
 actionne les boutons. Les valeurs sont typiques ; les composants sans modèle électrique sont listés.
-Des calques séparent un circuit en morceaux, à montrer seuls ou avec le reste en transparence.
+Des calques séparent un circuit en morceaux, à montrer seuls ou avec le reste en transparence. Des fils groupés se déplacent d'un bloc.
 Tout se dessine aussi sans souris (touche `?` pour les raccourcis), et le thème, clair ou sombre, suit celui du système.
 
 ```bash
@@ -29,7 +29,7 @@ pnpm dev        # http://localhost:5173
 - `src/editor/`, `src/ui/` : feuille de dessin et interface. `cursor.ts` gère la feuille au clavier.
 - `src/wiring/` : vue Câblage. `footprints.ts` (pattes des vrais composants), `nets.ts` (ce que la plaque et les fils
   relient), `sync.ts` (accord entre les deux vues), `art.tsx` (dessins).
-- `src/layers/` : calques. `seen.ts` dit ce qui est visible, caché ou transparent ; le circuit, lui, reste entier.
+- `src/layers/` : calques et groupes de fils (`groups.ts`). `seen.ts` dit ce qui est visible, caché ou transparent ; le circuit, lui, reste entier.
 - `src/checks/issues.ts` : détection d'erreurs, une fonction par famille de règles.
 - `src/simulation/` : tensions et courants. `solver.ts` (calcul), `models.ts` (valeurs des composants), `simulate.ts` (du schéma au calcul).
 - `src/store/` : état, historique, sauvegarde.

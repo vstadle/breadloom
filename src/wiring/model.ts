@@ -68,11 +68,11 @@ function changeSymbol(doc: SchematicDoc, id: Id, kind: string): SchematicDoc {
     if (ends.some((e) => left.has(e))) return true
     return (!ends.some((e) => stay.has(e)) && crosses(w.points, area)) || fresh.some((p) => onPolyline(p, w.points))
   }
-  const again = Object.values(next.wires).filter(inTheWay).map((w): [Point, Point] => [w.points[0]!, w.points.at(-1)!])
+  const again = Object.values(next.wires).filter(inTheWay).map((w) => ({ wire: w, ends: [w.points[0]!, w.points.at(-1)!] as const }))
   // A ground or supply symbol keeps its place beside the pin.
   const symbols = { ...next.components }
-  for (const pair of again) {
-    for (const [near, far] of [pair, [pair[1], pair[0]]] as const) {
+  for (const { ends } of again) {
+    for (const [near, far] of [ends, [ends[1], ends[0]]] as const) {
       const to = left.get(key(near))
       const symbol = Object.values(symbols).find((s) => defOf(next, s.kind).netName && same(s.pos, far))
       if (!to || !symbol || Object.values(next.wires).filter((w) => onPolyline(far, w.points)).length > 1) continue
@@ -89,9 +89,9 @@ function changeSymbol(doc: SchematicDoc, id: Id, kind: string): SchematicDoc {
     labels: kept(Object.values(next.labels).map((l) => [l.id, l, follow(l.pos)] as const), (l, p) => ({ ...l, pos: p })),
     noConnects: kept(Object.entries(next.noConnects).map(([k, p]) => [k, p, follow(p)] as const), (_, p) => p),
   })
-  for (const [a, b] of again) {
-    const from = follow(a), to = follow(b)
-    if (from && to) next = connect(next, from, to)
+  for (const { wire, ends } of again) {
+    const from = follow(ends[0]), to = follow(ends[1])
+    if (from && to) next = connect(next, from, to, [], wire)
   }
   return dropLoneSymbols(doc, next)
 }

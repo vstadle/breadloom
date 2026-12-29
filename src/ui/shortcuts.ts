@@ -1,4 +1,4 @@
-import { addHere, copy, cut, duplicate, markUnused, mirror, nameNet, paste, remove, rotate, selectAll, startWire } from '../editor/actions.ts'
+import { addHere, copy, cut, duplicate, groupSelection, markUnused, mirror, nameNet, paste, remove, rotate, selectAll, startWire, ungroupSelection } from '../editor/actions.ts'
 import { arrow, nextPart, nextPin, press } from '../editor/cursor.ts'
 import { escape, fit, redo, showSheet, toggleSimulation, undo, useEditor, zoomCenter } from '../store/editor.ts'
 
@@ -12,8 +12,9 @@ const PLAIN: Record<string, (e: KeyboardEvent) => void> = {
   '+': () => zoomCenter(1.25), '=': () => zoomCenter(1.25), '-': () => zoomCenter(1 / 1.25),
 }
 const CONTROL: Record<string, () => void> = {
-  z: undo, y: redo, c: copy, x: cut, v: () => paste(), d: duplicate, a: selectAll,
+  z: undo, y: redo, c: copy, x: cut, v: () => paste(), d: duplicate, a: selectAll, g: groupSelection,
 }
+const CONTROL_SHIFT: Record<string, () => void> = { z: redo, g: ungroupSelection }
 
 export function onShortcut(e: KeyboardEvent): void {
   const target = e.target as HTMLElement
@@ -25,7 +26,7 @@ export function onShortcut(e: KeyboardEvent): void {
   const control = e.ctrlKey || e.metaKey
   if (name === 'enter' && target.closest?.('button, a, summary')) return // it presses the button
   if (e.altKey) return
-  const action = control ? (name === 'z' && e.shiftKey ? redo : CONTROL[name]) : PLAIN[name]
+  const action = control ? (e.shiftKey && CONTROL_SHIFT[name]) || CONTROL[name] : PLAIN[name]
   if (!action) return
   e.preventDefault()
   action(e)

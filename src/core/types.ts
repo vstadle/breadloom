@@ -38,6 +38,10 @@ export interface Wire {
   readonly points: readonly Point[]
   /** True while the router owns the shape. Becomes false once the user has shaped the wire by hand. */
   readonly auto: boolean
+  /** Layer chosen for the wire, '' for none. Left out, the wire follows the parts it joins (see layers/seen.ts). */
+  readonly layer?: string
+  /** Group of wires it belongs to. The layer of the group then counts, not its own. */
+  readonly group?: Id
 }
 
 export interface NetLabel {
@@ -113,6 +117,14 @@ export interface Layer {
   readonly name: string
 }
 
+/** Wires of one view that are selected, moved and put in a layer together (see layers/groups.ts). */
+export interface WireGroup {
+  readonly id: Id
+  readonly name: string
+  /** Same meaning as for a wire. */
+  readonly layer?: string
+}
+
 export interface SchematicDoc {
   readonly version: 1
   readonly id: Id
@@ -124,6 +136,7 @@ export interface SchematicDoc {
   readonly customModules: readonly ModuleDef[]
   readonly ignoredIssues: readonly string[]
   readonly layers: readonly Layer[]
+  readonly groups: readonly WireGroup[]
   /** Same circuit, drawn with real parts. Kept in step with the schematic (see wiring/sync.ts). */
   readonly wiring: Wiring
 }

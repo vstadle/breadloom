@@ -1,9 +1,9 @@
-import { deleteSelection, makeComponent, nextRef, orthogonal, stretch, withModule, without } from '../core/commands.ts'
+import { bundleOf, copyPart, copyWires, deleteSelection, makeComponent, nextRef, orthogonal, stretch, withModule, without } from '../core/commands.ts'
 import { add, closestOnPolyline, contains, inflate, key, overlaps, rectOf, same, snapPoint, sub, toSheet, union } from '../core/geometry.ts'
 import { computeNets, pinKey, tiedPins, WireIndex } from '../core/nets.ts'
 import { defOf } from '../catalog/index.ts'
-import type { Breadboard, Id, Jumper, Point, Rect, Rot, SchematicDoc, Wiring, WiringPart } from '../core/types.ts'
-import { newId } from '../core/wires.ts'
+import type { Breadboard, Id, Jumper, Point, Rect, Rot, SchematicDoc, Wire, Wiring, WiringPart } from '../core/types.ts'
+import { isTagged, newId, tagsOf } from '../core/wires.ts'
 import { boardRect, BOARDS, holeAt, holesOf, stripHoles } from './boards.ts'
 import { supplyOf, wireColor, type PinRef } from './colors.ts'
 import { coverRect, footprintOf, legsOf, partRect, plugRotation } from './footprints.ts'
@@ -285,6 +285,40 @@ function railFor(doc: SchematicDoc, groups: readonly string[], supply: 'ground' 
   return free.length ? free.reduce((a, b) => (far(b) < far(a) ? b : a)) : null
 }
 
+type PinsAt = (p: Point) => readonly string[]
+/** Pins, given as pinKey, that a wire plugged at a point leads to. */
+export function pinsPlugged(doc: SchematicDoc): PinsAt {
+  const { nodeAt, legsAtNode } = contactsOf(doc)
+  return (p) => (legsAtNode.get(nodeAt(p)) ?? []).map((l) => pinKey(l.component, l.pin))
+}
+
+/**
+ * Wires drawn again after others were taken away: they get the group and the layer of the lost ones that led to the same
+ * pins. With `moved`, only the wires of these parts are concerned: they changed place, or are gone.
+ */
+export function handOver<W extends Wire>(old: Readonly<Record<Id, W>>, now: Readonly<Record<Id, W>>, before: PinsAt, after: PinsAt, moved?: readonly Id[]): Readonly<Record<Id, W>> {
+  const sides = (w: W, at: PinsAt) => [at(w.points[0]!), at(w.points.at(-1)!)] as const
+  const concerned = (w: W) => !moved || sides(w, before).flat().some((k) => moved.some((id) => k.startsWith(`${id}/`)))
+  const lost = Object.values(old).filter((w) => isTagged(w) && !now[w.id] && concerned(w))
+  if (!lost.length) return now
+  const fresh = new Set(Object.values(now).filter((w) => !old[w.id] && !isTagged(w)))
+  const meet = (a: readonly string[], b: readonly string[]) => Number(a.some((k) => b.includes(k)))
+  const next = { ...now }
+  for (const w of lost) {
+    const [a, b] = sides(w, before)
+    let best: { wire: W; ends: number } | null = null
+    for (const f of fresh) {
+      const [c, d] = sides(f, after)
+      const ends = Math.max(meet(a, c) + meet(b, d), meet(a, d) + meet(b, c))
+      if (ends > (best?.ends ?? 0)) best = { wire: f, ends }
+    }
+    if (!best) continue
+    fresh.delete(best.wire)
+    next[best.wire.id] = { ...best.wire, ...tagsOf(w) }
+  }
+  return next
+}
+
 /** Puts back the connections of `before` that a move has cut. */
 function rejoin(before: SchematicDoc, after: SchematicDoc): SchematicDoc {
   let next = after
@@ -409,13 +443,21 @@ export function rotateInWiring(
   }, rough)
 }
 
-/** Gives a wire the shape chosen by hand: one of its segments is shifted sideways, its ends stay plugged. */
-export function bendJumper(doc: SchematicDoc, id: Id, segment: number, by: number): SchematicDoc {
-  const w = doc.wiring.wires[id]!
-  const a = w.points[segment]!, b = w.points[segment + 1]!
-  const shift = (p: Point): Point => (a.y === b.y ? { x: p.x, y: p.y + by } : { x: p.x + by, y: p.y })
-  const points = orthogonal([...w.points.slice(0, segment + (segment === 0 ? 1 : 0)), shift(a), shift(b), ...w.points.slice(segment + (segment + 2 === w.points.length ? 1 : 2))])
-  return points.length < 2 ? doc : withWiring(doc, { wires: { ...doc.wiring.wires, [id]: { ...w, points, auto: false } } })
+/**
+ * Gives wires the shape chosen by hand: the grabbed segment is shifted sideways, and what runs beside it in the other wires
+ * by as much. Their ends stay plugged.
+ */
+export function bendTogether(doc: SchematicDoc, ids: Iterable<Id>, grabbed: Id, segment: number, by: number): SchematicDoc {
+  if (by === 0) return doc
+  const wires = { ...doc.wiring.wires }
+  for (const [id, s] of bundleOf(wires, ids, grabbed, segment)) {
+    const w = wires[id]!
+    const a = w.points[s]!, b = w.points[s + 1]!
+    const shift = (p: Point): Point => (a.y === b.y ? { x: p.x, y: p.y + by } : { x: p.x + by, y: p.y })
+    const points = orthogonal([...w.points.slice(0, s + (s === 0 ? 1 : 0)), shift(a), shift(b), ...w.points.slice(s + (s + 2 === w.points.length ? 1 : 2))])
+    if (points.length >= 2) wires[id] = { ...w, points, auto: false }
+  }
+  return withWiring(doc, { wires })
 }
 
 /** Unplugs one end of a wire and plugs it somewhere else. */
@@ -453,9 +495,10 @@ export function deleteFromWiring(doc: SchematicDoc, ids: ReadonlySet<Id>): Schem
   const parts = without(cut.wiring.parts, (id) => ids.has(id))
   if (parts === cut.wiring.parts && !boards.length) return cut
   const removed = parts === cut.wiring.parts ? cut : dropLoneSymbols(cut, deleteSelection(cut, ids))
-  return rejoin(cut, withWiring(removed, {
+  const next = rejoin(cut, withWiring(removed, {
     parts, boards: without(cut.wiring.boards, (id) => ids.has(id)), wires: without(cut.wiring.wires, (_, w) => ends(w).some(lost)),
   }))
+  return withWiring(next, { wires: handOver(cut.wiring.wires, next.wiring.wires, pinsPlugged(cut), pinsPlugged(next)) })
 }
 
 /** Removes the power symbols of the schematic that were connected and no longer touch anything. */
@@ -480,7 +523,7 @@ export function copyInWiring(source: SchematicDoc, ids: ReadonlySet<Id>, doc: Sc
   for (const [id, at] of Object.entries(source.wiring.parts)) {
     const c = source.components[id]
     if (!c || !ids.has(id)) continue
-    const copy = { ...c, id: newId('c'), ref: Object.values(next.components).some((o) => o.ref === c.ref) ? nextRef(next, defOf(next, c.kind).refPrefix) : c.ref }
+    const copy = { ...copyPart(doc, c), id: newId('c'), ref: Object.values(next.components).some((o) => o.ref === c.ref) ? nextRef(next, defOf(next, c.kind).refPrefix) : c.ref }
     next = withWiring({ ...next, components: { ...next.components, [copy.id]: copy } }, { parts: { ...next.wiring.parts, [copy.id]: { ...at, pos: add(at.pos, by) } } })
     made.push(copy.id)
   }
@@ -494,8 +537,9 @@ export function copyInWiring(source: SchematicDoc, ids: ReadonlySet<Id>, doc: Sc
     const legs = contacts.legsAtNode.get(node) ?? []
     return boards.some((b) => node.startsWith(`${b.id}/`)) || (legs.length > 0 && legs.every((l) => ids.has(l.component)))
   }
-  for (const w of Object.values(source.wiring.wires)) {
-    if (!ends(w).every(inside)) continue
+  const wires = copyWires(next, Object.values(source.wiring.wires).filter((w) => ends(w).every(inside)), source)
+  next = wires.doc
+  for (const w of wires.wires) {
     const copy = { ...w, id: newId('j'), points: w.points.map((p) => add(p, by)) }
     next = withWiring(next, { wires: { ...next.wiring.wires, [copy.id]: copy } })
     made.push(copy.id)

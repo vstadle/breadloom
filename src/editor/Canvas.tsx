@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { defOf, describePart } from '../catalog/index.ts'
-import { addPart, connect, hitTest, inRect, isTangled, moveSegment, moveSelection, settle, snapPart, type Hit, wirePath, withModule } from '../core/commands.ts'
+import { addPart, connect, hitTest, inRect, isTangled, moveSelection, moveTogether, settle, snapPart, type Hit, wirePath, withModule } from '../core/commands.ts'
 import { key, rectOf, same, snapPoint } from '../core/geometry.ts'
 import { computeNets, sameNets } from '../core/nets.ts'
+import { withGroups } from '../layers/groups.ts'
 import { seenOf } from '../layers/seen.ts'
 import type { Id, Point, Rect, SchematicDoc } from '../core/types.ts'
 import { normalizeWires } from '../core/wires.ts'
@@ -20,9 +21,9 @@ const DRAG_THRESHOLD = 4 // pixels
 
 type Gesture =
   | { type: 'pan'; x: number; y: number }
-  | { type: 'press'; x: number; y: number; start: Point; hit: Hit | null; field: 'ref' | 'value' | null; add: boolean }
+  | { type: 'press'; x: number; y: number; start: Point; hit: Hit | null; field: 'ref' | 'value' | null; add: boolean; alone: boolean }
   | { type: 'move'; start: Point; base: SchematicDoc; ids: ReadonlySet<Id>; delta: Point }
-  | { type: 'segment'; start: Point; base: SchematicDoc; wire: Id; segment: number; horizontal: boolean; delta: number }
+  | { type: 'segment'; start: Point; base: SchematicDoc; ids: ReadonlySet<Id>; wire: Id; segment: number; horizontal: boolean; delta: number }
   | { type: 'select'; start: Point; before: ReadonlySet<Id> }
   | { type: 'wire' }
 
@@ -141,7 +142,7 @@ export function Canvas() {
     const hit: Hit | null = field && owner ? { type: 'component', id: owner } : hitTest(seenDoc(), p, reachOf(s.view.zoom))
     const add = e.shiftKey || e.ctrlKey || e.metaKey
     gesture.current = {
-      type: 'press', x: e.clientX, y: e.clientY, start: p, hit, add,
+      type: 'press', x: e.clientX, y: e.clientY, start: p, hit, add, alone: e.altKey,
       field: field && owner ? (field.getAttribute('data-field') as 'ref' | 'value') : null,
     }
   }
@@ -183,7 +184,7 @@ export function Canvas() {
       const delta = Math.round(g.horizontal ? p.y - g.start.y : p.x - g.start.x)
       if (delta === g.delta) return
       g.delta = delta
-      const moved = moveSegment(g.base, g.wire, g.segment, delta)
+      const moved = moveTogether(g.base, g.ids, g.wire, g.segment, delta)
       // A segment dragged over a pin or another wire would connect to it: stay where it was.
       if (sameNets(g.base, normalizeWires(moved))) setDraft(moved)
       return
@@ -202,22 +203,14 @@ export function Canvas() {
     if (g.hit?.type === 'pin') {
       gesture.current = { type: 'wire' }
       setMode({ type: 'wire', from: g.hit.pos, via: [] })
-    } else if (g.hit?.type === 'wire' && !s.selection.has(g.hit.id)) {
+    } else if (g.hit?.type === 'wire' && (g.alone || !s.selection.has(g.hit.id) || [...s.selection].every((id) => s.doc.wires[id]))) {
       const w = s.doc.wires[g.hit.id]!
-      select([w.id])
+      if (g.alone || !s.selection.has(w.id)) select(taken(g.hit.id, g.alone))
       gesture.current = {
-        type: 'segment', start: g.start, base: s.doc, wire: w.id, segment: g.hit.segment,
+        type: 'segment', start: g.start, base: s.doc, ids: useEditor.getState().selection, wire: w.id, segment: g.hit.segment,
         horizontal: w.points[g.hit.segment]!.y === w.points[g.hit.segment + 1]!.y, delta: 0,
       }
     } else if (g.hit) {
-      if (g.hit.type === 'wire' && s.selection.size === 1) {
-        const w = s.doc.wires[g.hit.id]!
-        gesture.current = {
-          type: 'segment', start: g.start, base: s.doc, wire: w.id, segment: g.hit.segment,
-          horizontal: w.points[g.hit.segment]!.y === w.points[g.hit.segment + 1]!.y, delta: 0,
-        }
-        return
-      }
       const ids = g.hit.type === 'wire' ? s.selection : movingSet(s.doc, g.hit.id, s.selection)
       if (ids !== s.selection) select(ids)
       gesture.current = { type: 'move', start: g.start, base: s.doc, ids, delta: { x: 0, y: 0 } }
@@ -235,10 +228,16 @@ export function Canvas() {
       if (s.draft && isTangled(g.base, s.draft)) commitMove(g.base, s.draft)
       else commit(s.draft ? settle(s.draft, g.ids) : s.doc)
     }
-    else if (g.type === 'segment') commit(s.draft ? normalizeWires(s.draft) : s.doc)
+    else if (g.type === 'segment') {
+      commit(s.draft ? normalizeWires(s.draft) : s.doc)
+      if (g.delta && !s.draft) useEditor.setState({ notice: NO_ROOM }) // one blocked wire holds back the whole bundle
+    }
     else if (g.type === 'select') setBand(null)
     else click(g)
   }
+
+  /** What a click takes: a wire comes with its group, unless it is wanted alone. */
+  const taken = (id: Id, alone: boolean): Id[] => (alone ? [id] : [...withGroups(seenDoc(), [id])])
 
   const click = (g: Extract<Gesture, { type: 'press' }>) => {
     const s = useEditor.getState()
@@ -252,13 +251,13 @@ export function Canvas() {
     }
     const { id } = g.hit
     if (g.add) {
-      const next = new Set(s.selection)
-      if (!next.delete(id)) next.add(id)
+      const next = new Set(s.selection), out = next.has(id)
+      for (const t of taken(id, g.alone)) if (out) next.delete(t); else next.add(t)
       select(next)
       return
     }
     if (s.simulating && !g.field && toggleContact(id)) return
-    select([id])
+    select(taken(id, g.alone))
     if (g.field) editInline({ type: g.field, id, at: g.start })
   }
 
@@ -311,7 +310,7 @@ export function Canvas() {
         else wireTo(p, false)
       } else {
         const hit = hitTest(seenDoc(), p, reachOf(s.view.zoom))
-        if (hit) click({ type: 'press', x: 0, y: 0, start: p, hit, field: null, add })
+        if (hit) click({ type: 'press', x: 0, y: 0, start: p, hit, field: null, add, alone: false })
         else openQuickAdd({ at: p })
       }
     },

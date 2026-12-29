@@ -10,10 +10,11 @@ import type { Id, ModuleDef, Point, Rot, SchematicDoc } from '../core/types.ts'
 import { isClosed } from '../simulation/models.ts'
 import { loadPart } from '../library/library.ts'
 import { commit, commitMove, commitWiring, editInline, NO_ROOM, openQuickAdd, seenDoc, select, setMode, showRect, showSheet, startPlacing, useEditor, type QuickAdd } from '../store/editor.ts'
+import { groupWires, leaveGroup, wireOf } from '../layers/groups.ts'
 import { isBoardKind } from '../wiring/boards.ts'
 import { addBoard, addToWiring, connectPoints, copyInWiring, deleteFromWiring, setFront, terminalNear, wiringBounds } from '../wiring/edit.ts'
 import { footprintOf, legsOf, plugRotation } from '../wiring/footprints.ts'
-import { slideInWiring, turnInWiring } from '../wiring/moves.ts'
+import { slideInWiring, slideWires, turnInWiring } from '../wiring/moves.ts'
 
 const get = useEditor.getState
 let clipboard: Clip | null = null
@@ -48,9 +49,16 @@ export const bringToFront = (front: boolean): void => commit(setFront(get().doc,
 
 export const remove = (): void => commit((onWiring() ? deleteFromWiring : deleteSelection)(get().doc, get().selection), [])
 
+/** True when the selection holds wires and nothing else. */
+export const onlyWires = (doc: SchematicDoc, selection: ReadonlySet<Id>): boolean => selection.size > 0 && [...selection].every((id) => wireOf(doc, id))
+
 export function nudge(dx: number, dy: number): void {
   const { doc, selection } = get()
   if (!selection.size) return
+  if (onlyWires(doc, selection)) {
+    slideWires({ x: dx, y: dy })
+    return
+  }
   if (onWiring()) {
     slideInWiring({ x: dx, y: dy })
     return
@@ -251,6 +259,16 @@ export function toggleContact(id: Id): boolean {
   } else return false
   return true
 }
+
+/** Groups the selected wires: from then on, a click takes them all. */
+export function groupSelection(): void {
+  const { doc, selection } = get()
+  const made = groupWires(doc, selection)
+  if (made) commit(made.doc)
+  else useEditor.setState({ info: 'Sélectionne au moins deux fils pour les grouper (Maj + clic pour en ajouter).' })
+}
+
+export const ungroupSelection = (): void => commit(leaveGroup(get().doc, get().selection))
 
 export const describe = (id: Id): string => describePart(get().doc, id)
 

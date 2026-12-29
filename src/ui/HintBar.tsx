@@ -1,4 +1,7 @@
+import type { Id, SchematicDoc } from '../core/types.ts'
+import { onlyWires } from '../editor/actions.ts'
 import { underCursor } from '../editor/cursor.ts'
+import { withGroups, wireOf } from '../layers/groups.ts'
 import { seenDoc, useEditor, type Mode } from '../store/editor.ts'
 
 function keyboardHint(mode: Mode, selected: boolean, under: string): string {
@@ -7,6 +10,18 @@ function keyboardHint(mode: Mode, selected: boolean, under: string): string {
   if (mode.type === 'wire') return `${at}${mode.from ? 'Entrée : relier, ou faire un coude dans le vide' : 'Entrée : partir d’ici'} · Flèches, N ou P : viser · Échap annuler`
   if (selected) return 'Flèches : déplacer · Entrée : modifier · P : aller à ses broches · R tourner · Suppr effacer · Échap : retrouver le curseur'
   return `${at}Entrée : ${under ? 'choisir ou tracer un fil' : 'ajouter un composant'} · Flèches : bouger · N : composant suivant · P : broche suivante`
+}
+
+/** Only wires are selected. Their hint depends on whether they are one, several, or a group. */
+function wireHint(doc: SchematicDoc, selection: ReadonlySet<Id>, wiring: boolean, keyboard: boolean): string {
+  const [first] = selection
+  const group = wireOf(doc, first!)?.group
+  const whole = group !== undefined && withGroups(doc, [first!]).size === selection.size && [...selection].every((id) => wireOf(doc, id)!.group === group)
+  const one = selection.size === 1
+  if (keyboard) return `Flèches : déplacer ${one ? 'le fil' : 'les fils ensemble'} (Maj : plus loin) · ${whole || one ? '' : 'Ctrl + G : grouper · '}Suppr effacer · Échap : retrouver le curseur`
+  if (one) return `Glisse le fil pour le déplacer${wiring ? ', ou un de ses bouts pour le brancher ailleurs' : ' · Double-clic : le nommer'} · ${group !== undefined && !whole ? 'Clic : reprendre son groupe · ' : 'Maj + clic : en ajouter un · '}Suppr effacer`
+  if (whole) return `Glisse pour déplacer le groupe · ${wiring ? 'Double-clic' : 'Alt + clic'} : prendre un seul fil · Ctrl + Maj + G : dégrouper · Suppr effacer`
+  return 'Glisse un de ces fils pour les déplacer ensemble · Ctrl + G : grouper · Suppr effacer'
 }
 
 function wiringHint(mode: Mode, selected: boolean, empty: boolean): string {
@@ -28,7 +43,8 @@ export function HintBar() {
   const simulating = useEditor((s) => s.simulating)
   const cursor = useEditor((s) => s.cursor)
   const under = useEditor((s) => (s.cursor ? underCursor(seenDoc(), s.cursor) : ''))
-  const hint = notice ?? info ?? (cursor && keyboardHint(mode, selected > 0, under)) ?? (simulating && mode.type === 'idle' && !selected ? 'Survole un fil ou un composant pour lire ses valeurs · Clique sur un bouton pour l’actionner · S : arrêter' : null) ?? (wiring ? wiringHint(mode, selected > 0, empty) : null) ?? (mode.type === 'place' ? 'Clique pour poser, ou sur un fil pour insérer en série · R tourner · Maj + clic pour en poser plusieurs · Échap annuler'
+  const wires = useEditor((s) => (s.mode.type === 'idle' && onlyWires(s.doc, s.selection) ? wireHint(s.doc, s.selection, s.sheet === 'wiring', s.cursor !== null) : null))
+  const hint = notice ?? info ?? wires ?? (cursor && keyboardHint(mode, selected > 0, under)) ?? (simulating && mode.type === 'idle' && !selected ? 'Survole un fil ou un composant pour lire ses valeurs · Clique sur un bouton pour l’actionner · S : arrêter' : null) ?? (wiring ? wiringHint(mode, selected > 0, empty) : null) ?? (mode.type === 'place' ? 'Clique pour poser, ou sur un fil pour insérer en série · R tourner · Maj + clic pour en poser plusieurs · Échap annuler'
     : mode.type === 'wire' ? (mode.from ? 'Clique sur une broche ou un fil pour finir · dans le vide pour un coude · double-clic pour ajouter un composant · Échap annuler' : 'Clique où le fil commence · Échap annuler')
     : selected ? 'Glisse pour déplacer, les fils suivent · R tourner · M miroir · Suppr effacer'
     : empty ? 'Double-clique sur la feuille pour ajouter ton premier composant'

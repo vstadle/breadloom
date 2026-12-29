@@ -3,10 +3,15 @@ import { key, onSegment, same, simplify } from './geometry.ts'
 import type { Id, Point, SchematicDoc, Wire } from './types.ts'
 
 let counter = 0
-/** Short unique ID. The prefix tells what it points to: component, wire, label, no-connect, document, module, breadboard, jumper, layer. */
-export function newId(prefix: 'c' | 'w' | 'l' | 'n' | 'd' | 'm' | 'b' | 'j' | 'k'): Id {
+/** Short unique ID. The prefix tells what it points to: component, wire, label, no-connect, document, module, breadboard, jumper, layer, group of wires. */
+export function newId(prefix: 'c' | 'w' | 'l' | 'n' | 'd' | 'm' | 'b' | 'j' | 'k' | 'g'): Id {
   return `${prefix}_${Date.now().toString(36)}${(counter++).toString(36)}${Math.random().toString(36).slice(2, 6)}`
 }
+
+type Tags = Pick<Wire, 'layer' | 'group'>
+export const isTagged = (w: Tags): boolean => w.layer !== undefined || w.group !== undefined
+/** What a wire hands over to the one that takes its place. Nothing is written when it has neither. */
+export const tagsOf = ({ layer, group }: Tags): Tags => ({ ...(layer !== undefined && { layer }), ...(group !== undefined && { group }) })
 
 const first = (w: Wire): Point => w.points[0]!
 const last = (w: Wire): Point => w.points[w.points.length - 1]!
@@ -36,7 +41,7 @@ export function splitWire(w: Wire, cuts: readonly Point[]): Wire[] {
   }
   const valid = pieces.filter((p) => p.length >= 2)
   if (valid.length <= 1) return [w]
-  return valid.map((points, i) => ({ id: i === 0 ? w.id : newId('w'), points, auto: w.auto }))
+  return valid.map((points, i) => ({ ...w, id: i === 0 ? w.id : newId('w'), points }))
 }
 
 interface Overlap {
@@ -99,14 +104,15 @@ export function normalizeWires(doc: SchematicDoc): SchematicDoc {
   wires = wires.flatMap((w) => splitWire(w, cutList))
 
   // Overlapping stretches are now identical pieces: keep one of each.
-  const seen = new Set<string>()
-  wires = wires.filter((w) => {
-    if (same(first(w), last(w)) && w.points.length < 4) return false
+  const kept = new Map<string, Wire>()
+  for (const w of wires) {
+    if (same(first(w), last(w)) && w.points.length < 4) continue
     const forward = w.points.map(key).join(' '), backward = w.points.map(key).reverse().join(' ')
-    if (seen.has(forward) || seen.has(backward)) return false
-    seen.add(forward)
-    return true
-  })
+    const twin = kept.has(forward) ? forward : kept.has(backward) ? backward : null
+    if (twin === null) kept.set(forward, w)
+    else if (isTagged(w) && !isTagged(kept.get(twin)!)) kept.set(twin, { ...kept.get(twin)!, ...tagsOf(w) })
+  }
+  wires = [...kept.values()]
 
   // Join two wires that meet where nothing else is attached.
   const byId = new Map(wires.map((w) => [w.id, w]))
@@ -123,7 +129,7 @@ export function normalizeWires(doc: SchematicDoc): SchematicDoc {
       byId.delete(a.id)
       continue
     }
-    byId.set(a.id, { id: a.id, points, auto: a.auto && b.auto })
+    byId.set(a.id, { id: a.id, points, auto: a.auto && b.auto, ...tagsOf(isTagged(a) ? a : b) })
     const far = key(tail[tail.length - 1]!)
     ends.set(far, ends.get(far)!.map((id) => (id === b.id ? a.id : id)))
   }

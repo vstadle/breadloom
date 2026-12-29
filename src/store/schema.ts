@@ -14,8 +14,10 @@ const component = z.object({
   layer: id.optional(),
   props: z.record(z.string(), z.union([text, z.number(), z.boolean()])),
 })
+/** Layer of a wire: '' is a choice too. */
+const wireLayer = z.string().max(80).optional()
 const wire = z.object({
-  id, auto: z.boolean(),
+  id, auto: z.boolean(), layer: wireLayer, group: id.optional(),
   points: z.array(point).min(2).max(2000)
     .refine((p) => p.every((q, i) => i === 0 || q.x === p[i - 1]!.x || q.y === p[i - 1]!.y), 'Wires must be orthogonal'),
 })
@@ -78,6 +80,8 @@ const docSchema = z.object({
   // Older documents have none.
   layers: z.array(z.object({ id, name: text.min(1) })).max(1000).default(() => [])
     .refine((l) => new Set(l.map((k) => k.id)).size === l.length, 'Layers must have their own ids'),
+  groups: z.array(z.object({ id, name: text.min(1), layer: wireLayer })).max(5000).default(() => [])
+    .refine((l) => new Set(l.map((g) => g.id)).size === l.length, 'Groups must have their own ids'),
   // Documents saved before the wiring view existed don't have it: it is drawn from the schematic when they open.
   wiring: wiring.default(() => ({ parts: {}, boards: {}, wires: {} })),
 }).refine((d) => [d.components, d.wires, d.labels, d.wiring.boards, d.wiring.wires].every((r) => Object.entries(r).every(([k, v]) => k === v.id)), 'IDs must match their keys')

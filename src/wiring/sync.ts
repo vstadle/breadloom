@@ -7,7 +7,7 @@ import { normalizeWires } from '../core/wires.ts'
 import type { Component, Id, Point, Rect, SchematicDoc } from '../core/types.ts'
 import { isReal } from '../layers/layers.ts'
 import { supplyOf, type PinRef } from './colors.ts'
-import { addBoard, dropLoneSymbols, freeSpot, joinPins, placePart, withWiring } from './edit.ts'
+import { addBoard, dropLoneSymbols, freeSpot, handOver, joinPins, pinsPlugged, placePart, withWiring } from './edit.ts'
 import { footprintOf } from './footprints.ts'
 import { contactsOf, wiringNets } from './nets.ts'
 
@@ -81,6 +81,14 @@ function groupsOf(nets: ReadonlyMap<string, string>): Map<string, string[]> {
 
 /** Brings the wiring view in line with the schematic, touching only what differs. */
 export function syncWiring(before: SchematicDoc | null, doc: SchematicDoc): SchematicDoc {
+  const next = wireAgain(before, doc), old = before ?? doc
+  const moved = Object.keys(old.wiring.parts).filter((id) => old.wiring.parts[id] !== next.wiring.parts[id]) // or gone
+  if (!moved.length) return next
+  const wires = handOver(old.wiring.wires, next.wiring.wires, pinsPlugged(old), pinsPlugged(next), moved)
+  return wires === next.wiring.wires ? next : withWiring(next, { wires })
+}
+
+function wireAgain(before: SchematicDoc | null, doc: SchematicDoc): SchematicDoc {
   let next = doc
   const real = Object.values(doc.components).filter((c) => isReal(doc, c))
   const known = new Set(real.map((c) => c.id))
@@ -147,7 +155,14 @@ export function syncSchematic(before: SchematicDoc, doc: SchematicDoc): Schemati
   next = separatePins(next, wired)
   next = cutOnSheet(next, wired)
   for (const pins of groupsOf(wired).values()) if (pins.length > 1) next = joinOnSheet(next, pins)
-  return next
+  const moved = Object.values(before.components).filter((c) => !next.components[c.id] || !same(c.pos, next.components[c.id]!.pos)).map((c) => c.id)
+  if (!moved.length) return next
+  const at = (d: SchematicDoc) => {
+    const pins = new Map<string, string[]>()
+    for (const c of Object.values(d.components)) if (isReal(d, c)) for (const p of pinsOf(d, c)) pins.set(key(p.pos), [...(pins.get(key(p.pos)) ?? []), pinKey(c.id, p.def.id)])
+    return (p: Point) => pins.get(key(p)) ?? []
+  }
+  return { ...next, wires: handOver(before.wires, next.wires, at(before), at(next), moved) }
 }
 
 function sheetRects(doc: SchematicDoc, except?: Id): Rect[] {
@@ -186,7 +201,8 @@ function separatePins(doc: SchematicDoc, wired: ReadonlyMap<string, string>): Sc
     if (!clash) break
     next = placeOnSheet(next, clash)
   }
-  return normalizeWires(next)
+  // The wires of a part that moved away lead nowhere: it is wired again where it is now.
+  return next === doc ? normalizeWires(next) : tidy(doc, normalizeWires(next))
 }
 
 function cutOnSheet(doc: SchematicDoc, wired: ReadonlyMap<string, string>): SchematicDoc {

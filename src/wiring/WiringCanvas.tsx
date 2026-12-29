@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import { defOf } from '../catalog/index.ts'
 import { closestOnPolyline, key, rectOf, same, snapPoint } from '../core/geometry.ts'
 import type { Id, Jumper, Point, Rect, SchematicDoc } from '../core/types.ts'
+import { withGroups } from '../layers/groups.ts'
 import { seenOf } from '../layers/seen.ts'
 import { placeInWiring, pointer, reachOf, targetAt, toggleContact } from '../editor/actions.ts'
 import { showCursor, useSheetKeys } from '../editor/cursor.ts'
@@ -12,7 +13,7 @@ import { partWords, pinVolts, useSimulation } from '../simulation/readings.ts'
 import type { Simulation } from '../simulation/simulate.ts'
 import { Contacts, Glow, isContact } from '../simulation/SimulationLayer.tsx'
 import { stripHoles } from './boards.ts'
-import { bendJumper, connectPoints, hitWiring, inWiringRect, jumperBetween, replug, type WiringHit } from './edit.ts'
+import { bendTogether, connectPoints, hitWiring, inWiringRect, jumperBetween, replug, type WiringHit } from './edit.ts'
 import { currentSeries, dragged, drop, type Series } from './moves.ts'
 import { contactsOf, drawingOrder, wiringNets } from './nets.ts'
 import { nameOf } from './words.ts'
@@ -25,9 +26,9 @@ const PAUSE = 120
 
 type Gesture =
   | { type: 'pan'; x: number; y: number }
-  | { type: 'press'; x: number; y: number; start: Point; hit: WiringHit | null; add: boolean }
+  | { type: 'press'; x: number; y: number; start: Point; hit: WiringHit | null; add: boolean; alone: boolean }
   | { type: 'move'; start: Point; from: Series; delta: Point; slow: boolean; pause?: number }
-  | { type: 'bend'; start: Point; base: SchematicDoc; wire: Id; segment: number; horizontal: boolean; delta: number }
+  | { type: 'bend'; start: Point; base: SchematicDoc; ids: ReadonlySet<Id>; wire: Id; segment: number; horizontal: boolean; delta: number }
   | { type: 'replug'; wire: Id; end: 0 | 1; base: SchematicDoc }
   | { type: 'select'; start: Point; before: ReadonlySet<Id> }
   | { type: 'wire' }
@@ -139,7 +140,7 @@ export function WiringCanvas() {
       gesture.current = { type: 'replug', wire: only.id, end: end as 0 | 1, base: s.doc }
       return
     }
-    gesture.current = { type: 'press', x: e.clientX, y: e.clientY, start: p, hit: hitWiring(seenDoc(), p, reachOf(s.view.zoom)), add: e.shiftKey || e.ctrlKey || e.metaKey }
+    gesture.current = { type: 'press', x: e.clientX, y: e.clientY, start: p, hit: hitWiring(seenDoc(), p, reachOf(s.view.zoom)), add: e.shiftKey || e.ctrlKey || e.metaKey, alone: e.altKey }
   }
 
   const onPointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
@@ -174,7 +175,7 @@ export function WiringCanvas() {
       const delta = Math.round(g.horizontal ? p.y - g.start.y : p.x - g.start.x)
       if (delta === g.delta) return
       g.delta = delta
-      setDraft(delta ? bendJumper(g.base, g.wire, g.segment, delta) : g.base)
+      setDraft(bendTogether(g.base, g.ids, g.wire, g.segment, delta))
     } else if (g.type === 'replug') {
       const target = targetAt(p)
       setDraft(target ? replug(g.base, g.wire, g.end, target.pos) : g.base)
@@ -209,8 +210,8 @@ export function WiringCanvas() {
       setMode({ type: 'wire', from: hit.pos, via: [] })
     } else if (hit?.type === 'wire') {
       const w = s.doc.wiring.wires[hit.id]!
-      select([hit.id])
-      gesture.current = { type: 'bend', start: g.start, base: s.doc, wire: hit.id, segment: hit.segment, horizontal: w.points[hit.segment]!.y === w.points[hit.segment + 1]!.y, delta: 0 }
+      if (g.alone || !s.selection.has(hit.id)) select(taken(g))
+      gesture.current = { type: 'bend', start: g.start, base: s.doc, ids: useEditor.getState().selection, wire: hit.id, segment: hit.segment, horizontal: w.points[hit.segment]!.y === w.points[hit.segment + 1]!.y, delta: 0 }
     } else if (hit) {
       if (!s.selection.has(hit.id)) select([hit.id])
       gesture.current = { type: 'move', start: g.start, from: currentSeries(), delta: { x: 0, y: 0 }, slow: false }
@@ -230,16 +231,21 @@ export function WiringCanvas() {
     else click(g)
   }
 
-  const click = ({ hit, add }: Extract<Gesture, { type: 'press' }>) => {
+  /** What a click takes: a part, a wire with its group, or the wire alone. */
+  const taken = ({ hit, alone }: Pick<Extract<Gesture, { type: 'press' }>, 'hit' | 'alone'>): Id[] =>
+    hit && 'id' in hit ? alone ? [hit.id] : [...withGroups(seenDoc(), [hit.id])] : []
+
+  const click = (g: Extract<Gesture, { type: 'press' }>) => {
+    const { hit, add } = g
     const s = useEditor.getState()
     if (!hit) {
       if (!add) select([])
     } else if (hit.type === 'leg' || hit.type === 'hole') setMode({ type: 'wire', from: hit.pos, via: [] })
     else if (add) {
-      const next = new Set(s.selection)
-      if (!next.delete(hit.id)) next.add(hit.id)
+      const next = new Set(s.selection), out = next.has(hit.id)
+      for (const id of taken(g)) if (out) next.delete(id); else next.add(id)
       select(next)
-    } else if (!(s.simulating && toggleContact(hit.id))) select([hit.id])
+    } else if (!(s.simulating && toggleContact(hit.id))) select(taken(g))
   }
 
   const onDoubleClick = (e: React.MouseEvent<SVGSVGElement>) => {
@@ -249,6 +255,7 @@ export function WiringCanvas() {
     if (s.mode.type === 'wire') setMode({ type: 'idle' })
     const hit = hitWiring(seenDoc(), p, reachOf(s.view.zoom))
     if (hit?.type === 'part' && defOf(s.doc, s.doc.components[hit.id]!.kind).value.type !== 'none') editInline({ type: 'value', id: hit.id, at: p })
+    else if (hit?.type === 'wire') select([hit.id]) // out of its group
     else if (!hit || hit.type === 'hole' || hit.type === 'board') openQuickAdd({ at: hit?.type === 'hole' ? hit.pos : snapPoint(p, 2) })
   }
 
@@ -274,7 +281,7 @@ export function WiringCanvas() {
         else wireTo(p, false)
       } else {
         const under = hitWiring(seenDoc(), p, reachOf(s.view.zoom))
-        if (under) click({ type: 'press', x: 0, y: 0, start: p, hit: under, add })
+        if (under) click({ type: 'press', x: 0, y: 0, start: p, hit: under, add, alone: false })
         else openQuickAdd({ at: p })
       }
     },
@@ -323,7 +330,7 @@ export function WiringCanvas() {
 
   const cursor = panning ? 'grab' : mode.type === 'wire' ? 'crosshair' : mode.type === 'place' ? 'none'
     : !hit ? 'default' : hit.type === 'leg' || hit.type === 'hole' ? 'crosshair'
-    : hit.type === 'wire' ? (selection.has(hit.id) && nearEnd(doc.wiring.wires[hit.id], hover!.at) ? 'grab' : 'pointer')
+    : hit.type === 'wire' ? (selectedWire?.id === hit.id && nearEnd(doc.wiring.wires[hit.id], hover!.at) ? 'grab' : 'pointer')
     : sim && isContact(doc, hit.id) ? 'pointer' : 'move'
   const step = 2 * U * view.zoom
 
