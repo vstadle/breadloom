@@ -26,6 +26,8 @@ export function ExportMenu() {
   const empty = useEditor((s) => (s.sheet === 'wiring' ? [s.doc.wiring.parts, s.doc.wiring.boards, s.doc.wiring.wires] : [s.doc.components, s.doc.wires, s.doc.labels, s.doc.noConnects])
     .every((items) => Object.keys(items).length === 0))
 
+  const noParts = useEditor((s) => Object.keys(s.doc.components).length === 0)
+
   const run = async (format: Format) => {
     menu.current?.hidePopover()
     setBusy(true)
@@ -44,6 +46,19 @@ export function ExportMenu() {
     }
     setBusy(false)
   }
+  const kicad = async () => {
+    menu.current?.hidePopover()
+    try {
+      const { toKicad } = await import('../export/kicad.ts')
+      const { doc } = useEditor.getState()
+      const file = fileName(doc.name, null, 'kicad_sch')
+      download(new Blob([toKicad(doc)], { type: 'application/octet-stream' }), file)
+      useEditor.setState({ ...QUIET, info: `Exporté : ${file}. Ouvre-le avec KiCad 8 ou une version plus récente.` })
+    } catch (e) {
+      console.warn(e)
+      useEditor.setState({ ...QUIET, notice: 'L’export pour KiCad n’a pas abouti.' })
+    }
+  }
   const backup = () => {
     menu.current?.hidePopover()
     const { doc } = useEditor.getState()
@@ -60,6 +75,12 @@ export function ExportMenu() {
         {!empty && FORMATS.map((f) => (
           <button key={f.format} type="button" onClick={() => void run(f.format)}><Icon name={f.icon} size={16} /><span className="grow">{f.label}</span><small>{f.about}</small></button>
         ))}
+        {!noParts && (
+          <>
+            <p className="menu-title">Continuer dans un autre logiciel</p>
+            <button type="button" title="Le schéma, avec ses symboles et ses connexions" onClick={() => void kicad()}><Icon name="symbol" size={16} /><span className="grow">Schéma KiCad</span><small>KiCad 8 ou plus</small></button>
+          </>
+        )}
         <p className="menu-title">Copie de sécurité</p>
         <button type="button" title="À rouvrir plus tard avec Mes schémas, Ouvrir un fichier" onClick={backup}><Icon name="copy" size={16} /><span className="grow">Fichier .json</span><small>les deux vues</small></button>
       </div>

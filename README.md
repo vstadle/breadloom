@@ -3,7 +3,7 @@
 Éditeur de schémas électriques dans le navigateur (React, TypeScript, SVG). Deux vues du même circuit : « Schéma »
 (symboles normalisés) et « Câblage » (vrais composants sur breadboard). Une modification dans l'une est reportée dans l'autre. Pas de compte ni de serveur : les schémas
 sont enregistrés dans le navigateur. Le bouton « Exporter » donne un PDF A4, une image PNG ou SVG de la vue affichée, et une copie
-de sécurité `.json` qui se rouvre avec « Mes schémas », « Ouvrir un fichier ». Le circuit est contrôlé en continu : courts-circuits,
+de sécurité `.json` qui se rouvre avec « Mes schémas », « Ouvrir un fichier ». Il donne aussi un schéma `.kicad_sch` pour KiCad 8 ou plus récent, symboles inclus. Le circuit est contrôlé en continu : courts-circuits,
 5 V sur une broche 3,3 V, adresses I2C identiques, modules non alimentés… Un clic sur une alerte montre l'endroit, « Ignorer » la fait taire.
 « Simuler » calcule les tensions et les courants en continu et allume les LED : chaque GPIO se règle sur haut, bas ou entrée, et un clic
 actionne les boutons. Les valeurs sont typiques ; les composants sans modèle électrique sont listés.
@@ -16,7 +16,7 @@ pnpm dev        # http://localhost:5173
 | Commande | Rôle |
 | :--- | :--- |
 | `pnpm typecheck`, `pnpm lint` | Types et règles de code |
-| `pnpm test` | Tests de calcul ; la simulation est comparée à ngspice s'il est installé |
+| `pnpm test` | Tests de calcul ; la simulation est comparée à ngspice, et l'export à KiCad, s'ils sont installés |
 | `pnpm e2e` | Tests dans Chrome |
 | `pnpm build` | Version de production dans `dist/` |
 
@@ -31,6 +31,7 @@ pnpm dev        # http://localhost:5173
 - `src/simulation/` : tensions et courants. `solver.ts` (calcul), `models.ts` (valeurs des composants), `simulate.ts` (du schéma au calcul).
 - `src/store/` : état, historique, sauvegarde.
 - `src/export/` : fichiers PDF, PNG et SVG. `drawing.tsx` reprend le dessin de l'écran, `page.ts` calcule la page et les crédits.
+  `kicad.ts` écrit le schéma pour KiCad.
 - `src/library/` : recherche dans la bibliothèque, lecture des composants Fritzing (`convert.ts`), import de fichiers `.fzpz`.
 - `src/examples/plantgpt.ts` : nœud capteur Plant-GPT.
 

@@ -122,7 +122,10 @@ const cache = new WeakMap<SchematicDoc, Netlist>()
 /** Same, but names connect nothing: only what is joined on the sheet itself. Tells where on a large net a mistake is. */
 export const drawnNets = (doc: SchematicDoc): Netlist => compute(doc, false)
 
-function compute(doc: SchematicDoc, byName = true): Netlist {
+/** Same, for a program that doesn't know which pins are joined inside a part. */
+export const untiedNets = (doc: SchematicDoc): Netlist => compute(doc, true, false)
+
+function compute(doc: SchematicDoc, byName = true, byPart = true): Netlist {
   const uf = new UnionFind()
   const wires = Object.values(doc.wires)
   const index = new WireIndex(wires)
@@ -142,7 +145,7 @@ function compute(doc: SchematicDoc, byName = true): Netlist {
       const name = def.netName === 'value' ? c.value : def.netName
       if (name && byName) uf.union(nameNode(name), pointNode(p.pos))
     }
-    for (const tie of tiedPins(def)) {
+    for (const tie of byPart ? tiedPins(def) : []) {
       const at = tie.map((id) => pinsOf(doc, c).find((p) => p.def.id === id)!.pos)
       for (const pos of at.slice(1)) uf.union(pointNode(at[0]!), pointNode(pos))
     }

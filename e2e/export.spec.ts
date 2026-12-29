@@ -13,7 +13,7 @@ async function start(page: Page) {
   return problems
 }
 const wiring = (page: Page) => page.getByRole('button', { name: 'Câblage', exact: true }).click()
-async function download(page: Page, format: 'PDF' | 'Image PNG' | 'Image SVG' | 'Fichier .json') {
+async function download(page: Page, format: 'PDF' | 'Image PNG' | 'Image SVG' | 'Schéma KiCad' | 'Fichier .json') {
   await page.getByRole('button', { name: 'Exporter' }).click()
   const [file] = await Promise.all([page.waitForEvent('download', { timeout: 8000 }), page.getByRole('button', { name: format }).click()])
   return { name: file.suggestedFilename(), data: await readFile(await file.path()) }
@@ -163,4 +163,16 @@ test('says when the image of a part could not be read', async ({ page }) => {
   const { data } = await download(page, 'Image SVG')
   await expect(page.locator('.hint-bar')).toContainText(/l’image de U\d+ n’a pas pu être lue/)
   expect(data.toString()).toContain('DATA') // the plain board, with its pin names
+})
+
+test('gives the schematic to KiCad, from either view', async ({ page }) => {
+  const problems = await start(page)
+  await wiring(page)
+  const file = await download(page, 'Schéma KiCad')
+  expect(file.name).toBe('Nœud Plant-GPT.kicad_sch')
+  const text = file.data.toString()
+  expect(text).toMatch(/^\(kicad_sch \(version 20231120\)/)
+  for (const part of ['"RPI1"', '"BMP280 (0x76)"', '"220 Ω"', '(global_label "LED_R"', '(title "Nœud Plant-GPT")']) expect(text).toContain(part)
+  await expect(page.locator('.hint-bar')).toContainText('KiCad 8')
+  expect(problems).toEqual([])
 })
