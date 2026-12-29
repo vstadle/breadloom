@@ -5,6 +5,7 @@ import { commit, fit, loadDoc, redo, showSheet, undo, useEditor, zoomCenter } fr
 import { listDocs, openBackup, openDoc, saveDoc, type SavedDoc } from '../store/storage.ts'
 import { ExportMenu } from './ExportMenu.tsx'
 import { Icon } from './Icon.tsx'
+import { IssueMenu } from './IssueMenu.tsx'
 
 /** Without storage the menu still works: the top bar already says that nothing is saved. */
 const saveCurrent = () => saveDoc(useEditor.getState().doc).catch(() => undefined)
@@ -87,6 +88,7 @@ export function TopBar({ storageFailed }: { storageFailed: boolean }) {
       <button type="button" className="bar-button" onClick={() => zoomCenter(1.25)} title="Agrandir" aria-label="Agrandir"><Icon name="plus" /></button>
       <button type="button" className="bar-button" onClick={fit} title="Tout voir (F)" aria-label="Tout voir"><Icon name="fit" /></button>
       <span className="bar-gap" />
+      <IssueMenu />
       <ExportMenu />
       <button type="button" className="bar-button" onClick={() => useEditor.setState({ helpDialog: true })} title="Aide et raccourcis (?)" aria-label="Aide"><Icon name="help" /></button>
     </header>

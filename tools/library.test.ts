@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { addPart, connect, deleteSelection, dropUnusedModules, emptyDoc, withModule } from '../src/core/commands.ts'
+import { findIssues } from '../src/checks/issues.ts'
+import { addPart, connect, deleteSelection, dropUnusedModules, emptyDoc, setLabel, withModule } from '../src/core/commands.ts'
 import { pinKey } from '../src/core/nets.ts'
 import { pinsOf } from '../src/catalog/index.ts'
 import type { ModuleDef, SchematicDoc } from '../src/core/types.ts'
@@ -114,5 +115,44 @@ describe('checks', () => {
     const unknown = good()
     unknown.ties = [['1', '99']]
     expect(parseModule(unknown)).toBeNull()
+  })
+})
+
+describe('error detection', () => {
+  /** A part next to a Raspberry Pi that gives it 3.3 V, its ground and the I2C bus. */
+  const wired = (module: ModuleDef, supply: string) => {
+    let doc = withModule(emptyDoc(), module)
+    const add = (kind: string, x: number) => {
+      const r = addPart(doc, { kind, value: 'x', pos: { x, y: 0 } })
+      doc = r.doc
+      return pinsOf(doc, doc.components[r.id]!)
+    }
+    const pi = add('rpi', -400), part = add(`mod:${module.id}`, 0)
+    const name = (pins: typeof pi, id: string, text: string) => { doc = setLabel(doc, pins.find((p) => p.def.id === id)!.pos, text) }
+    for (const [id, text] of [['1', '3V3'], ['3', 'SDA'], ['5', 'SCL'], ['6', 'GND']] as const) name(pi, id, text)
+    for (const p of part) {
+      if (p.def.type === 'ground') name(part, p.def.id, 'GND')
+      else if (p.def.name === supply) name(part, p.def.id, '3V3')
+      else if (p.def.role) name(part, p.def.id, p.def.role.toUpperCase())
+    }
+    return doc
+  }
+  it('stays quiet for every part of the library, just placed', () => {
+    for (const r of rows) {
+      const module = read(`${r[0]}.json`) as ModuleDef
+      expect(findIssues(addPart(withModule(emptyDoc(), module), { kind: `mod:${module.id}`, value: 'x', pos: { x: 0, y: 0 } }).doc), r[0]).toEqual([])
+    }
+  })
+  it('stays quiet for the modules that are wired as they should be', () => {
+    let count = 0
+    for (const r of rows) {
+      const module = read(`${r[0]}.json`) as ModuleDef
+      const supply = module.pins.find((p) => p.type === 'power_in')?.name
+      if (!supply || !/^\+?(VCC|VDD|VIN|3\.?3V|3V3?)$/i.test(supply)) continue
+      count++
+      // On a part without I2C, the names of the bus lead nowhere: that is the test circuit, not the part.
+      expect(findIssues(wired(module, supply)).filter((i) => !i.id.startsWith('label:')).map((i) => i.title), r[0]).toEqual([])
+    }
+    expect(count).toBeGreaterThan(900)
   })
 })

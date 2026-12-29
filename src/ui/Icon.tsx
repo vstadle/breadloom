@@ -16,6 +16,8 @@ const PATHS = {
   open: 'M3 19V5h6l2 3h9v3M3 19l3-8h16l-3 8z',
   export: 'M12 15V4m-4 4 4-4 4 4M5 12v8h14v-8',
   image: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9v.1',
+  alert: 'M12 4 2.5 20h19zM12 10v4.5M12 17.3v.1',
+  check: 'm5 12.5 4.5 4.5L19 7.5',
   layers: 'm12 4 9 5-9 5-9-5zM3 14l9 5 9-5',
   symbol: 'M2 12h5m10 0h5M7 8h10v8H7z',
   breadboard: 'M3 5h18v14H3zM3 12h18M7 8.5v.1M12 8.5v.1M17 8.5v.1M7 15.5v.1M12 15.5v.1M17 15.5v.1',

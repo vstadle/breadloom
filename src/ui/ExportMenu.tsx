@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import type { Format } from '../export/index.ts'
 import { fileName } from '../export/page.ts'
-import { useEditor } from '../store/editor.ts'
+import { QUIET, useEditor } from '../store/editor.ts'
 import { Icon, type IconName } from './Icon.tsx'
 
 const FORMATS: readonly { readonly format: Format; readonly label: string; readonly about: string; readonly icon: IconName }[] = [
@@ -29,7 +29,7 @@ export function ExportMenu() {
   const run = async (format: Format) => {
     menu.current?.hidePopover()
     setBusy(true)
-    useEditor.setState({ notice: null, info: 'Préparation du fichier…' })
+    useEditor.setState({ ...QUIET, info: 'Préparation du fichier…' })
     try {
       const { exportView } = await import('../export/index.ts') // only fetched by those who export
       const { doc, sheet } = useEditor.getState()
@@ -49,7 +49,7 @@ export function ExportMenu() {
     const { doc } = useEditor.getState()
     const file = fileName(doc.name, null, 'json')
     download(new Blob([JSON.stringify(doc, null, 1)], { type: 'application/json' }), file)
-    useEditor.setState({ notice: null, info: `Exporté : ${file}` })
+    useEditor.setState({ ...QUIET, info: `Exporté : ${file}` })
   }
   return (
     <>

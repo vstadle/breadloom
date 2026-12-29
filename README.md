@@ -3,7 +3,8 @@
 Éditeur de schémas électriques dans le navigateur (React, TypeScript, SVG). Deux vues du même circuit : « Schéma »
 (symboles normalisés) et « Câblage » (vrais composants sur breadboard). Une modification dans l'une est reportée dans l'autre. Pas de compte ni de serveur : les schémas
 sont enregistrés dans le navigateur. Le bouton « Exporter » donne un PDF A4, une image PNG ou SVG de la vue affichée, et une copie
-de sécurité `.json` qui se rouvre avec « Mes schémas », « Ouvrir un fichier ».
+de sécurité `.json` qui se rouvre avec « Mes schémas », « Ouvrir un fichier ». Le circuit est contrôlé en continu : courts-circuits,
+5 V sur une broche 3,3 V, adresses I2C identiques, modules non alimentés… Un clic sur une alerte montre l'endroit, « Ignorer » la fait taire.
 
 ```bash
 pnpm install
@@ -24,6 +25,7 @@ pnpm dev        # http://localhost:5173
 - `src/editor/`, `src/ui/` : feuille de dessin et interface.
 - `src/wiring/` : vue Câblage. `footprints.ts` (pattes des vrais composants), `nets.ts` (ce que la plaque et les fils
   relient), `sync.ts` (accord entre les deux vues), `art.tsx` (dessins).
+- `src/checks/issues.ts` : détection d'erreurs, une fonction par famille de règles.
 - `src/store/` : état, historique, sauvegarde.
 - `src/export/` : fichiers PDF, PNG et SVG. `drawing.tsx` reprend le dessin de l'écran, `page.ts` calcule la page et les crédits.
 - `src/library/` : recherche dans la bibliothèque, lecture des composants Fritzing (`convert.ts`), import de fichiers `.fzpz`.

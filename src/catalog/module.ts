@@ -46,6 +46,9 @@ export function moduleSymbol(kind: string, def: Pick<ModuleDef, 'name' | 'pins' 
 const SUPPLY = /^\+?(vcc|vdd|vin|vbat|vbus|vio|vsys|v\+|\d+([.,]\d+)?v\d*|\d+v\d+)$/i
 const GROUND = /^(a|d|p)?gnd\d*$|^vss$|^0v$|^masse$/i
 
+export const isSupplyName = (name: string): boolean => SUPPLY.test(name)
+export const isGroundName = (name: string): boolean => GROUND.test(name)
+
 function pinType(name: string): PinType {
   if (GROUND.test(name)) return 'ground'
   if (name === 'NC') return 'nc'

@@ -34,7 +34,7 @@ function movingSet(doc: SchematicDoc, clicked: Id, selection: ReadonlySet<Id>): 
 }
 
 export function Canvas() {
-  const { doc, draft, ghost, selection, view, mode, quickAdd } = useEditor()
+  const { doc, draft, ghost, selection, view, mode, quickAdd, marks } = useEditor()
   const shown = draft ?? doc
   const nets = useMemo(() => computeNets(shown), [shown])
   const svg = useRef<SVGSVGElement>(null)
@@ -323,6 +323,7 @@ export function Canvas() {
         ))}
         {/* Pins of the net under the pointer, to see at a glance what is connected. */}
         {litNet?.pins.map((p) => <circle key={`${p.component}/${p.pin.id}`} className="pin-lit" cx={p.pos.x * U} cy={p.pos.y * U} r={4.5} />)}
+        {!draft && marks.map((p, i) => <circle key={i} className="mark" cx={p.x * U} cy={p.y * U} r={11} />)}
         {(hover.pin && !draft) && <circle className="pin-target" cx={hover.pin.x * U} cy={hover.pin.y * U} r={7} />}
         {pending && pending.length > 1 && <path className="wire preview" d={pathOf(pending)} />}
         {mode.type === 'wire' && preview && preview.points.length > 1 && <path className="wire preview" d={pathOf(preview.points)} />}

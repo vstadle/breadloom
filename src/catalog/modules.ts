@@ -28,8 +28,9 @@ const unoPin = (name: string, side: Side): ModulePin => {
   if (name === 'GND') return { name, side, type: 'ground' }
   if (name === '3V3' || name === '5V') return { name, side, type: 'power_out' }
   if (name === 'VIN') return { name, side, type: 'power_in' }
+  if (name === 'IOREF') return { name, side, type: 'power_out' } // the supply of the board, for the shields to read
   const role = name === 'SDA' ? 'sda' : name === 'SCL' ? 'scl' : undefined
-  return { name, side, type: name === 'RESET' || name === 'AREF' ? 'input' : name === 'IOREF' ? 'output' : 'bidi', maxVolts: 5, ...(role && { role }) }
+  return { name, side, type: name === 'RESET' || name === 'AREF' ? 'input' : 'bidi', maxVolts: 5, ...(role && { role }) }
 }
 export const UNO_LEFT = ['IOREF', 'RESET', '3V3', '5V', 'GND', 'GND', 'VIN', 'A0', 'A1', 'A2', 'A3', 'A4', 'A5'] as const
 export const UNO_RIGHT = ['SCL', 'SDA', 'AREF', 'GND', ...Array.from({ length: 14 }, (_, i) => `D${13 - i}`)] as const
@@ -44,7 +45,8 @@ export const MODULES: readonly SymbolDef[] = [
   moduleSymbol('bmp280_6', { name: 'GY-BMP280 (6 broches)', pins: [vcc('VCC'), gnd(), scl(), sda(), io('CSB', 'right', 'input'), io('SDO', 'right', 'input')] }),
   moduleSymbol('ads1015', {
     name: 'ADS1015 / ADS1115',
-    pins: [vcc('VDD'), gnd(), scl(), sda(), io('ADDR', 'right', 'input'), io('ALRT', 'right', 'output'),
+    // ALRT only pulls its wire down: several can share one, so it is not a plain output.
+    pins: [vcc('VDD'), gnd(), scl(), sda(), io('ADDR', 'right', 'input'), io('ALRT'),
       io('A0', 'left', 'input'), io('A1', 'left', 'input'), io('A2', 'left', 'input'), io('A3', 'left', 'input')],
   }),
   moduleSymbol('yl69', { name: 'YL-69 (humidité du sol)', pins: [vcc('VCC'), gnd(), io('AO', 'right', 'output'), io('DO', 'right', 'output')] }),

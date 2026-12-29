@@ -66,12 +66,16 @@ interface EditorState {
   notice: string | null
   /** Same place, for what is worth knowing but needs no correction. */
   info: string | null
+  /** Places the message is about, circled on the sheet as long as it is shown. */
+  marks: readonly Point[]
   moduleDialog: boolean
   helpDialog: boolean
 }
 
 const IDLE: Mode = { type: 'idle' }
 const NONE: ReadonlySet<Id> = new Set()
+/** No message. */
+export const QUIET = { notice: null, info: null, marks: [] as readonly Point[] } as const
 
 export const useEditor = create<EditorState>()(() => ({
   doc: emptyDoc(),
@@ -87,8 +91,7 @@ export const useEditor = create<EditorState>()(() => ({
   mode: IDLE,
   quickAdd: null,
   inline: null,
-  notice: null,
-  info: null,
+  ...QUIET,
   moduleDialog: false,
   helpDialog: false,
 }))
@@ -117,8 +120,8 @@ export function commit(changed: SchematicDoc, selection?: Iterable<Id>): void {
   const { doc, past, selection: current, sheet } = get()
   const next = changed === doc ? doc : dropUnusedModules(syncViews(doc, changed, sheet))
   const chosen = prune(selection ? new Set(selection) : current, next)
-  if (next === doc) set({ draft: null, ghost: null, selection: chosen, notice: null, info: null })
-  else set({ notice: null, info: null, doc: next, past: [...past, doc], future: [], draft: null, ghost: null, selection: chosen })
+  if (next === doc) set({ draft: null, ghost: null, selection: chosen, ...QUIET })
+  else set({ ...QUIET, doc: next, past: [...past, doc], future: [], draft: null, ghost: null, selection: chosen })
 }
 
 /** Same as commit for the wiring view, where dropping a part in an occupied strip connects it: say so. */
@@ -143,27 +146,27 @@ export function showSheet(sheet: Sheet): void {
   if (s.sheet === sheet) return
   // Wires don't exist in the other view; parts do, and stay selected.
   const selection = new Set([...s.selection].filter((id) => s.doc.components[id] && (sheet === 'schematic' || s.doc.wiring.parts[id])))
-  set({ sheet, view: s.otherView ?? s.view, otherView: s.view, selection, mode: IDLE, draft: null, ghost: null, quickAdd: null, inline: null, notice: null, info: null })
+  set({ sheet, view: s.otherView ?? s.view, otherView: s.view, selection, mode: IDLE, draft: null, ghost: null, quickAdd: null, inline: null, ...QUIET })
   if (!s.otherView) fit()
 }
 
 export function undo(): void {
   const { doc, past, future, selection } = get()
   const previous = past.at(-1)
-  if (previous) set({ doc: previous, past: past.slice(0, -1), future: [doc, ...future], draft: null, ghost: null, selection: prune(selection, previous) })
+  if (previous) set({ doc: previous, past: past.slice(0, -1), future: [doc, ...future], draft: null, ghost: null, selection: prune(selection, previous), ...QUIET })
 }
 
 export function redo(): void {
   const { doc, past, future, selection } = get()
   const next = future[0]
-  if (next) set({ doc: next, past: [...past, doc], future: future.slice(1), draft: null, ghost: null, selection: prune(selection, next) })
+  if (next) set({ doc: next, past: [...past, doc], future: future.slice(1), draft: null, ghost: null, selection: prune(selection, next), ...QUIET })
 }
 
-export const select = (ids: Iterable<Id>): void => set({ selection: new Set(ids), notice: null, info: null })
+export const select = (ids: Iterable<Id>): void => set({ selection: new Set(ids), ...QUIET })
 export const setDraft = (draft: SchematicDoc | null, ghost: Id | null = null): void => set({ draft, ghost })
 
 export function setMode(mode: Mode): void {
-  set({ mode, draft: null, ghost: null, quickAdd: null, inline: null, ...(mode.type === 'idle' ? {} : { notice: null, info: null }), ...(mode.type === 'idle' ? {} : { selection: NONE }) })
+  set({ mode, draft: null, ghost: null, quickAdd: null, inline: null, ...(mode.type === 'idle' ? {} : { ...QUIET, selection: NONE }) })
 }
 
 export const startPlacing = (part: Pick<PartToPlace, 'kind' | 'value'> & Partial<PartToPlace>): void =>
@@ -177,13 +180,13 @@ export function escape(): void {
   const s = get()
   if (s.quickAdd || s.inline) set({ quickAdd: null, inline: null })
   else if (s.mode.type !== 'idle' || s.draft) setMode(IDLE)
-  else set({ selection: NONE })
+  else set({ selection: NONE, ...(s.marks.length > 0 && QUIET) })
 }
 
 /** Replaces the whole document: opening another schematic starts a new history. */
 export function loadDoc(loaded: SchematicDoc): void {
   const doc = syncViews(null, loaded, 'schematic')
-  set({ doc, otherView: null, draft: null, ghost: null, past: [], future: [], selection: NONE, mode: IDLE, quickAdd: null, inline: null })
+  set({ doc, otherView: null, draft: null, ghost: null, past: [], future: [], selection: NONE, mode: IDLE, quickAdd: null, inline: null, ...QUIET })
   fit()
 }
 

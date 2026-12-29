@@ -49,7 +49,7 @@ function nameOf(doc: SchematicDoc, hit: WiringHit): string {
 }
 
 export function WiringCanvas() {
-  const { doc, draft, ghost, selection, view, mode, quickAdd } = useEditor()
+  const { doc, draft, ghost, selection, view, mode, quickAdd, marks } = useEditor()
   const shown = draft ?? doc
   const svg = useRef<SVGSVGElement>(null)
   const gesture = useRef<Gesture | null>(null)
@@ -307,6 +307,7 @@ export function WiringCanvas() {
           {layers.plugs.map(({ wire, at }, i) => <PlugView key={`${wire.id}/${i}`} wire={wire} at={at} />)}
           {/* Pins that belong to the net under the pointer, above the boards that carry them. */}
           {[...litNets].flatMap((n) => nets.pinsOf.get(n) ?? []).map((l, i) => <circle key={`${key(l.pos)}/${i}`} className="leg-lit" cx={l.pos.x * U} cy={l.pos.y * U} r={7.5} />)}
+          {!draft && marks.map((p, i) => <circle key={i} className="mark" cx={p.x * U} cy={p.y * U} r={13} />)}
           {previewPoints && previewPoints.length > 1 && <path className="jumper-preview" d={jumperPathData(previewPoints)} />}
           {mode.type === 'wire' && preview?.target && <circle className="pin-target" cx={preview.target.x * U} cy={preview.target.y * U} r={9} />}
           {(hit?.type === 'leg' || hit?.type === 'hole') && <circle className="pin-target" cx={hit.pos.x * U} cy={hit.pos.y * U} r={9} />}

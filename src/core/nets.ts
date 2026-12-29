@@ -119,7 +119,10 @@ export function computeNets(doc: SchematicDoc): Netlist {
 
 const cache = new WeakMap<SchematicDoc, Netlist>()
 
-function compute(doc: SchematicDoc): Netlist {
+/** Same, but names connect nothing: only what is joined on the sheet itself. Tells where on a large net a mistake is. */
+export const drawnNets = (doc: SchematicDoc): Netlist => compute(doc, false)
+
+function compute(doc: SchematicDoc, byName = true): Netlist {
   const uf = new UnionFind()
   const wires = Object.values(doc.wires)
   const index = new WireIndex(wires)
@@ -137,7 +140,7 @@ function compute(doc: SchematicDoc): Netlist {
       anchors.set(key(p.pos), p.pos)
       pinCount.set(key(p.pos), (pinCount.get(key(p.pos)) ?? 0) + 1)
       const name = def.netName === 'value' ? c.value : def.netName
-      if (name) uf.union(nameNode(name), pointNode(p.pos))
+      if (name && byName) uf.union(nameNode(name), pointNode(p.pos))
     }
     for (const tie of tiedPins(def)) {
       const at = tie.map((id) => pinsOf(doc, c).find((p) => p.def.id === id)!.pos)
@@ -155,7 +158,7 @@ function compute(doc: SchematicDoc): Netlist {
   for (const l of Object.values(doc.labels)) {
     anchors.set(key(l.pos), l.pos)
     labelled.add(key(l.pos))
-    uf.union(nameNode(l.name), pointNode(l.pos))
+    if (byName) uf.union(nameNode(l.name), pointNode(l.pos))
   }
 
   const junctions: Point[] = []

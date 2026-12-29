@@ -44,7 +44,7 @@ h2, h3, p, dl, dd, ul { margin: 0; padding: 0; }
 .bar-button:disabled { opacity: 0.35; cursor: default; }
 .bar-button.text { display: flex; align-items: center; gap: 7px; width: auto; padding: 0 12px; font-weight: 500; }
 .bar-gap { width: 1px; height: 20px; margin: 0 6px; background: rgb(255 255 255 / 0.2); }
-.saved { margin-left: 8px; font-size: 13px; color: #a9c2c8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.saved { flex: 0 1000 auto; min-width: 0; margin-left: 8px; font-size: 13px; color: #a9c2c8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .saved.failed { color: #ffb4b4; }
 .zoom { min-width: 48px; text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; }
 
@@ -214,3 +214,23 @@ dialog::backdrop { background: rgb(18 48 59 / 0.4); }
 .inspector table { display: block; max-height: 260px; overflow-y: auto; }
 .inspector tbody { display: table; width: 100%; }
 .quick-add .muted { flex: none; }
+
+/* Alerts */
+.alerts { white-space: nowrap; }
+.alerts.error { background: #ffd9d9; color: #8f1d1d; }
+.alerts.warning { background: #ffe7bd; color: #6b4300; }
+.alerts.error:hover:not(:disabled) { background: #fff; }
+.alerts.warning:hover:not(:disabled) { background: #fff; }
+.menu.issues { width: 400px; }
+.issues .menu-list { max-height: 65vh; }
+.mark { fill: rgb(214 138 0 / 0.16); stroke: #d68a00; stroke-width: 2.4; pointer-events: none; }
+.issues ul { list-style: none; }
+.issues li { display: flex; align-items: start; gap: 4px; padding: 2px 0 2px 8px; border-left: 3px solid var(--muted); margin: 0 0 6px 4px; }
+.issues li.error { border-color: var(--danger); }
+.issues li.warning { border-color: #d68a00; }
+.issues .issue { flex: 1; display: grid; gap: 2px; padding: 5px 8px; }
+.issues .issue strong { font-weight: 600; }
+.issues .issue small { line-height: 1.35; }
+.issues .aside { width: auto; padding: 6px 8px; font-size: 13px; color: var(--accent); }
+.issues summary { margin: 6px 4px; padding: 5px 6px; border-radius: 6px; font-size: 14px; color: var(--muted); cursor: pointer; }
+.issues > .note { padding: 8px 10px 4px; border-top: 1px solid var(--line); }

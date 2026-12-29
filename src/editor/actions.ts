@@ -3,11 +3,12 @@ import {
   addPart, connect, connectToNewPart, copySelection, clipBounds, deleteSelection, isTangled, mirrorSelection, moveSelection, paste as pasteClip,
   pinNear, rotateSelection, setLabel, settle, snapPart, toggleNoConnect, updateComponent, wireNear, withModule, type Clip,
 } from '../core/commands.ts'
-import { key, same, snapPoint } from '../core/geometry.ts'
+import type { Issue } from '../checks/issues.ts'
+import { key, rectOf, same, snapPoint } from '../core/geometry.ts'
 import { parseQuantity } from '../core/units.ts'
 import type { Id, ModuleDef, Point, Rot, SchematicDoc } from '../core/types.ts'
 import { loadPart } from '../library/library.ts'
-import { commit, commitMove, commitWiring, editInline, NO_ROOM, openQuickAdd, setMode, startPlacing, useEditor, type QuickAdd } from '../store/editor.ts'
+import { commit, commitMove, commitWiring, editInline, NO_ROOM, openQuickAdd, select, setMode, showRect, showSheet, startPlacing, useEditor, type QuickAdd } from '../store/editor.ts'
 import { isBoardKind } from '../wiring/boards.ts'
 import { addBoard, addToWiring, connectPoints, copyInWiring, deleteFromWiring, moveInWiring, rotateInWiring, setFront, terminalNear, wiringBounds } from '../wiring/edit.ts'
 import { footprintOf, legsOf, plugRotation } from '../wiring/footprints.ts'
@@ -241,4 +242,26 @@ export const describe = (id: Id): string => describePart(get().doc, id)
 export const pinPosition = (id: Id, pin: string): Point | undefined => {
   const { doc } = get()
   return pinsOf(doc, doc.components[id]!).find((p) => p.def.id === pin)?.pos
+}
+
+/** Selects what an issue is about, zooms on it and says what to do. Changes view only when this one can't show it. */
+export function showIssue({ pins, items = [], level, title, detail }: Issue): void {
+  const { doc } = get()
+  const { parts, wires } = doc.wiring
+  setMode({ type: 'idle' })
+  if (items.some((id) => wires[id])) showSheet('wiring')
+  else if (items.length || !pins.some((p) => parts[p.component])) showSheet('schematic')
+  const seen = pins.filter((p) => !onWiring() || parts[p.component])
+  const places = seen.flatMap((p) => (onWiring()
+    ? legsOf(doc, doc.components[p.component]!, parts[p.component]!).filter((l) => l.pin === p.pin).map((l) => l.pos)
+    : pinPosition(p.component, p.pin) ?? []))
+  for (const id of items) {
+    const line = (wires[id] ?? doc.wires[id])?.points
+    places.push(...(line ? [line[0]!, line.at(-1)!] : doc.labels[id] ? [doc.labels[id].pos] : []))
+  }
+  const marks = [...new Map(places.map((p) => [key(p), p])).values()] // a name sits on its pin
+  select(items.length ? items : seen.map((p) => p.component))
+  if (marks.length) showRect(rectOf(marks))
+  const text = `${title}. ${detail}`
+  useEditor.setState({ marks, ...(level === 'error' ? { notice: text } : { info: text }) })
 }
