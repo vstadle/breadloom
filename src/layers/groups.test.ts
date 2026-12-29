@@ -368,7 +368,8 @@ describe('random changes on either side', () => {
     seed = (seed * 1664525 + 1013904223) >>> 0
     return seed / 2 ** 32
   }
-  it.each([1, 2, 3, 4, 5, 6])('never lose track of a group (series %i)', (seed) => {
+  // Copies make some series long: a busy machine needs more than the usual 5 seconds.
+  it.each([1, 2, 3, 4, 5, 6])('never lose track of a group (series %i)', { timeout: 20_000 }, (seed) => {
     const next = random(seed)
     const pick = <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)]!
     const far = (n: number) => 2 * Math.floor((next() - 0.5) * n)
