@@ -9,8 +9,10 @@ import { commit, commitMove, editInline, NO_ROOM, openQuickAdd, panBy, select, s
 import { netVolts, partWords, useSimulation } from '../simulation/readings.ts'
 import { Contacts, Glow, isContact } from '../simulation/SimulationLayer.tsx'
 import { pointer, reachOf, targetAt, toggleContact } from './actions.ts'
+import { showCursor, useSheetKeys } from './cursor.ts'
+import { KeyCursor } from './KeyCursor.tsx'
 import { ComponentView } from './SymbolView.tsx'
-import { useViewport, usePlacing } from './useViewport.ts'
+import { stayed, useViewport, usePlacing } from './useViewport.ts'
 import { LabelView, pathOf, WireView } from './WireView.tsx'
 
 const DRAG_THRESHOLD = 4 // pixels
@@ -143,6 +145,7 @@ export function Canvas() {
   }
 
   const onPointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
+    if (stayed(e)) return
     const p = at(e)
     pointer.world = p
     const g = gesture.current
@@ -290,6 +293,28 @@ export function Canvas() {
     setHover((h) => (h.net === next.net && h.component === next.component && h.cursor === next.cursor && (h.pin === next.pin || (h.pin && next.pin && same(h.pin, next.pin))) ? h : next))
   }
 
+  useSheetKeys({
+    point: (p) => {
+      const { mode: m } = useEditor.getState()
+      if (m.type === 'place') showGhost(p)
+      else if (m.type === 'wire') showWire(p)
+      else hoverAt(p)
+    },
+    press: (p, add) => {
+      const s = useEditor.getState()
+      if (s.mode.type === 'place') place(p, add)
+      else if (s.mode.type === 'wire') {
+        const { from, via } = s.mode
+        if (from && via.length && same(via.at(-1)!, p)) openQuickAdd({ at: p, wire: { from, via: via.slice(0, -1) } })
+        else wireTo(p, false)
+      } else {
+        const hit = hitTest(s.doc, p, reachOf(s.view.zoom))
+        if (hit) click({ type: 'press', x: 0, y: 0, start: p, hit, field: null, add })
+        else openQuickAdd({ at: p })
+      }
+    },
+  })
+
   // The wire waits, visible, while its other end is being chosen in the search box.
   const pending = useMemo(() => (quickAdd?.wire ? wirePath(doc, quickAdd.wire.from, snapPoint(quickAdd.at), quickAdd.wire.via) : null), [doc, quickAdd])
 
@@ -305,7 +330,8 @@ export function Canvas() {
 
   return (
     <>
-      <svg ref={svg} className="canvas" style={{ cursor }} role="application" aria-label="Feuille du schéma"
+      <svg ref={svg} className="canvas" style={{ cursor }} tabIndex={0} role="application" aria-label="Feuille du schéma"
+        onKeyUp={(e) => { if (e.key === 'Tab') showCursor() }}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onDoubleClick={onDoubleClick}
         onPointerCancel={() => { gesture.current = null; setBand(null); setDraft(null); setPanning(false) }}
         onPointerLeave={() => { if (!gesture.current) setHover(NO_HOVER) }}
@@ -341,6 +367,7 @@ export function Canvas() {
           {pending && pending.length > 1 && <path className="wire preview" d={pathOf(pending)} />}
           {mode.type === 'wire' && preview && preview.points.length > 1 && <path className="wire preview" d={pathOf(preview.points)} />}
           {mode.type === 'wire' && preview?.target && <circle className="pin-target" cx={preview.target.x * U} cy={preview.target.y * U} r={7} />}
+          <KeyCursor />
           {band && <rect className="band" x={band.x1 * U} y={band.y1 * U} width={(band.x2 - band.x1) * U} height={(band.y2 - band.y1) * U} />}
         </g>
       </svg>

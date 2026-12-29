@@ -1,24 +1,30 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { defOf, describePart } from '../catalog/index.ts'
+import { defOf } from '../catalog/index.ts'
 import { closestOnPolyline, key, rectOf, same, snapPoint } from '../core/geometry.ts'
 import type { Id, Jumper, Point, Rect, SchematicDoc } from '../core/types.ts'
 import { placeInWiring, pointer, reachOf, targetAt, toggleContact } from '../editor/actions.ts'
-import { usePlacing, useViewport } from '../editor/useViewport.ts'
+import { showCursor, useSheetKeys } from '../editor/cursor.ts'
+import { KeyCursor } from '../editor/KeyCursor.tsx'
+import { stayed, usePlacing, useViewport } from '../editor/useViewport.ts'
 import { commit, commitWiring, editInline, openQuickAdd, panBy, select, setDraft, setMode, toScreen, U, useEditor } from '../store/editor.ts'
 import { partWords, pinVolts, useSimulation } from '../simulation/readings.ts'
 import type { Simulation } from '../simulation/simulate.ts'
 import { Contacts, Glow, isContact } from '../simulation/SimulationLayer.tsx'
-import { BOARDS, stripHoles } from './boards.ts'
+import { stripHoles } from './boards.ts'
 import { bendJumper, connectPoints, hitWiring, inWiringRect, jumperBetween, moveInWiring, replug, type WiringHit } from './edit.ts'
 import { contactsOf, layersOf, wiringNets } from './nets.ts'
+import { nameOf } from './words.ts'
 import { BoardView, jumperPathData, JumperView, PartView, PlugView } from './views.tsx'
 
 const DRAG_THRESHOLD = 4 // pixels
+/** Beyond this time for one step, in milliseconds, wires are only stretched while the pointer moves. */
+const SLOW = 25
+const PAUSE = 120
 
 type Gesture =
   | { type: 'pan'; x: number; y: number }
   | { type: 'press'; x: number; y: number; start: Point; hit: WiringHit | null; add: boolean }
-  | { type: 'move'; start: Point; base: SchematicDoc; ids: ReadonlySet<Id>; delta: Point }
+  | { type: 'move'; start: Point; base: SchematicDoc; ids: ReadonlySet<Id>; delta: Point; slow: boolean; pause?: number }
   | { type: 'bend'; start: Point; base: SchematicDoc; wire: Id; segment: number; horizontal: boolean; delta: number }
   | { type: 'replug'; wire: Id; end: 0 | 1; base: SchematicDoc }
   | { type: 'select'; start: Point; before: ReadonlySet<Id> }
@@ -27,28 +33,6 @@ type Gesture =
 interface Hover {
   readonly hit: WiringHit | null
   readonly at: Point
-}
-
-/** What is under the pointer, in words. */
-function nameOf(doc: SchematicDoc, hit: WiringHit): string {
-  if (hit.type === 'leg') {
-    const c = doc.components[hit.component]!
-    const pin = defOf(doc, c.kind).pins.find((p) => p.id === hit.pin)!
-    const number = pin.number && pin.number !== pin.name ? `, broche ${pin.number}` : ''
-    return `${c.ref} · ${pin.name}${number}`
-  }
-  if (hit.type === 'part') return describePart(doc, hit.id)
-  if (hit.type === 'board') return BOARDS[doc.wiring.boards[hit.id]!.kind].name
-  if (hit.type === 'wire') {
-    const nets = wiringNets(doc)
-    const legs = nets.pinsOf.get(nets.ofWire.get(hit.id)!) ?? []
-    return [...new Set(legs.map((l) => doc.components[l.component]!.ref))].join(' – ')
-  }
-  const legs = contactsOf(doc).legsAtNode.get(hit.strip) ?? []
-  return legs.map((l) => {
-    const c = doc.components[l.component]!
-    return `${c.ref} ${defOf(doc, c.kind).pins.find((p) => p.id === l.pin)?.name ?? l.pin}`
-  }).join(' – ')
 }
 
 /** Its voltage or its current. */
@@ -86,6 +70,13 @@ export function WiringCanvas() {
     const points = !s.mode.from || same(s.mode.from, to) ? [] : jumperBetween(s.doc, s.mode.from, to, s.mode.via)
     setPreview({ points, target, at: p })
   }
+  const place = (p: Point, again: boolean) => {
+    const s = useEditor.getState()
+    if (s.mode.type !== 'place') return
+    const added = placeInWiring(s.doc, s.mode.part, p)
+    commitWiring(added.doc, again ? [] : [added.id])
+    if (!again) useEditor.setState({ mode: { type: 'idle' } })
+  }
   useEffect(() => {
     if (mode.type === 'place' && pointer.world) showGhost(pointer.world)
     // oxlint-disable-next-line react/set-state-in-effect -- W starts a wire without any pointer move: show its first point
@@ -97,13 +88,7 @@ export function WiringCanvas() {
       showGhost(pointer.world)
     },
     leave: () => setDraft(null),
-    drop: (e) => {
-      const s = useEditor.getState()
-      if (s.mode.type !== 'place') return
-      const added = placeInWiring(s.doc, s.mode.part, at(e))
-      commitWiring(added.doc, e.shiftKey ? [] : [added.id])
-      if (!e.shiftKey) useEditor.setState({ mode: { type: 'idle' } })
-    },
+    drop: (e) => place(at(e), e.shiftKey),
   })
 
   /** Click or release while drawing a wire. */
@@ -155,6 +140,7 @@ export function WiringCanvas() {
   }
 
   const onPointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
+    if (stayed(e)) return
     const p = at(e)
     pointer.world = p
     const g = gesture.current
@@ -170,9 +156,7 @@ export function WiringCanvas() {
       return
     }
     if (!g) {
-      if (s.mode.type !== 'idle') return
-      const hit = hitWiring(s.doc, p, reachOf(s.view.zoom))
-      setHover((h) => (h && JSON.stringify(h.hit) === JSON.stringify(hit) ? h : { hit, at: p }))
+      if (s.mode.type === 'idle') hoverAt(p)
       return
     }
     if (g.type === 'press') {
@@ -182,8 +166,7 @@ export function WiringCanvas() {
     } else if (g.type === 'move') {
       const delta = snapPoint({ x: p.x - g.start.x, y: p.y - g.start.y }, 2)
       if (same(delta, g.delta)) return // still in the same holes
-      g.delta = delta
-      setDraft(moveInWiring(g.base, g.ids, delta))
+      moveTo(g, delta)
     } else if (g.type === 'bend') {
       const delta = Math.round(g.horizontal ? p.y - g.start.y : p.x - g.start.x)
       if (delta === g.delta) return
@@ -197,6 +180,20 @@ export function WiringCanvas() {
       setBand(r)
       select([...g.before, ...inWiringRect(s.doc, r)])
     }
+  }
+
+  /** Shows the parts at their new place. With many wires, their real path waits until the pointer pauses. */
+  const moveTo = (g: Extract<Gesture, { type: 'move' }>, delta: Point) => {
+    g.delta = delta
+    clearTimeout(g.pause)
+    if (g.slow) {
+      setDraft(moveInWiring(g.base, g.ids, delta, true))
+      g.pause = window.setTimeout(() => { if (gesture.current === g && useEditor.getState().draft) setDraft(moveInWiring(g.base, g.ids, delta)) }, PAUSE)
+      return
+    }
+    const start = performance.now()
+    setDraft(moveInWiring(g.base, g.ids, delta))
+    g.slow = performance.now() - start > SLOW
   }
 
   /** The button is held and the pointer has moved: decide what is being dragged. */
@@ -214,7 +211,7 @@ export function WiringCanvas() {
     } else if (hit) {
       const ids = s.selection.has(hit.id) ? s.selection : new Set([hit.id])
       if (ids !== s.selection) select(ids)
-      gesture.current = { type: 'move', start: g.start, base: s.doc, ids, delta: { x: 0, y: 0 } }
+      gesture.current = { type: 'move', start: g.start, base: s.doc, ids, delta: { x: 0, y: 0 }, slow: false }
     } else gesture.current = { type: 'select', start: g.start, before: g.add ? s.selection : new Set() }
   }
 
@@ -225,6 +222,7 @@ export function WiringCanvas() {
     if (!g) return
     if (g.type === 'pan') setPanning(spaceHeld.current)
     else if (g.type === 'wire') wireTo(at(e), true)
+    else if (g.type === 'move' && g.slow && s.draft) commitWiring(moveInWiring(g.base, g.ids, g.delta))
     else if (g.type === 'move' || g.type === 'bend' || g.type === 'replug') commitWiring(s.draft ?? s.doc)
     else if (g.type === 'select') setBand(null)
     else click(g)
@@ -251,6 +249,34 @@ export function WiringCanvas() {
     if (hit?.type === 'part' && defOf(s.doc, s.doc.components[hit.id]!.kind).value.type !== 'none') editInline({ type: 'value', id: hit.id, at: p })
     else if (!hit || hit.type === 'hole' || hit.type === 'board') openQuickAdd({ at: hit?.type === 'hole' ? hit.pos : snapPoint(p, 2) })
   }
+
+  const hoverAt = (p: Point) => {
+    const s = useEditor.getState()
+    const hit = hitWiring(s.doc, p, reachOf(s.view.zoom))
+    setHover((h) => (h && JSON.stringify(h.hit) === JSON.stringify(hit) ? h : { hit, at: p }))
+  }
+
+  useSheetKeys({
+    point: (p) => {
+      const { mode: m } = useEditor.getState()
+      if (m.type === 'place') showGhost(p)
+      else if (m.type === 'wire') showWire(p)
+      else hoverAt(p)
+    },
+    press: (p, add) => {
+      const s = useEditor.getState()
+      if (s.mode.type === 'place') place(p, add)
+      else if (s.mode.type === 'wire') {
+        const { from, via } = s.mode
+        if (from && via.length && same(via.at(-1)!, p)) openQuickAdd({ at: p, wire: { from, via: via.slice(0, -1) } })
+        else wireTo(p, false)
+      } else {
+        const under = hitWiring(s.doc, p, reachOf(s.view.zoom))
+        if (under) click({ type: 'press', x: 0, y: 0, start: p, hit: under, add })
+        else openQuickAdd({ at: p })
+      }
+    },
+  })
 
   // During a gesture the document changes under the pointer: don't light up a net from the previous one.
   const hit = draft || mode.type !== 'idle' ? null : hover?.hit ?? null
@@ -301,7 +327,8 @@ export function WiringCanvas() {
 
   return (
     <>
-      <svg ref={svg} className="canvas wiring" style={{ cursor }} role="application" aria-label="Feuille de câblage"
+      <svg ref={svg} className="canvas wiring" style={{ cursor }} tabIndex={0} role="application" aria-label="Feuille de câblage"
+        onKeyUp={(e) => { if (e.key === 'Tab') showCursor() }}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onDoubleClick={onDoubleClick}
         onPointerCancel={() => { gesture.current = null; setBand(null); setDraft(null); setPanning(false) }}
         onPointerLeave={() => { if (!gesture.current) setHover(null) }}
@@ -327,6 +354,7 @@ export function WiringCanvas() {
           {mode.type === 'wire' && preview?.target && <circle className="pin-target" cx={preview.target.x * U} cy={preview.target.y * U} r={9} />}
           {(hit?.type === 'leg' || hit?.type === 'hole') && <circle className="pin-target" cx={hit.pos.x * U} cy={hit.pos.y * U} r={9} />}
           {selectedWire && !band && [selectedWire.points[0]!, selectedWire.points.at(-1)!].map((p, i) => <circle key={i} className="handle" cx={p.x * U} cy={p.y * U} r={6} />)}
+          <KeyCursor />
           {band && <rect className="band" x={band.x1 * U} y={band.y1 * U} width={(band.x2 - band.x1) * U} height={(band.y2 - band.y1) * U} />}
         </g>
       </svg>

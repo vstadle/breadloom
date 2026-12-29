@@ -23,8 +23,8 @@ const onWiring = (): boolean => get().sheet === 'wiring'
 /** Last known pointer position on the sheet. Kept out of the store: it changes too often to re-render anything. */
 export const pointer: { world: Point | null } = { world: null }
 
-/** Reach of the pointer, in grid units: constant on screen, but never larger than the space between two pins. */
-export const reachOf = (zoom: number, pixels = 11): number => Math.min(pixels / (10 * zoom), 1.1)
+/** Reach of the pointer, in grid units: constant on screen, but never larger than the space between two pins. The keyboard has no use for precision. */
+export const reachOf = (zoom: number, pixels = 11): number => (get().cursor ? 1.1 : Math.min(pixels / (10 * zoom), 1.1))
 
 export function rotate(): void {
   const s = get()

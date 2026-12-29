@@ -55,6 +55,8 @@ interface EditorState {
   past: readonly SchematicDoc[]
   future: readonly SchematicDoc[]
   selection: ReadonlySet<Id>
+  /** Where the keyboard acts on the sheet. Null as long as the mouse is used. */
+  cursor: Point | null
   /** The view on screen: symbols, or real parts on a breadboard. Both show the same document. */
   sheet: Sheet
   view: View
@@ -92,6 +94,7 @@ export const useEditor = create<EditorState>()(() => ({
   past: [],
   future: [],
   selection: NONE,
+  cursor: null,
   sheet: 'schematic',
   view: { x: 0, y: 0, zoom: 1 },
   otherView: null,
@@ -157,7 +160,7 @@ export function showSheet(sheet: Sheet): void {
   if (s.sheet === sheet) return
   // Wires don't exist in the other view; parts do, and stay selected.
   const selection = new Set([...s.selection].filter((id) => s.doc.components[id] && (sheet === 'schematic' || s.doc.wiring.parts[id])))
-  set({ sheet, view: s.otherView ?? s.view, otherView: s.view, selection, mode: IDLE, draft: null, ghost: null, quickAdd: null, inline: null, ...QUIET })
+  set({ sheet, view: s.otherView ?? s.view, otherView: s.view, selection, cursor: null, mode: IDLE, draft: null, ghost: null, quickAdd: null, inline: null, ...QUIET })
   if (!s.otherView) fit()
 }
 
@@ -199,13 +202,14 @@ export function escape(): void {
   const s = get()
   if (s.quickAdd || s.inline) set({ quickAdd: null, inline: null })
   else if (s.mode.type !== 'idle' || s.draft) setMode(IDLE)
-  else set({ selection: NONE, ...(s.marks.length > 0 && QUIET) })
+  else if (s.selection.size || s.marks.length) set({ selection: NONE, ...(s.marks.length > 0 && QUIET) })
+  else set({ cursor: null })
 }
 
 /** Replaces the whole document: opening another schematic starts a new history. */
 export function loadDoc(loaded: SchematicDoc): void {
   const doc = syncViews(null, loaded, 'schematic')
-  set({ doc, otherView: null, draft: null, ghost: null, tuned: null, pressed: NONE, simulating: false, past: [], future: [], selection: NONE, mode: IDLE, quickAdd: null, inline: null, ...QUIET })
+  set({ doc, otherView: null, draft: null, ghost: null, tuned: null, pressed: NONE, simulating: false, past: [], future: [], selection: NONE, cursor: null, mode: IDLE, quickAdd: null, inline: null, ...QUIET })
   fit()
 }
 
@@ -223,6 +227,18 @@ export function zoomAt(sx: number, sy: number, factor: number): void {
     const k = zoom / view.zoom
     return { view: { zoom, x: sx - (sx - view.x) * k, y: sy - (sy - view.y) * k } }
   })
+}
+
+/** Moves the view just enough to show a point. */
+export function reveal(p: Point): void {
+  const { view, size } = get()
+  const at = toScreen(view, p)
+  const shift = (v: number, max: number) => {
+    const margin = Math.min(140, max / 3)
+    return v < margin ? margin - v : v > max - margin ? max - margin - v : 0
+  }
+  const dx = shift(at.x, size.width), dy = shift(at.y, size.height)
+  if (dx || dy) panBy(dx, dy)
 }
 
 export function zoomCenter(factor: number): void {

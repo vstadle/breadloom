@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Canvas } from './editor/Canvas.tsx'
+import { focusSheet } from './editor/cursor.ts'
 import { WiringCanvas } from './wiring/WiringCanvas.tsx'
 import { readImports } from './library/imports.ts'
 import { fit, useEditor } from './store/editor.ts'
@@ -30,6 +31,11 @@ export function App() {
     return () => window.removeEventListener('keydown', onShortcut)
   }, [])
   useEffect(() => { if (ready && measured) fit() }, [ready, measured])
+  // A box that closes leaves the keyboard nowhere: back to the sheet.
+  const typing = Boolean(quickAdd || inline)
+  useEffect(() => {
+    if (typing) return () => { if (document.activeElement === document.body) focusSheet() }
+  }, [typing])
 
   return (
     <div className="app">

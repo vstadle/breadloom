@@ -3,6 +3,7 @@ import { CATALOG, customItems, searchCatalog, type SearchHit } from '../catalog/
 import { Thumb } from '../editor/Thumb.tsx'
 import { PartThumb } from '../wiring/PartThumb.tsx'
 import { placeFromLibrary } from '../editor/actions.ts'
+import { showCursor } from '../editor/cursor.ts'
 import { useLibrary } from '../library/useLibrary.ts'
 import { startPlacing, useEditor } from '../store/editor.ts'
 import { Icon } from './Icon.tsx'
@@ -36,7 +37,7 @@ export function Palette() {
             if (first) pick(first)
             else if (library.items[0]) void placeFromLibrary(library.items[0].id)
             else return
-            e.currentTarget.blur()
+            showCursor()
           }} />
       </label>
       <div className="palette-scroll">
@@ -52,7 +53,7 @@ export function Palette() {
                     e.currentTarget.releasePointerCapture?.(e.pointerId)
                     pick(h)
                   }}
-                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(h) } }}>
+                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(h); showCursor() } }}>
                   {sheet === 'wiring' ? <PartThumb doc={doc} kind={h.kind} value={h.value} /> : <Thumb doc={doc} kind={h.kind} value={h.value} />}
                   <span>{h.item.label}{query && h.value && h.value !== h.item.value ? ` ${h.value}` : ''}</span>
                 </button>

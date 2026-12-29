@@ -1,4 +1,4 @@
-import { memo } from 'react'
+import { memo, useMemo } from 'react'
 import type { Breadboard, Component, Jumper, Point, Rect, SchematicDoc, WiringPart } from '../core/types.ts'
 import { U } from '../store/editor.ts'
 import { BoardArt, PartArt } from './art.tsx'
@@ -28,9 +28,9 @@ export const JumperView = memo(function JumperView({ wire, lit = false, selected
   const c = WIRE_COLORS[wire.color] ?? WIRE_COLORS.green!
   const d = jumperPathData(wire.points)
   return (
-    <g className="jumper" data-id={wire.id}>
+    <g className={`jumper ${wire.color}`} data-id={wire.id}>
       {(selected || lit) && <path className={selected ? 'halo selected' : 'halo'} d={d} />}
-      <path d={d} fill="none" stroke={c.edge} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
+      <path className="edge" d={d} fill="none" stroke={c.edge} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
       <path d={d} fill="none" stroke={c.core} strokeWidth={4.6} strokeLinecap="round" strokeLinejoin="round" />
       {[wire.points[0]!, wire.points.at(-1)!].map((p, i) => <circle key={i} cx={p.x * U} cy={p.y * U} r={3.1} fill={c.edge} />)}
     </g>
@@ -42,18 +42,21 @@ const Outline = ({ rect, className }: { rect: Rect; className: string }) =>
 
 export const PartView = memo(function PartView({ component: c, at, modules, selected = false, ghost = false }: { component: Component; at: WiringPart; modules: SchematicDoc['customModules']; selected?: boolean; ghost?: boolean }) {
   const doc = { customModules: modules }
+  // The drawing itself doesn't change while the part moves.
+  const art = useMemo(() => <PartArt doc={{ customModules: modules }} kind={c.kind} value={c.value} />, [modules, c.kind, c.value])
   return (
     <g className={`part${ghost ? ' ghost' : ''}`} data-id={c.id} data-ref={c.ref}>
-      <g transform={`translate(${at.pos.x * U} ${at.pos.y * U}) rotate(${at.rot})`}><PartArt doc={doc} kind={c.kind} value={c.value} /></g>
+      <g transform={`translate(${at.pos.x * U} ${at.pos.y * U}) rotate(${at.rot})`}>{art}</g>
       {selected && <Outline className="outline" rect={partRect(doc, c.kind, at)} />}
     </g>
   )
 })
 
 export const BoardView = memo(function BoardView({ board: b, selected = false, ghost = false }: { board: Breadboard; selected?: boolean; ghost?: boolean }) {
+  const art = useMemo(() => <BoardArt kind={b.kind} />, [b.kind])
   return (
     <g className={`board${ghost ? ' ghost' : ''}`} data-id={b.id}>
-      <g transform={`translate(${b.pos.x * U} ${b.pos.y * U}) rotate(${b.rot})`}><BoardArt kind={b.kind} /></g>
+      <g transform={`translate(${b.pos.x * U} ${b.pos.y * U}) rotate(${b.rot})`}>{art}</g>
       {selected && <Outline className="outline" rect={boardRect(b)} />}
     </g>
   )

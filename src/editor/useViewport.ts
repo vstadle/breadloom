@@ -2,6 +2,20 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { Point } from '../core/types.ts'
 import { panBy, toWorld, useEditor, zoomAt } from '../store/editor.ts'
 
+const last = { x: NaN, y: NaN }
+/**
+ * True when the sheet moved under a pointer that didn't, which browsers also report as a move: the keyboard keeps the
+ * lead. A real move gives it back to the pointer.
+ */
+export function stayed(e: { clientX: number; clientY: number }): boolean {
+  const still = e.clientX === last.x && e.clientY === last.y
+  last.x = e.clientX
+  last.y = e.clientY
+  if (!useEditor.getState().cursor) return false
+  if (!still) useEditor.setState({ cursor: null })
+  return still
+}
+
 /** Size, zoom and panning, shared by the two sheets. */
 export function useViewport(svg: RefObject<SVGSVGElement | null>) {
   const spaceHeld = useRef(false)
@@ -75,7 +89,7 @@ export function usePlacing(svg: RefObject<SVGSVGElement | null>, active: boolean
       return e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom
         && !(document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-overlay]'))
     }
-    const onMove = (e: PointerEvent) => (inside(e) ? latest.current.move(e) : latest.current.leave())
+    const onMove = (e: PointerEvent) => stayed(e) || (inside(e) ? latest.current.move(e) : latest.current.leave())
     const onUp = (e: PointerEvent) => { if (e.button === 0 && inside(e)) latest.current.drop(e) }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)

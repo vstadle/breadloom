@@ -109,47 +109,36 @@ export function markRuns(g: Grid, points: readonly Point[]): void {
   }
 }
 
-class Heap {
-  private keys: number[] = []
-  private values: number[] = []
-  get size(): number { return this.keys.length }
-  push(k: number, v: number): void {
-    const { keys, values } = this
-    let i = keys.length
-    keys.push(k)
-    values.push(v)
-    while (i > 0) {
-      const p = (i - 1) >> 1
-      if (keys[p]! <= k) break
-      keys[i] = keys[p]!
-      values[i] = values[p]!
-      i = p
-    }
-    keys[i] = k
-    values[i] = v
+/** More than the priority can grow from one step to the next: a bend on a wire, the dearest cell and the estimate. */
+const BUCKETS = 1024
+
+/**
+ * States by increasing priority. The priorities are whole numbers and never go down during a search, so a ring of
+ * buckets does the work of a heap, several times faster.
+ */
+class Queue {
+  private readonly first = new Int32Array(BUCKETS).fill(-1)
+  private readonly states: number[] = []
+  private readonly after: number[] = []
+  private at = 0
+  size = 0
+  push(priority: number, state: number): void {
+    if (this.size === 0 || priority < this.at) this.at = priority // only among the first ones
+    const b = priority % BUCKETS
+    this.after.push(this.first[b]!)
+    this.first[b] = this.states.push(state) - 1
+    this.size++
   }
   pop(): number {
-    const { keys, values } = this
-    const top = values[0]!
-    const k = keys.pop()!, v = values.pop()!
-    const n = keys.length
-    if (n > 0) {
-      let i = 0
-      for (;;) {
-        let c = 2 * i + 1
-        if (c >= n) break
-        if (c + 1 < n && keys[c + 1]! < keys[c]!) c++
-        if (keys[c]! >= k) break
-        keys[i] = keys[c]!
-        values[i] = values[c]!
-        i = c
-      }
-      keys[i] = k
-      values[i] = v
-    }
-    return top
+    while (this.first[this.at % BUCKETS]! < 0) this.at++
+    const b = this.at % BUCKETS, entry = this.first[b]!
+    this.first[b] = this.after[entry]!
+    this.size--
+    return this.states[entry]!
   }
 }
+
+const DIRS = [0, 1, 2, 3] as const
 
 /** A* over (cell, direction). Bends, crossings and tight spots cost extra. Returns null when there is no way through. */
 export function search(g: Grid, from: RouteEnd, to: RouteEnd, avoid: Avoid, landing: readonly Wire[]): Point[] | null {
@@ -167,24 +156,24 @@ export function search(g: Grid, from: RouteEnd, to: RouteEnd, avoid: Avoid, land
   }
   landable[goal] = 1
   const near = rectOf([to.pos, ...landing.flatMap((w) => [...w.points])])
-  const heap = new Heap()
+  const queue = new Queue()
   const estimate = (x: number, y: number, d: number): number => {
     if (landing.length) return STEP * (Math.max(near.x1 - x, 0, x - near.x2) + Math.max(near.y1 - y, 0, y - near.y2))
     const dx = to.pos.x - x, dy = to.pos.y - y
     const ahead = isHorizontal(d as Dir) ? dy === 0 && dx * DX[d as Dir] >= 0 : dx === 0 && dy * DY[d as Dir] >= 0
     return STEP * (Math.abs(dx) + Math.abs(dy)) + (ahead ? 0 : BEND)
   }
-  for (const d of [0, 1, 2, 3] as const) {
+  for (const d of DIRS) {
     if (from.dir !== undefined && d === opposite(from.dir)) continue
     const c = from.dir === undefined || d === from.dir ? 0 : BEND
     cost[start * 4 + d] = c
-    heap.push(c + estimate(from.pos.x, from.pos.y, d), start * 4 + d)
+    queue.push(c + estimate(from.pos.x, from.pos.y, d), start * 4 + d)
   }
   const arrival = to.dir === undefined ? undefined : opposite(to.dir)
   const closed = new Uint8Array(cells * 4)
   let end = -1
-  while (heap.size > 0) {
-    const state = heap.pop()
+  while (queue.size > 0) {
+    const state = queue.pop()
     if (closed[state]) continue
     closed[state] = 1
     const at = state >> 2, d = (state & 3) as Dir
@@ -197,7 +186,7 @@ export function search(g: Grid, from: RouteEnd, to: RouteEnd, avoid: Avoid, land
     // Bending on top of another wire looks like a junction: only allowed on the starting point.
     const onWire = at !== start && (g.run[at]! !== 0
       || (g.inside(x - 1, y) && (g.run[at - 1]! & 1) !== 0) || (g.inside(x, y - 1) && (g.run[at - g.w]! & 2) !== 0))
-    for (const nd of [0, 1, 2, 3] as const) {
+    for (const nd of DIRS) {
       if (nd === opposite(d) || (nd !== d && ((onWire && avoid === 'all') || at === start))) continue
       const nx = x + DX[nd], ny = y + DY[nd]
       if (!g.inside(nx, ny)) continue
@@ -215,7 +204,7 @@ export function search(g: Grid, from: RouteEnd, to: RouteEnd, avoid: Avoid, land
       if (c < cost[s]!) {
         cost[s] = c
         came[s] = state
-        heap.push(c + estimate(nx, ny, nd), s)
+        queue.push(c + estimate(nx, ny, nd), s)
       }
     }
   }
@@ -238,7 +227,7 @@ function isOpen(g: Grid, end: Point, other: Point): boolean {
     if (queue.length > 500) return true
     const at = queue[q]!
     const x = (at % g.w) + g.area.x1, y = Math.floor(at / g.w) + g.area.y1
-    for (const d of [0, 1, 2, 3] as const) {
+    for (const d of DIRS) {
       const nx = x + DX[d], ny = y + DY[d]
       if (!g.inside(nx, ny)) continue
       const next = g.index(nx, ny)

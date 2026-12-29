@@ -6,6 +6,7 @@ import { listDocs, openBackup, openDoc, saveDoc, type SavedDoc } from '../store/
 import { ExportMenu } from './ExportMenu.tsx'
 import { Icon } from './Icon.tsx'
 import { IssueMenu } from './IssueMenu.tsx'
+import { toggleTheme, useDark } from './theme.ts'
 
 /** Without storage the menu still works: the top bar already says that nothing is saved. */
 const saveCurrent = () => saveDoc(useEditor.getState().doc).catch(() => undefined)
@@ -60,6 +61,7 @@ export function TopBar({ storageFailed }: { storageFailed: boolean }) {
   const sheet = useEditor((s) => s.sheet)
   const zoom = useEditor((s) => s.view.zoom)
   const simulating = useEditor((s) => s.simulating)
+  const dark = useDark()
   const [text, setText] = useState<string | null>(null)
   const rename = () => {
     const clean = text?.trim()
@@ -94,6 +96,7 @@ export function TopBar({ storageFailed }: { storageFailed: boolean }) {
       </button>
       <IssueMenu />
       <ExportMenu />
+      <button type="button" className="bar-button" onClick={toggleTheme} title={dark ? 'Thème clair' : 'Thème sombre'} aria-label={dark ? 'Thème clair' : 'Thème sombre'}><Icon name={dark ? 'sun' : 'moon'} /></button>
       <button type="button" className="bar-button" onClick={() => useEditor.setState({ helpDialog: true })} title="Aide et raccourcis (?)" aria-label="Aide"><Icon name="help" /></button>
     </header>
   )

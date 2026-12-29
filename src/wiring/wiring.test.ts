@@ -147,6 +147,15 @@ describe('from the wiring view to the schematic', () => {
     expect(wired(doc)).toEqual([])
     expect(sameCircuit(doc)).toBe(true)
   })
+  it('only stretches the wires during a rough move, and leaves every end on its pin', () => {
+    const doc = syncWiring(null, plantGptNode())
+    const pi = Object.values(doc.components).find((c) => c.kind === 'rpi')!.id
+    const by = { x: -6, y: 4 }
+    const rough = moveInWiring(doc, new Set([pi]), by, true), real = moveInWiring(doc, new Set([pi]), by)
+    expect(rough.wiring.parts).toEqual(real.wiring.parts)
+    expect(sameCircuit(rough)).toBe(true)
+    expect(sameCircuit(real)).toBe(true)
+  })
   it('names the ground and the supplies with symbols', () => {
     let doc = emptyDoc()
     const pi = addToWiring(doc, { kind: 'rpi', value: '' }, { x: 0, y: 0 })

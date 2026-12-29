@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import type { ModuleDef } from '../core/types.ts'
 import { chosen, placeFromLibrary } from '../editor/actions.ts'
+import { showCursor } from '../editor/cursor.ts'
 import { PartError } from '../library/convert.ts'
 import { forgetImport, importPart, useImports } from '../library/imports.ts'
 import { libraryFile, loadPart } from '../library/library.ts'
@@ -19,7 +20,7 @@ function Tile({ image, name, detail, pressed, onPick, onNear }: { image: string;
         e.currentTarget.releasePointerCapture?.(e.pointerId)
         onPick()
       }}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick() } }}>
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(); showCursor() } }}>
       <img className="thumb real" src={image} alt="" loading="lazy" draggable={false} />
       <span className="clamp">{name}</span>
     </button>

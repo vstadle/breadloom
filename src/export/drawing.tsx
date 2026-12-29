@@ -94,6 +94,7 @@ function standalone(source: SVGGElement): SVGGElement {
 function render(view: ReactNode): Pick<Drawing, 'content' | 'box'> | null {
   const host = document.createElement('div')
   host.setAttribute('aria-hidden', 'true')
+  host.className = 'paper'
   host.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;overflow:hidden'
   document.body.append(host)
   const root = createRoot(host)

@@ -1,4 +1,8 @@
 import { defineConfig } from '@playwright/test'
+import { existsSync } from 'node:fs'
+
+/** Playwright only knows where Ubuntu puts Firefox. */
+const firefox = ['/usr/lib64/firefox/firefox', '/usr/lib/firefox/firefox'].find((path) => existsSync(path))
 
 export default defineConfig({
   testDir: 'e2e',
@@ -9,10 +13,14 @@ export default defineConfig({
   use: {
     baseURL: 'http://localhost:5199',
     actionTimeout: 2500,
-    channel: 'chrome', // the Chrome already installed on the machine: no browser download
     viewport: { width: 1440, height: 900 },
     screenshot: 'only-on-failure',
   },
+  // The browsers already installed on the machine: nothing to download.
+  projects: [
+    { name: 'chrome', use: { channel: 'chrome' } },
+    { name: 'firefox', timeout: 30_000, use: { browserName: 'firefox', channel: 'moz-firefox', launchOptions: { executablePath: firefox } } },
+  ],
   webServer: {
     // Runs next to `pnpm dev`: its own port, no project lock, and its own cache (see vite.config.ts).
     command: 'pnpm exec vite --port 5199 --strictPort --bypass-lock --mode test',

@@ -1,4 +1,13 @@
+import { underCursor } from '../editor/cursor.ts'
 import { useEditor, type Mode } from '../store/editor.ts'
+
+function keyboardHint(mode: Mode, selected: boolean, under: string): string {
+  if (mode.type === 'place') return 'Flèches : déplacer · Entrée : poser (Maj + Entrée : plusieurs) · R tourner · Échap annuler'
+  const at = under && `${under} — `
+  if (mode.type === 'wire') return `${at}${mode.from ? 'Entrée : relier, ou faire un coude dans le vide' : 'Entrée : partir d’ici'} · Flèches, N ou P : viser · Échap annuler`
+  if (selected) return 'Flèches : déplacer · Entrée : modifier · P : aller à ses broches · R tourner · Suppr effacer · Échap : retrouver le curseur'
+  return `${at}Entrée : ${under ? 'choisir ou tracer un fil' : 'ajouter un composant'} · Flèches : bouger · N : composant suivant · P : broche suivante`
+}
 
 function wiringHint(mode: Mode, selected: boolean, empty: boolean): string {
   if (mode.type === 'place') return 'Clique pour poser : les pattes dans la même colonne de trous sont reliées · R tourner · Maj + clic pour en poser plusieurs · Échap annuler'
@@ -17,7 +26,9 @@ export function HintBar() {
   const wiring = useEditor((s) => s.sheet === 'wiring')
   const info = useEditor((s) => s.info)
   const simulating = useEditor((s) => s.simulating)
-  const hint = notice ?? info ?? (simulating && mode.type === 'idle' && !selected ? 'Survole un fil ou un composant pour lire ses valeurs · Clique sur un bouton pour l’actionner · S : arrêter' : null) ?? (wiring ? wiringHint(mode, selected > 0, empty) : null) ?? (mode.type === 'place' ? 'Clique pour poser, ou sur un fil pour insérer en série · R tourner · Maj + clic pour en poser plusieurs · Échap annuler'
+  const cursor = useEditor((s) => s.cursor)
+  const under = useEditor((s) => (s.cursor ? underCursor(s.doc, s.cursor) : ''))
+  const hint = notice ?? info ?? (cursor && keyboardHint(mode, selected > 0, under)) ?? (simulating && mode.type === 'idle' && !selected ? 'Survole un fil ou un composant pour lire ses valeurs · Clique sur un bouton pour l’actionner · S : arrêter' : null) ?? (wiring ? wiringHint(mode, selected > 0, empty) : null) ?? (mode.type === 'place' ? 'Clique pour poser, ou sur un fil pour insérer en série · R tourner · Maj + clic pour en poser plusieurs · Échap annuler'
     : mode.type === 'wire' ? (mode.from ? 'Clique sur une broche ou un fil pour finir · dans le vide pour un coude · double-clic pour ajouter un composant · Échap annuler' : 'Clique où le fil commence · Échap annuler')
     : selected ? 'Glisse pour déplacer, les fils suivent · R tourner · M miroir · Suppr effacer'
     : empty ? 'Double-clique sur la feuille pour ajouter ton premier composant'

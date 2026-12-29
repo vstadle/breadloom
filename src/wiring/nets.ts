@@ -15,11 +15,12 @@ export interface Contacts {
   readonly inner: readonly (readonly [string, string])[]
 }
 
-const contactCache = new WeakMap<SchematicDoc, Contacts>()
+/** Wires change nothing to the contacts: the same ones serve while a whole circuit is being wired. */
+const contactCache = new WeakMap<SchematicDoc['wiring']['parts'], { readonly of: SchematicDoc; readonly contacts: Contacts }>()
 
 export function contactsOf(doc: SchematicDoc): Contacts {
-  const cached = contactCache.get(doc)
-  if (cached) return cached
+  const cached = contactCache.get(doc.wiring.parts)
+  if (cached && cached.of.wiring.boards === doc.wiring.boards && cached.of.components === doc.components && cached.of.customModules === doc.customModules) return cached.contacts
   const legs: PlacedLeg[] = []
   const rigid = new Set<string>() // header pins: a board lying over a breadboard is not plugged into it
   const nodes = new Map<string, string>()
@@ -59,7 +60,7 @@ export function contactsOf(doc: SchematicDoc): Contacts {
     }
   }
   const contacts = { legs, nodeAt, legsAtNode, inner }
-  contactCache.set(doc, contacts)
+  contactCache.set(doc.wiring.parts, { of: doc, contacts })
   return contacts
 }
 

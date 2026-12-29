@@ -7,6 +7,7 @@ de sécurité `.json` qui se rouvre avec « Mes schémas », « Ouvrir un fichie
 5 V sur une broche 3,3 V, adresses I2C identiques, modules non alimentés… Un clic sur une alerte montre l'endroit, « Ignorer » la fait taire.
 « Simuler » calcule les tensions et les courants en continu et allume les LED : chaque GPIO se règle sur haut, bas ou entrée, et un clic
 actionne les boutons. Les valeurs sont typiques ; les composants sans modèle électrique sont listés.
+Tout se dessine aussi sans souris (touche `?` pour les raccourcis), et le thème, clair ou sombre, suit celui du système.
 
 ```bash
 pnpm install
@@ -17,14 +18,14 @@ pnpm dev        # http://localhost:5173
 | :--- | :--- |
 | `pnpm typecheck`, `pnpm lint` | Types et règles de code |
 | `pnpm test` | Tests de calcul ; la simulation est comparée à ngspice, et l'export à KiCad, s'ils sont installés |
-| `pnpm e2e` | Tests dans Chrome |
+| `pnpm e2e`, `pnpm e2e:firefox` | Tests dans le Chrome ou le Firefox installé |
 | `pnpm build` | Version de production dans `dist/` |
 
 ## Organisation
 
 - `src/core/` : modèle et calculs, sans React. `nets.ts` est la seule définition de « relié ».
 - `src/catalog/` : composants, dessinés sous forme de données.
-- `src/editor/`, `src/ui/` : feuille de dessin et interface.
+- `src/editor/`, `src/ui/` : feuille de dessin et interface. `cursor.ts` gère la feuille au clavier.
 - `src/wiring/` : vue Câblage. `footprints.ts` (pattes des vrais composants), `nets.ts` (ce que la plaque et les fils
   relient), `sync.ts` (accord entre les deux vues), `art.tsx` (dessins).
 - `src/checks/issues.ts` : détection d'erreurs, une fonction par famille de règles.

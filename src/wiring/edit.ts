@@ -298,8 +298,11 @@ function rejoin(before: SchematicDoc, after: SchematicDoc): SchematicDoc {
 
 // ------------------------------------------------------------------------------------------------------- transforms
 
-/** Moves parts and breadboards. What is plugged into a breadboard comes with it, and the wires follow the legs. */
-function relocate(doc: SchematicDoc, ids: ReadonlySet<Id>, place: (at: WiringPart) => WiringPart): SchematicDoc {
+/**
+ * Moves parts and breadboards. What is plugged into a breadboard comes with it, and the wires follow the legs. A rough
+ * move only stretches the wires: it is meant for the screen, while a part with many wires is being dragged.
+ */
+function relocate(doc: SchematicDoc, ids: ReadonlySet<Id>, place: (at: WiringPart) => WiringPart, rough = false): SchematicDoc {
   const { wiring } = doc
   const contacts = contactsOf(doc)
   const carried = new Set<string>()
@@ -354,7 +357,7 @@ function relocate(doc: SchematicDoc, ids: ReadonlySet<Id>, place: (at: WiringPar
     const shift = sub(from, ends(w)[0])
     if (same(shift, sub(to, ends(w)[1]))) wires[w.id] = same(shift, { x: 0, y: 0 }) ? w : { ...w, points: w.points.map((p) => add(p, shift)) }
     else if (a.changed && b.changed && !a.follow && !b.follow) wires[w.id] = { ...w, points: w.points.map((p) => place({ pos: p, rot: 0 }).pos) }
-    else if (w.auto) redraw.push({ w, a: from, b: to })
+    else if (w.auto && !rough) redraw.push({ w, a: from, b: to })
     else {
       const half = same(from, ends(w)[0]) ? w.points : stretch(w.points, 'first', from)
       const points = same(to, half.at(-1)!) ? half : stretch(half, 'last', to)
@@ -367,12 +370,12 @@ function relocate(doc: SchematicDoc, ids: ReadonlySet<Id>, place: (at: WiringPar
     const points = jumperPath(next, a, b)
     if (points.length >= 2) next = withWiring(next, { wires: { ...next.wiring.wires, [w.id]: { ...w, points } } })
   }
-  return rejoin(doc, next)
+  return rough ? next : rejoin(doc, next)
 }
 
-export function moveInWiring(doc: SchematicDoc, ids: ReadonlySet<Id>, by: Point): SchematicDoc {
+export function moveInWiring(doc: SchematicDoc, ids: ReadonlySet<Id>, by: Point, rough = false): SchematicDoc {
   if (by.x === 0 && by.y === 0) return doc
-  return relocate(doc, ids, (at) => ({ ...at, pos: add(at.pos, by) }))
+  return relocate(doc, ids, (at) => ({ ...at, pos: add(at.pos, by) }), rough)
 }
 
 export function rotateInWiring(doc: SchematicDoc, ids: ReadonlySet<Id>): SchematicDoc {
