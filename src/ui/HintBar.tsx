@@ -1,5 +1,5 @@
 import { underCursor } from '../editor/cursor.ts'
-import { useEditor, type Mode } from '../store/editor.ts'
+import { seenDoc, useEditor, type Mode } from '../store/editor.ts'
 
 function keyboardHint(mode: Mode, selected: boolean, under: string): string {
   if (mode.type === 'place') return 'Flèches : déplacer · Entrée : poser (Maj + Entrée : plusieurs) · R tourner · Échap annuler'
@@ -27,7 +27,7 @@ export function HintBar() {
   const info = useEditor((s) => s.info)
   const simulating = useEditor((s) => s.simulating)
   const cursor = useEditor((s) => s.cursor)
-  const under = useEditor((s) => (s.cursor ? underCursor(s.doc, s.cursor) : ''))
+  const under = useEditor((s) => (s.cursor ? underCursor(seenDoc(), s.cursor) : ''))
   const hint = notice ?? info ?? (cursor && keyboardHint(mode, selected > 0, under)) ?? (simulating && mode.type === 'idle' && !selected ? 'Survole un fil ou un composant pour lire ses valeurs · Clique sur un bouton pour l’actionner · S : arrêter' : null) ?? (wiring ? wiringHint(mode, selected > 0, empty) : null) ?? (mode.type === 'place' ? 'Clique pour poser, ou sur un fil pour insérer en série · R tourner · Maj + clic pour en poser plusieurs · Échap annuler'
     : mode.type === 'wire' ? (mode.from ? 'Clique sur une broche ou un fil pour finir · dans le vide pour un coude · double-clic pour ajouter un composant · Échap annuler' : 'Clique où le fil commence · Échap annuler')
     : selected ? 'Glisse pour déplacer, les fils suivent · R tourner · M miroir · Suppr effacer'

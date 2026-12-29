@@ -3,8 +3,8 @@ import { key, onSegment, same, simplify } from './geometry.ts'
 import type { Id, Point, SchematicDoc, Wire } from './types.ts'
 
 let counter = 0
-/** Short unique ID. The prefix tells what it points to: component, wire, label, no-connect, document, module, breadboard, jumper. */
-export function newId(prefix: 'c' | 'w' | 'l' | 'n' | 'd' | 'm' | 'b' | 'j'): Id {
+/** Short unique ID. The prefix tells what it points to: component, wire, label, no-connect, document, module, breadboard, jumper, layer. */
+export function newId(prefix: 'c' | 'w' | 'l' | 'n' | 'd' | 'm' | 'b' | 'j' | 'k'): Id {
   return `${prefix}_${Date.now().toString(36)}${(counter++).toString(36)}${Math.random().toString(36).slice(2, 6)}`
 }
 

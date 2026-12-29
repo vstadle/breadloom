@@ -1,10 +1,12 @@
 import { pinsOf } from '../catalog/index.ts'
 import { addPart, connect, emptyDoc, setLabel, updateComponent } from '../core/commands.ts'
 import type { Id, Point, Rot, SchematicDoc } from '../core/types.ts'
+import { addLayer } from '../layers/layers.ts'
 
 /**
- * Sensor node of the Plant-GPT project, as built. The repo doesn't say which 3V3 and GND pins of the Pi are used, nor
- * how many pins the BMP280 board has: power goes through symbols, and the 4-pin board is an assumption.
+ * Sensor node of the Plant-GPT project, as built. The repo doesn't say which 3V3 and GND pins of the Pi are used: power
+ * goes through symbols. The BMP280 is the 6-pin board. Its CSB and SDO pins stay free: the board itself holds CSB high,
+ * which chooses I2C, and SDO low, which gives the address 0x76.
  */
 export function plantGptNode(): SchematicDoc {
   let doc: SchematicDoc = emptyDoc('Nœud Plant-GPT')
@@ -28,7 +30,7 @@ export function plantGptNode(): SchematicDoc {
   const label = (id: Id, pin: string, name: string) => { doc = setLabel(doc, at(id, pin), name) }
 
   const pi = part('rpi', 'Raspberry Pi 5', 0, 0)
-  const air = part('bmp280', 'BMP280 (0x76)', -44, -34)
+  const air = part('bmp280_6', 'BMP280 (0x76)', -44, -34)
   const adc = part('ads1015', 'ADS1015 (0x48)', -44, -6)
   const soil = part('yl69', 'YL-69', -74, -6)
   const led = part('led_rgb_ca', '', -44, 24)
@@ -55,5 +57,6 @@ export function plantGptNode(): SchematicDoc {
   power('supply', led, 'COM', 4, -2)
   power('supply', pi, '1', -4, -2)
   power('gnd', pi, '39', -4, 2)
+  for (const [name, parts] of [['Humidité du sol', [soil, adc]], ['BMP280', [air]], ['LED', [led, r1]]] as const) doc = addLayer(doc, parts, name).doc
   return updateComponent(doc, pi, { ref: 'RPI1' })
 }

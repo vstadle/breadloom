@@ -34,6 +34,23 @@ function pictureOf(text: Element): SVGImageElement {
   return image
 }
 
+/**
+ * A PDF made by svg2pdf fades shapes one by one: white names vanish on a faint board, and wires show through it. The faint
+ * layers are drawn on white paper, so mix their colors with white instead: it looks the same as fading them as a whole.
+ */
+function fade(group: Element): void {
+  const share = Number(group.getAttribute('opacity'))
+  group.removeAttribute('opacity')
+  const mixed = (color: string): string => color.replace(/^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i, (_, ...c: string[]) =>
+    `#${c.slice(0, 3).map((v) => Math.round(255 + (parseInt(v, 16) - 255) * share).toString(16).padStart(2, '0')).join('')}`)
+  for (const e of group.querySelectorAll('*')) {
+    if (e.localName === 'image') e.setAttribute('opacity', String(share * Number(e.getAttribute('opacity') ?? 1)))
+    if (e.localName === 'image' || e.localName === 'g') continue
+    e.setAttribute('fill', mixed(e.getAttribute('fill') ?? '#000000')) // black is the usual color, left out of the drawing
+    if (e.hasAttribute('stroke')) e.setAttribute('stroke', mixed(e.getAttribute('stroke')!))
+  }
+}
+
 /** jsPDF gives its fonts a character collection that doesn't exist, which strict readers report. Same length: the file keeps its index. */
 function named(file: ArrayBuffer): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(file)
@@ -54,7 +71,9 @@ export async function toPdf(drawing: Drawing, title: string, view: string, date:
 
   const root = svg('svg', { viewBox: `0 0 ${page.w} ${page.h}`, width: page.w, height: page.h })
   const place = svg('g', { transform: `translate(${page.x} ${page.y}) scale(${page.scale}) translate(${-x} ${-y})` })
-  place.append(drawing.content.cloneNode(true))
+  const content = drawing.content.cloneNode(true) as SVGGElement
+  for (const pass of content.children) if (pass.hasAttribute('opacity')) fade(pass)
+  place.append(content)
   const bottom = page.h - MARGIN, base = bottom - credits.length * LINE
   const about = `${view} · ${date}`
   const nameWidth = width - measure(about) - GAP

@@ -7,11 +7,13 @@ import { computeNets } from '../core/nets.ts'
 import type { Id, SchematicDoc } from '../core/types.ts'
 import { ComponentView } from '../editor/SymbolView.tsx'
 import { LabelView, WireView } from '../editor/WireView.tsx'
+import type { Levels } from '../layers/layers.ts'
+import { seenOf, type Seen } from '../layers/seen.ts'
 import { libraryFile } from '../library/library.ts'
 import { U } from '../store/editor.ts'
 import { ArtSource } from '../wiring/art.tsx'
 import { realPart } from '../wiring/footprints.ts'
-import { layersOf } from '../wiring/nets.ts'
+import { drawingOrder } from '../wiring/nets.ts'
 import type { Sheet } from '../wiring/sync.ts'
 import { BoardView, JumperView, PartView, PlugView } from '../wiring/views.tsx'
 import { dataUrl, loadImage, read, toPng } from './images.ts'
@@ -29,29 +31,49 @@ export interface Drawing {
 
 const SPACE = 20
 
-/** The schematic, without what only helps while editing. */
-function Schematic({ doc }: { doc: SchematicDoc }) {
-  return (
-    <>
-      {Object.values(doc.wires).map((w) => <WireView key={w.id} wire={w} selected={false} lit={false} />)}
-      {computeNets(doc).junctions.map((p) => <circle key={key(p)} className="junction" cx={p.x * U} cy={p.y * U} r={3.4} />)}
-      {Object.values(doc.components).map((c) => <ComponentView key={c.id} modules={doc.customModules} component={c} def={defOf(doc, c.kind)} />)}
-      {Object.values(doc.labels).map((l) => <LabelView key={l.id} label={l} selected={false} lit={false} />)}
-      {Object.entries(doc.noConnects).map(([id, p]) => <path key={id} className="no-connect" d={`M${p.x * U - 5} ${p.y * U - 5}l10 10m0 -10l-10 10`} />)}
-    </>
-  )
+/** What the layers show on the screen: the exports show the same. */
+export interface LayerView {
+  readonly levels: Levels
+  readonly faintness: number
 }
 
-function Wiring({ doc }: { doc: SchematicDoc }) {
-  const layers = layersOf(doc)
+/** What is faint first, then the rest over it, as on the screen. */
+const passes = ({ faint }: Seen, faintness: number, draw: (on: (id: Id) => boolean, faint: boolean) => ReactNode): ReactNode => (
+  <>
+    {faint.size > 0 && <g opacity={faintness}>{draw((id) => faint.has(id), true)}</g>}
+    {draw((id) => !faint.has(id), false)}
+  </>
+)
+
+/** The schematic, without what only helps while editing. */
+function Schematic({ seen, faintness }: { seen: Seen; faintness: number }) {
+  const { doc } = seen
+  return passes(seen, faintness, (on, faint) => (
+    <>
+      {Object.values(doc.wires).filter((w) => on(w.id)).map((w) => <WireView key={w.id} wire={w} selected={false} lit={false} />)}
+      {computeNets(doc).junctions.filter((p) => (seen.rankAt(p) === 1) === faint).map((p) => <circle key={key(p)} className="junction" cx={p.x * U} cy={p.y * U} r={3.4} />)}
+      {Object.values(doc.components).filter((c) => on(c.id)).map((c) => <ComponentView key={c.id} modules={doc.customModules} component={c} def={defOf(doc, c.kind)} />)}
+      {Object.values(doc.labels).filter((l) => on(l.id)).map((l) => <LabelView key={l.id} label={l} selected={false} lit={false} />)}
+      {Object.entries(doc.noConnects).filter(([id]) => on(id)).map(([id, p]) => <path key={id} className="no-connect" d={`M${p.x * U - 5} ${p.y * U - 5}l10 10m0 -10l-10 10`} />)}
+    </>
+  ))
+}
+
+function Wiring({ seen, faintness }: { seen: Seen; faintness: number }) {
+  const { doc } = seen
+  const order = drawingOrder(doc)
   const part = (id: Id) => <PartView key={id} component={doc.components[id]!} at={doc.wiring.parts[id]!} modules={doc.customModules} />
   return (
     <>
-      {Object.values(doc.wiring.boards).map((b) => <BoardView key={b.id} board={b} />)}
-      {layers.back.map(part)}
-      {Object.values(doc.wiring.wires).map((w) => <JumperView key={w.id} wire={w} />)}
-      {layers.front.map(part)}
-      {layers.plugs.map(({ wire, at }, i) => <PlugView key={`${wire.id}/${i}`} wire={wire} at={at} />)}
+      {passes(seen, faintness, (on) => Object.values(doc.wiring.boards).filter((b) => on(b.id)).map((b) => <BoardView key={b.id} board={b} />))}
+      {passes(seen, faintness, (on) => (
+        <>
+          {order.back.filter(on).map(part)}
+          {Object.values(doc.wiring.wires).filter((w) => on(w.id)).map((w) => <JumperView key={w.id} wire={w} />)}
+          {order.front.filter(on).map(part)}
+          {order.plugs.filter(({ wire }) => on(wire.id)).map(({ wire, at }, i) => <PlugView key={`${wire.id}/${i}`} wire={wire} at={at} />)}
+        </>
+      ))}
     </>
   )
 }
@@ -130,15 +152,16 @@ async function readArt(doc: SchematicDoc): Promise<Map<string, string | null>> {
   return art
 }
 
-/** Takes the drawing of a view out of the page. Returns null when the view is empty. */
-export async function takeDrawing(doc: SchematicDoc, sheet: Sheet): Promise<Drawing | null> {
+/** Takes the drawing of a view out of the page, as the layers show it. Returns null when there is nothing to see. */
+export async function takeDrawing(whole: SchematicDoc, sheet: Sheet, { levels, faintness }: LayerView): Promise<Drawing | null> {
+  const seen = seenOf(whole, levels), { doc } = seen
   await Promise.all(FACES.map((f) => document.fonts.load(`${f.weight} 12px "${f.family}"`)))
   if (sheet === 'schematic') {
-    const drawn = render(<Schematic doc={doc} />)
+    const drawn = render(<Schematic seen={seen} faintness={faintness} />)
     return drawn && { ...drawn, credits: [], missing: [] }
   }
   const art = await readArt(doc)
-  const drawn = render(<ArtSource value={(src) => art.get(src) ?? null}><Wiring doc={doc} /></ArtSource>)
+  const drawn = render(<ArtSource value={(src) => art.get(src) ?? null}><Wiring seen={seen} faintness={faintness} /></ArtSource>)
   if (!drawn) return null
   const missing = Object.values(doc.components).filter((c) => {
     const src = doc.wiring.parts[c.id] && realPart(doc, c.kind)?.art.src

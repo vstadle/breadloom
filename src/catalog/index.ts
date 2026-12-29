@@ -197,8 +197,8 @@ export const CATALOG: readonly CatalogGroup[] = [
     items: [
       item('rpi', 'Raspberry Pi', 'Raspberry Pi 5', 'raspberry pi rpi gpio 40 broches carte'),
       item('uno', 'Arduino Uno', 'Arduino Uno', 'arduino uno r3 atmega carte microcontroleur'),
-      item('bmp280', 'BMP280', 'BMP280', 'bme280 temperature pression humidite capteur i2c'),
-      item('bmp280_6', 'GY-BMP280', 'GY-BMP280', 'bme280 temperature pression csb sdo 6 broches', { hidden: true }),
+      item('bmp280', 'BMP280 4 broches', 'BMP280', 'bme280 temperature pression humidite capteur i2c'),
+      item('bmp280_6', 'BMP280 6 broches', 'GY-BMP280', 'gy-bmp280 bme280 temperature pression humidite capteur i2c csb sdo'),
       item('ads1015', 'ADS1015', 'ADS1015', 'ads1115 adc convertisseur analogique i2c'),
       item('yl69', 'YL-69', 'YL-69', 'humidite sol sonde moisture fc-28 capteur'),
       item('bh1750', 'BH1750', 'BH1750', 'lumiere lux gy-302 capteur i2c'),

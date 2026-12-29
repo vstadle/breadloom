@@ -82,7 +82,7 @@ test('shows a dangerous mistake in the view where the user is', async ({ page })
   await expect(page.getByRole('button', { name: 'Câblage', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('.mark')).toHaveCount(1)
   await expect(page.locator('.mark')).toBeInViewport()
-  await expect(page.getByLabel('Sélection')).toContainText('Raspberry Pi')
+  await expect(page.getByLabel('Sélection', { exact: true })).toContainText('Raspberry Pi')
 })
 
 test('leads from the schematic to a loose wire on the breadboard', async ({ page }) => {

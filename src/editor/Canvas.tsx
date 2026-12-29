@@ -3,9 +3,10 @@ import { defOf, describePart } from '../catalog/index.ts'
 import { addPart, connect, hitTest, inRect, isTangled, moveSegment, moveSelection, settle, snapPart, type Hit, wirePath, withModule } from '../core/commands.ts'
 import { key, rectOf, same, snapPoint } from '../core/geometry.ts'
 import { computeNets, sameNets } from '../core/nets.ts'
+import { seenOf } from '../layers/seen.ts'
 import type { Id, Point, Rect, SchematicDoc } from '../core/types.ts'
 import { normalizeWires } from '../core/wires.ts'
-import { commit, commitMove, editInline, NO_ROOM, openQuickAdd, panBy, select, setDraft, setMode, toScreen, U, useEditor } from '../store/editor.ts'
+import { commit, commitMove, editInline, NO_ROOM, openQuickAdd, panBy, seenDoc, select, setDraft, setMode, toScreen, U, useEditor } from '../store/editor.ts'
 import { netVolts, partWords, useSimulation } from '../simulation/readings.ts'
 import { Contacts, Glow, isContact } from '../simulation/SimulationLayer.tsx'
 import { pointer, reachOf, targetAt, toggleContact } from './actions.ts'
@@ -41,9 +42,10 @@ function movingSet(doc: SchematicDoc, clicked: Id, selection: ReadonlySet<Id>): 
 }
 
 export function Canvas() {
-  const { doc, draft, ghost, selection, view, mode, quickAdd, marks } = useEditor()
+  const { doc, draft, ghost, selection, view, mode, quickAdd, marks, levels, faintness } = useEditor()
   const shown = draft ?? doc
   const nets = useMemo(() => computeNets(shown), [shown])
+  const seen = useMemo(() => seenOf(shown, levels, ghost), [shown, levels, ghost])
   const sim = useSimulation()
   const svg = useRef<SVGSVGElement>(null)
   const gesture = useRef<Gesture | null>(null)
@@ -136,7 +138,7 @@ export function Canvas() {
     svg.current!.setPointerCapture(e.pointerId)
     const field = (e.target as Element).closest('[data-field]')
     const owner = field?.closest('[data-id]')?.getAttribute('data-id')
-    const hit: Hit | null = field && owner ? { type: 'component', id: owner } : hitTest(s.doc, p, reachOf(s.view.zoom))
+    const hit: Hit | null = field && owner ? { type: 'component', id: owner } : hitTest(seenDoc(), p, reachOf(s.view.zoom))
     const add = e.shiftKey || e.ctrlKey || e.metaKey
     gesture.current = {
       type: 'press', x: e.clientX, y: e.clientY, start: p, hit, add,
@@ -189,7 +191,7 @@ export function Canvas() {
     if (g.type === 'select') {
       const r = rectOf([g.start, p])
       setBand(r)
-      select([...g.before, ...inRect(s.doc, r)])
+      select([...g.before, ...inRect(seenDoc(), r)])
     }
   }
 
@@ -269,7 +271,7 @@ export function Canvas() {
       return
     }
     if (s.mode.type !== 'idle' || s.inline) return
-    const hit = hitTest(s.doc, p, reachOf(s.view.zoom))
+    const hit = hitTest(seenDoc(), p, reachOf(s.view.zoom))
     if (!hit) openQuickAdd({ at: p })
     else if (hit.type === 'component' && defOf(s.doc, s.doc.components[hit.id]!.kind).value.type !== 'none') editInline({ type: 'value', id: hit.id, at: p })
     else if (hit.type === 'wire') editInline({ type: 'label', at: hit.pos })
@@ -278,7 +280,7 @@ export function Canvas() {
 
   const hoverAt = (p: Point) => {
     const s = useEditor.getState()
-    const hit = hitTest(s.doc, p, reachOf(s.view.zoom))
+    const hit = hitTest(seenDoc(), p, reachOf(s.view.zoom))
     const list = computeNets(s.doc)
     const net = hit?.type === 'pin' ? list.ofPoint.get(key(hit.pos)) ?? null
       : hit?.type === 'wire' ? list.ofWire.get(hit.id) ?? null
@@ -308,7 +310,7 @@ export function Canvas() {
         if (from && via.length && same(via.at(-1)!, p)) openQuickAdd({ at: p, wire: { from, via: via.slice(0, -1) } })
         else wireTo(p, false)
       } else {
-        const hit = hitTest(s.doc, p, reachOf(s.view.zoom))
+        const hit = hitTest(seenDoc(), p, reachOf(s.view.zoom))
         if (hit) click({ type: 'press', x: 0, y: 0, start: p, hit, field: null, add })
         else openQuickAdd({ at: p })
       }
@@ -328,6 +330,34 @@ export function Canvas() {
     : litNet ? [litNet.named && litNet.name, netVolts(sim, lit)].filter(Boolean).join(' · ') : ''
   const readingAt = toScreen(view, hover.at)
 
+  /** One pass over the sheet: what the layers make faint, or the rest. What is selected is never faint. */
+  const drawn = (faint: boolean) => {
+    const on = (id: Id) => (seen.faint.has(id) && !selection.has(id)) === faint
+    const at = (p: Point) => (seen.rankAt(p) === 1) === faint
+    return (
+      <>
+        {Object.values(seen.doc.wires).filter((w) => on(w.id)).map((w) => (
+          <WireView key={w.id} wire={w} selected={selection.has(w.id)} lit={litNet !== undefined && nets.ofWire.get(w.id) === lit} />
+        ))}
+        {computeNets(seen.doc).junctions.filter(at).map((p) => (
+          <circle key={key(p)} className={`junction${lit !== null && nets.ofPoint.get(key(p)) === lit ? ' lit' : ''}`} cx={p.x * U} cy={p.y * U} r={3.4} />
+        ))}
+        {Object.values(seen.doc.components).filter((c) => on(c.id)).map((c) => (
+          <ComponentView key={c.id === ghost ? 'ghost' : c.id} modules={shown.customModules} component={c} def={defOf(shown, c.kind)} selected={selection.has(c.id)} ghost={c.id === ghost} />
+        ))}
+        {Object.values(seen.doc.labels).filter((l) => on(l.id)).map((l) => (
+          <LabelView key={l.id} label={l} selected={selection.has(l.id)} lit={litNet?.names.includes(l.name) ?? false} />
+        ))}
+        {/* From the whole circuit: a wire isn't loose because its neighbour is hidden. */}
+        {nets.openWireEnds.filter((p) => seen.rankAt(p) > 0 && at(p)).map((p) => <rect key={key(p)} className="open-end" x={p.x * U - 3} y={p.y * U - 3} width={6} height={6} />)}
+        {Object.entries(seen.doc.noConnects).filter(([id]) => on(id)).map(([id, p]) => (
+          <path key={id} className={`no-connect${selection.has(id) ? ' selected' : ''}`} d={`M${p.x * U - 5} ${p.y * U - 5}l10 10m0 -10l-10 10`} />
+        ))}
+        {sim && <><Contacts doc={seen.doc} on={on} /><Glow doc={seen.doc} sim={sim} on={on} /></>}
+      </>
+    )
+  }
+
   return (
     <>
       <svg ref={svg} className="canvas" style={{ cursor }} tabIndex={0} role="application" aria-label="Feuille du schéma"
@@ -343,25 +373,10 @@ export function Canvas() {
         </defs>
         {view.zoom > 0.45 && <rect width="100%" height="100%" fill="url(#dots)" />}
         <g transform={`translate(${view.x} ${view.y}) scale(${view.zoom})`}>
-          {Object.values(shown.wires).map((w) => (
-            <WireView key={w.id} wire={w} selected={selection.has(w.id)} lit={litNet !== undefined && nets.ofWire.get(w.id) === lit} />
-          ))}
-          {nets.junctions.map((p) => (
-            <circle key={key(p)} className={`junction${lit !== null && nets.ofPoint.get(key(p)) === lit ? ' lit' : ''}`} cx={p.x * U} cy={p.y * U} r={3.4} />
-          ))}
-          {Object.values(shown.components).map((c) => (
-            <ComponentView key={c.id === ghost ? 'ghost' : c.id} modules={shown.customModules} component={c} def={defOf(shown, c.kind)} selected={selection.has(c.id)} ghost={c.id === ghost} />
-          ))}
-          {Object.values(shown.labels).map((l) => (
-            <LabelView key={l.id} label={l} selected={selection.has(l.id)} lit={litNet?.names.includes(l.name) ?? false} />
-          ))}
-          {nets.openWireEnds.map((p) => <rect key={key(p)} className="open-end" x={p.x * U - 3} y={p.y * U - 3} width={6} height={6} />)}
-          {Object.entries(shown.noConnects).map(([id, p]) => (
-            <path key={id} className={`no-connect${selection.has(id) ? ' selected' : ''}`} d={`M${p.x * U - 5} ${p.y * U - 5}l10 10m0 -10l-10 10`} />
-          ))}
-          {sim && <><Contacts doc={shown} /><Glow doc={shown} sim={sim} /></>}
+          {seen.faint.size > 0 && <g className="faint" opacity={faintness}>{drawn(true)}</g>}
+          {drawn(false)}
           {/* Pins of the net under the pointer, to see at a glance what is connected. */}
-          {litNet?.pins.map((p) => <circle key={`${p.component}/${p.pin.id}`} className="pin-lit" cx={p.pos.x * U} cy={p.pos.y * U} r={4.5} />)}
+          {litNet?.pins.filter((p) => seen.doc.components[p.component]).map((p) => <circle key={`${p.component}/${p.pin.id}`} className="pin-lit" cx={p.pos.x * U} cy={p.pos.y * U} r={4.5} />)}
           {!draft && marks.map((p, i) => <circle key={i} className="mark" cx={p.x * U} cy={p.y * U} r={11} />)}
           {(hover.pin && !draft) && <circle className="pin-target" cx={hover.pin.x * U} cy={hover.pin.y * U} r={7} />}
           {pending && pending.length > 1 && <path className="wire preview" d={pathOf(pending)} />}

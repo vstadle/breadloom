@@ -3,7 +3,7 @@ import { defOf, describePart, pinsOf } from '../catalog/index.ts'
 import { hitTest, pinNear } from '../core/commands.ts'
 import { add, same, snapPoint, sub } from '../core/geometry.ts'
 import type { Id, Point, SchematicDoc } from '../core/types.ts'
-import { editInline, reveal, select, toScreen, toWorld, useEditor } from '../store/editor.ts'
+import { editInline, reveal, seenDoc, select, toScreen, toWorld, useEditor } from '../store/editor.ts'
 import { hitWiring, terminalNear } from '../wiring/edit.ts'
 import { legsOf } from '../wiring/footprints.ts'
 import { nameOf } from '../wiring/words.ts'
@@ -35,7 +35,7 @@ export function useSheetKeys(handlers: SheetKeys): void {
 export const focusSheet = (): void => document.querySelector<SVGSVGElement>('.canvas')?.focus({ preventScroll: true })
 
 function put(p: Point): void {
-  const { doc } = get()
+  const doc = seenDoc()
   const near = onWiring() ? terminalNear(doc, p, REACH) : pinNear(doc, p, REACH)
   const at = near?.pos ?? snapPoint(p, 2)
   pointer.world = at
@@ -93,7 +93,7 @@ const next = <T>(items: readonly T[], i: number, back: boolean): T => items[i < 
 
 /** N key: selects the next part. While a wire is being drawn, goes to its first pin instead. */
 export function nextPart(back: boolean): void {
-  const { doc, mode, selection } = get()
+  const { mode, selection } = get(), doc = seenDoc()
   const list = stops(doc)
   if (!list.length) return
   const from = selection.size === 1 ? [...selection][0] : current
@@ -106,7 +106,7 @@ export function nextPart(back: boolean): void {
 
 /** P key: goes to the next pin of the part. */
 export function nextPin(back: boolean): void {
-  const { doc, mode, selection, cursor } = get()
+  const { mode, selection, cursor } = get(), doc = seenDoc()
   if (selection.size === 1) current = [...selection][0]!
   const pins = current ? pinsAt(doc, current) : []
   if (!pins.length) {

@@ -21,12 +21,14 @@ export function lightOf(c: Component, levels: Readonly<Record<string, number>>):
   return { color: `rgb(${sum.map((v, i) => Math.round((v / top) * 255 * (1 - white) + LIGHT.blanche![i]! * white)).join(' ')})`, level }
 }
 
-/** Halo around the LEDs that are lit, over the sheet. The exports don't have it. */
-export function Glow({ doc, sim, wiring = false }: { doc: SchematicDoc; sim: Simulation; wiring?: boolean }) {
+const always = (): boolean => true
+
+/** Halo around the LEDs that are lit, over the sheet. The exports don't have it. `on` tells the parts to deal with. */
+export function Glow({ doc, sim, wiring = false, on = always }: { doc: SchematicDoc; sim: Simulation; wiring?: boolean; on?: (id: Id) => boolean }) {
   return [...sim.lights].map(([id, levels]) => {
     const c = doc.components[id]
     const at = wiring ? doc.wiring.parts[id] : c
-    if (!c || !at) return null
+    if (!c || !at || !on(id)) return null
     const { color, level } = lightOf(c, levels)
     if (level === 0) return null
     const rgb = c.kind !== 'led'
@@ -45,12 +47,12 @@ export function Glow({ doc, sim, wiring = false }: { doc: SchematicDoc; sim: Sim
 }
 
 /** Buttons and switches that let the current through, which their usual drawing doesn't show. */
-export function Contacts({ doc, wiring = false }: { doc: SchematicDoc; wiring?: boolean }) {
+export function Contacts({ doc, wiring = false, on = always }: { doc: SchematicDoc; wiring?: boolean; on?: (id: Id) => boolean }) {
   const pressed = useEditor((s) => s.pressed)
   const closed = (c: Component) => (c.kind === 'button' ? pressed.has(c.id) : c.kind === 'switch' && isClosed(c))
   return Object.values(doc.components).filter(closed).map((c) => {
     const at = wiring ? doc.wiring.parts[c.id] : c
-    if (!at) return null
+    if (!at || !on(c.id)) return null
     return (
       <g key={c.id} className="contact" data-contact={c.ref} transform={`translate(${at.pos.x * U} ${at.pos.y * U}) rotate(${at.rot})${wiring || !c.mirror ? '' : ' scale(-1 1)'}`}>
         {!wiring ? <path d="M-15 0H15" />

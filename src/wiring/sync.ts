@@ -5,13 +5,12 @@ import { labelRect } from '../core/labels.ts'
 import { computeNets, pinKey, tiedPins, UnionFind } from '../core/nets.ts'
 import { normalizeWires } from '../core/wires.ts'
 import type { Component, Id, Point, Rect, SchematicDoc } from '../core/types.ts'
+import { isReal } from '../layers/layers.ts'
 import { supplyOf, type PinRef } from './colors.ts'
 import { addBoard, dropLoneSymbols, freeSpot, joinPins, placePart, withWiring } from './edit.ts'
 import { footprintOf } from './footprints.ts'
 import { contactsOf, wiringNets } from './nets.ts'
 
-/** Power symbols only exist on the schematic: they name a net, they aren't parts to buy. */
-const isReal = (doc: SchematicDoc, c: Component): boolean => !defOf(doc, c.kind).netName
 const refOf = (k: string): PinRef => ({ component: k.slice(0, k.indexOf('/')), pin: k.slice(k.indexOf('/') + 1) })
 
 /** Net of each pin of the real parts, as drawn on the schematic. */
@@ -140,7 +139,8 @@ const sizeOf = (doc: SchematicDoc, id: Id): number => footprintOf(doc, doc.compo
 /** Brings the schematic in line with the wiring view, touching only what differs. */
 export function syncSchematic(before: SchematicDoc, doc: SchematicDoc): SchematicDoc {
   let next = doc
-  for (const c of Object.values(doc.components)) if (!before.components[c.id]) next = placeOnSheet(next, c.id)
+  // The parts added on the breadboard. A power symbol only exists on the schematic: it already has its place.
+  for (const c of Object.values(doc.components)) if (!before.components[c.id] && doc.wiring.parts[c.id]) next = placeOnSheet(next, c.id)
   if (sameCircuit(next)) return next
 
   const wired = wiringNets(next).ofPin

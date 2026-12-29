@@ -1,6 +1,6 @@
 import type { SchematicDoc } from '../core/types.ts'
 import type { Sheet } from '../wiring/sync.ts'
-import { takeDrawing } from './drawing.tsx'
+import { takeDrawing, type LayerView } from './drawing.tsx'
 import { fileName } from './page.ts'
 import { toPngFile, toSvg } from './picture.ts'
 
@@ -13,9 +13,9 @@ export interface Exported {
   readonly missing: readonly string[]
 }
 
-/** Draws a view into a file. Returns null when there is nothing to draw. */
-export async function exportView(doc: SchematicDoc, sheet: Sheet, format: Format): Promise<Exported | null> {
-  const drawing = await takeDrawing(doc, sheet)
+/** Draws a view into a file, as the layers show it. Returns null when there is nothing to draw. */
+export async function exportView(doc: SchematicDoc, sheet: Sheet, format: Format, layers: LayerView): Promise<Exported | null> {
+  const drawing = await takeDrawing(doc, sheet, layers)
   if (!drawing) return null
   const view = sheet === 'wiring' ? 'Câblage' : 'Schéma'
   const blob = format === 'svg' ? new Blob([(await toSvg(drawing, doc.name)).text], { type: 'image/svg+xml' })

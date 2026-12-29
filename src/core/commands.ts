@@ -12,7 +12,7 @@ import { fixedPoints, newId, normalizeWires, overlappingWires } from './wires.ts
 export const PART_GRID = 2
 
 export function emptyDoc(name = 'Sans titre'): SchematicDoc {
-  return { version: 1, id: newId('d'), name, components: {}, wires: {}, labels: {}, noConnects: {}, customModules: [], ignoredIssues: [], wiring: EMPTY_WIRING }
+  return { version: 1, id: newId('d'), name, components: {}, wires: {}, labels: {}, noConnects: {}, customModules: [], ignoredIssues: [], layers: [], wiring: EMPTY_WIRING }
 }
 
 export const EMPTY_WIRING: Wiring = { parts: {}, boards: {}, wires: {} }

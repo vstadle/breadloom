@@ -1,0 +1,167 @@
+import { boundsOf, defOf, findDef, pinsOf } from '../catalog/index.ts'
+import { connect, crosses, without } from '../core/commands.ts'
+import { add, key, onPolyline, overlaps, same, sub, toSheet } from '../core/geometry.ts'
+import { normalizeWires } from '../core/wires.ts'
+import type { Component, Id, Point, SchematicDoc, Wire } from '../core/types.ts'
+import { holeAt } from './boards.ts'
+import { dropLoneSymbols, moveInWiring, withWiring } from './edit.ts'
+import { footprintOf, legsOf, partRect } from './footprints.ts'
+import { contactsOf, wiringNets } from './nets.ts'
+import { sameCircuit, syncSchematic, syncWiring } from './sync.ts'
+
+const ORIGIN: Point = { x: 0, y: 0 }
+
+/** Shift that leaves the most pins where they were. */
+function bestShift(old: ReadonlyMap<string, Point>, now: ReadonlyMap<string, Point>): Point {
+  const votes = new Map<string, { by: Point; count: number }>()
+  for (const [pin, p] of now) {
+    const before = old.get(pin)
+    if (!before) continue
+    const by = sub(before, p)
+    votes.set(key(by), { by, count: (votes.get(key(by))?.count ?? 0) + 1 })
+  }
+  return [...votes.values()].reduce((a, b) => (b.count > a.count ? b : a), { by: ORIGIN, count: 0 }).by
+}
+
+const placesOf = (doc: SchematicDoc, c: Component): Map<string, Point> => new Map(pinsOf(doc, c).map((p) => [p.def.id, p.pos]))
+/** Holes of the legs. A push button has two legs for one pin: they are told apart by their order. */
+function holesFor(doc: SchematicDoc, c: Component): Map<string, Point> {
+  const holes = new Map<string, Point>()
+  for (const l of legsOf(doc, c, doc.wiring.parts[c.id]!)) {
+    let name = l.pin
+    while (holes.has(name)) name += "'"
+    holes.set(name, l.pos)
+  }
+  return holes
+}
+
+/** True when the pins of `after` are joined as they were, and the new ones to nothing. */
+function sameNets(before: SchematicDoc, after: SchematicDoc): boolean {
+  const old = wiringNets(before).ofPin
+  const forward = new Map<string, string>(), backward = new Map<string, string>()
+  for (const [pin, now] of wiringNets(after).ofPin) {
+    const was = old.get(pin) ?? `new:${pin}`
+    if ((forward.get(was) ?? now) !== now || (backward.get(now) ?? was) !== was) return false
+    forward.set(was, now)
+    backward.set(now, was)
+  }
+  return true
+}
+
+/** The symbol grows or shrinks around the pins that can stay. The wires of the others follow them, or go with them. */
+function changeSymbol(doc: SchematicDoc, id: Id, kind: string): SchematicDoc {
+  const c = doc.components[id]!
+  const old = placesOf(doc, c)
+  const pos = add(c.pos, bestShift(old, placesOf(doc, { ...c, kind })))
+  const changed: Component = { ...c, kind, pos }
+  let next: SchematicDoc = { ...doc, components: { ...doc.components, [id]: changed } }
+  const now = placesOf(next, changed)
+  const left = new Map<string, Point | undefined>() // by place: where that pin is now, if it still exists
+  for (const [pin, p] of old) if (!now.has(pin) || !same(now.get(pin)!, p)) left.set(key(p), now.get(pin))
+  const stay = new Set([...old.values()].map(key).filter((k) => !left.has(k)))
+  const fresh = [...now.values()].filter((p) => !stay.has(key(p)))
+  const follow = (p: Point) => (left.has(key(p)) ? left.get(key(p)) : p)
+
+  const area = boundsOf(next, changed)
+  const inTheWay = (w: Wire): boolean => {
+    const ends = [key(w.points[0]!), key(w.points.at(-1)!)]
+    if (ends.some((e) => left.has(e))) return true
+    return (!ends.some((e) => stay.has(e)) && crosses(w.points, area)) || fresh.some((p) => onPolyline(p, w.points))
+  }
+  const again = Object.values(next.wires).filter(inTheWay).map((w): [Point, Point] => [w.points[0]!, w.points.at(-1)!])
+  // A ground or supply symbol keeps its place beside the pin.
+  const symbols = { ...next.components }
+  for (const pair of again) {
+    for (const [near, far] of [pair, [pair[1], pair[0]]] as const) {
+      const to = left.get(key(near))
+      const symbol = Object.values(symbols).find((s) => defOf(next, s.kind).netName && same(s.pos, far))
+      if (!to || !symbol || Object.values(next.wires).filter((w) => onPolyline(far, w.points)).length > 1) continue
+      const moved = { ...symbol, pos: add(symbol.pos, sub(to, near)) }
+      if (Object.values(symbols).some((o) => o.id !== symbol.id && overlaps(boundsOf(next, moved), boundsOf(next, o)))) continue
+      symbols[symbol.id] = moved
+      left.set(key(far), moved.pos)
+    }
+  }
+  const kept = <T>(items: readonly (readonly [Id, T, Point | undefined])[], at: (v: T, p: Point) => T): Record<Id, T> =>
+    Object.fromEntries(items.flatMap(([k, v, p]) => (p ? [[k, at(v, p)]] : [])))
+  next = normalizeWires({
+    ...next, components: symbols, wires: without(next.wires, (_, w) => inTheWay(w)),
+    labels: kept(Object.values(next.labels).map((l) => [l.id, l, follow(l.pos)] as const), (l, p) => ({ ...l, pos: p })),
+    noConnects: kept(Object.entries(next.noConnects).map(([k, p]) => [k, p, follow(p)] as const), (_, p) => p),
+  })
+  for (const [a, b] of again) {
+    const from = follow(a), to = follow(b)
+    if (from && to) next = connect(next, from, to)
+  }
+  return dropLoneSymbols(doc, next)
+}
+
+/** Wires that only led to a leg which is gone, one after the other up to a leg, a rail or a wire that serves elsewhere. */
+function dropHangingWires(before: SchematicDoc, doc: SchematicDoc, id: Id): SchematicDoc {
+  const { nodeAt, legsAtNode } = contactsOf(doc)
+  const wires = { ...doc.wiring.wires }
+  const waiting = legsOf(before, before.components[id]!, before.wiring.parts[id]!).map((l) => l.pos)
+  for (const p of waiting) {
+    const node = nodeAt(p)
+    if (legsAtNode.has(node) || holeAt(doc.wiring, p)?.sign) continue
+    const here = Object.values(wires).filter((w) => [w.points[0]!, w.points.at(-1)!].some((e) => nodeAt(e) === node))
+    if (here.length !== 1) continue // none, or several that are joined there
+    delete wires[here[0]!.id]
+    waiting.push(...[here[0]!.points[0]!, here[0]!.points.at(-1)!].filter((e) => nodeAt(e) !== node))
+  }
+  return withWiring(doc, { wires })
+}
+
+/** Holes to try on each side of the part when a leg it gains would touch something. */
+const REACH = 8
+
+/**
+ * Changes the model of a part: a module sold with 4 or 6 pins, a connector with more pins. The pins found in both models
+ * keep their connections in both views, and the new ones are connected to nothing. Returns null when the breadboard has
+ * no room for them.
+ */
+export function changeKind(doc: SchematicDoc, id: Id, kind: string): SchematicDoc | null {
+  const c = doc.components[id]
+  if (!c || !findDef(doc, kind) || !doc.wiring.parts[id]) return null
+  if (c.kind === kind) return doc
+
+  /** The new model in the holes of the old one. */
+  const swap = (from: SchematicDoc): { doc: SchematicDoc; fits: boolean } => {
+    const at = from.wiring.parts[id]!
+    const changed = { ...c, kind }
+    const old = holesFor(from, c)
+    const plain = holesFor({ ...from, components: { ...from.components, [id]: changed } }, changed)
+    const by = bestShift(old, plain)
+    const parts = { ...from.wiring.parts, [id]: { ...at, pos: add(at.pos, by) } }
+    const next = withWiring({ ...from, components: { ...from.components, [id]: changed } }, { parts })
+    return { doc: next, fits: [...plain].every(([pin, p]) => !old.has(pin) || key(add(p, by)) === key(old.get(pin)!)) }
+  }
+  const finish = (from: SchematicDoc, swapped: SchematicDoc): SchematicDoc | null => {
+    const wiring = dropHangingWires(from, swapped, id).wiring
+    const next = syncSchematic(from, { ...changeSymbol(from, id, kind), wiring })
+    return sameNets(doc, next) && sameCircuit(next) ? next : null
+  }
+
+  const here = swap(doc)
+  if (!here.fits) { // the legs are laid out in another way: the part is wired again from the schematic
+    const parts = without(doc.wiring.parts, (k) => k === id)
+    const next = syncWiring(doc, withWiring(changeSymbol(doc, id, kind), { parts }))
+    return sameNets(doc, next) && sameCircuit(next) ? next : null
+  }
+  if (sameNets(doc, here.doc)) return finish(doc, here.doc)
+
+  // A leg it gains would touch something. Slide the part along its row, with its wires, to the nearest place that suits.
+  const row = toSheet({ x: 2, y: 0 }, { pos: ORIGIN, rot: doc.wiring.parts[id]!.rot, mirror: false })
+  for (let n = 1; n <= REACH; n++) {
+    for (const k of [-n, n]) {
+      const moved = moveInWiring(doc, new Set([id]), { x: k * row.x, y: k * row.y })
+      const next = swap(moved).doc
+      const body = partRect(next, kind, next.wiring.parts[id]!)
+      const covers = Object.entries(next.wiring.parts).some(([other, at]) => other !== id && footprintOf(next, next.components[other]!.kind).plugs && overlaps(body, partRect(next, next.components[other]!.kind, at)))
+      if (covers || !sameNets(doc, next)) continue
+      const done = finish(moved, next)
+      if (done) return done
+    }
+  }
+  return null
+}

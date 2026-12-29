@@ -9,7 +9,7 @@ import { parseQuantity } from '../core/units.ts'
 import type { Id, ModuleDef, Point, Rot, SchematicDoc } from '../core/types.ts'
 import { isClosed } from '../simulation/models.ts'
 import { loadPart } from '../library/library.ts'
-import { commit, commitMove, commitWiring, editInline, NO_ROOM, openQuickAdd, select, setMode, showRect, showSheet, startPlacing, useEditor, type QuickAdd } from '../store/editor.ts'
+import { commit, commitMove, commitWiring, editInline, NO_ROOM, openQuickAdd, seenDoc, select, setMode, showRect, showSheet, startPlacing, useEditor, type QuickAdd } from '../store/editor.ts'
 import { isBoardKind } from '../wiring/boards.ts'
 import { addBoard, addToWiring, connectPoints, copyInWiring, deleteFromWiring, setFront, terminalNear, wiringBounds } from '../wiring/edit.ts'
 import { footprintOf, legsOf, plugRotation } from '../wiring/footprints.ts'
@@ -112,7 +112,7 @@ export function duplicate(): void {
 }
 
 export const selectAll = (): void => {
-  const { doc } = get()
+  const doc = seenDoc()
   const { parts, boards, wires } = doc.wiring
   if (onWiring()) useEditor.setState({ selection: new Set([parts, boards, wires].flatMap((r) => Object.keys(r))) })
   else useEditor.setState({ selection: new Set([doc.components, doc.wires, doc.labels, doc.noConnects].flatMap((r) => Object.keys(r))) })
@@ -120,7 +120,7 @@ export const selectAll = (): void => {
 
 /** Connection point under the pointer: a pin first, then a wire. */
 export function targetAt(p: Point, from?: Point | null): { pos: Point; kind: 'pin' | 'wire' } | null {
-  const { doc, view } = get()
+  const { view } = get(), doc = seenDoc()
   const reach = reachOf(view.zoom)
   if (onWiring()) {
     const t = terminalNear(doc, p, Math.max(reach, 0.95))
@@ -152,7 +152,7 @@ export function nameNet(): void {
 export function markUnused(): void {
   if (onWiring()) return
   const { doc, view } = get()
-  const pin = pointer.world && pinNear(doc, pointer.world, reachOf(view.zoom))
+  const pin = pointer.world && pinNear(seenDoc(), pointer.world, reachOf(view.zoom))
   if (pin) commit(toggleNoConnect(doc, pin.pos))
 }
 

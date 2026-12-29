@@ -2,6 +2,8 @@ import { create } from 'zustand'
 import type { Id, ModuleDef, Point, Rect, Rot, SchematicDoc } from '../core/types.ts'
 import { docBounds, dropUnusedModules, emptyDoc, isTangled } from '../core/commands.ts'
 import { describePart } from '../catalog/index.ts'
+import { ALL_SHOWN, around, joinLayer, layerOf, levelOf, NO_LAYER, othersLevel, type Level, type Levels } from '../layers/layers.ts'
+import { seenOf } from '../layers/seen.ts'
 import { newContacts, selfShorts, wiringBounds } from '../wiring/edit.ts'
 import { syncViews, type Sheet } from '../wiring/sync.ts'
 
@@ -72,6 +74,12 @@ interface EditorState {
   info: string | null
   /** Places the message is about, circled on the sheet as long as it is shown. */
   marks: readonly Point[]
+  /** Layer that receives the new parts. It may be gone after an undo: see currentLayer. */
+  layer: string
+  /** What the layers show. Neither saved nor undone: a schematic always opens in full. */
+  levels: Levels
+  /** Opacity of what is drawn faintly. */
+  faintness: number
   moduleDialog: boolean
   helpDialog: boolean
   /** The sheet shows voltages and currents. It can still be edited: the results follow. */
@@ -103,6 +111,9 @@ export const useEditor = create<EditorState>()(() => ({
   quickAdd: null,
   inline: null,
   ...QUIET,
+  layer: NO_LAYER,
+  levels: ALL_SHOWN,
+  faintness: 0.25,
   moduleDialog: false,
   helpDialog: false,
   simulating: false,
@@ -119,6 +130,40 @@ function prune(selection: ReadonlySet<Id>, doc: SchematicDoc): ReadonlySet<Id> {
   return kept.length === selection.size ? selection : new Set(kept)
 }
 
+// ---------------------------------------------------------------------------------------------------------- layers
+
+/** The document without what the layers hide: what can be seen, clicked and selected. */
+export const seenDoc = (): SchematicDoc => seenOf(get().doc, get().levels).doc
+
+export const currentLayer = ({ doc, layer }: Pick<EditorState, 'doc' | 'layer'>): string => (doc.layers.some((l) => l.id === layer) ? layer : NO_LAYER)
+
+/** Changes what the layers show. What disappears is no longer selected. */
+export function setLevels(levels: Levels): void {
+  const { doc, selection } = get()
+  set({ levels, selection: prune(selection, seenOf(doc, levels).doc) })
+}
+
+export function setLevel(layer: string, level: Level): void {
+  setLevels(new Map(get().levels).set(layer, level))
+}
+
+/** Shows the current layer in full, and all the others at the given level. */
+export const setOthers = (level: Level): void => setLevels(around(get().doc, currentLayer(get()), level))
+
+/** Makes a layer the current one: new parts go there. When the others were set back, they still are, around the new one. */
+export function chooseLayer(layer: string): void {
+  const { doc, levels } = get()
+  const others = othersLevel(doc, currentLayer(get()), levels)
+  set({ layer })
+  if (others && others !== 'full') setOthers(others)
+}
+
+const fullyShown = (levels: Levels, layers: Iterable<string>): Levels => {
+  const next = new Map(levels)
+  for (const l of layers) next.delete(l)
+  return next.size === levels.size ? levels : next
+}
+
 export const NO_ROOM = 'Pas assez de place ici : un fil toucherait une autre broche.'
 
 /** Same as commit for moves: a move that would connect things by accident is refused, with an explanation. */
@@ -131,9 +176,13 @@ export function commitMove(before: SchematicDoc, next: SchematicDoc, selection?:
 
 /** Applies a change as one undo step. */
 export function commit(changed: SchematicDoc, selection?: Iterable<Id>): void {
-  const { doc, past, selection: current, sheet } = get()
-  const next = changed === doc ? doc : dropUnusedModules(syncViews(doc, changed, sheet))
-  const chosen = prune(selection ? new Set(selection) : current, next)
+  const { doc, past, selection: current, sheet, levels: before } = get()
+  const next = changed === doc ? doc : dropUnusedModules(syncViews(doc, joinLayer(doc, changed, currentLayer({ doc: changed, layer: get().layer })), sheet))
+  // What was just added must be visible.
+  const added = next.components === doc.components ? [] : Object.keys(next.components).filter((id) => !doc.components[id])
+  const levels = fullyShown(before, added.map((id) => layerOf(next, id)))
+  if (levels !== before) set({ levels })
+  const chosen = prune(selection ? new Set(selection) : current, seenOf(next, levels).doc)
   if (next === doc) set({ draft: null, ghost: null, tuned: null, selection: chosen, ...QUIET })
   else set({ ...QUIET, doc: next, past: [...past, doc], future: [], draft: null, ghost: null, tuned: null, selection: chosen })
 }
@@ -170,18 +219,28 @@ export function showSheet(sheet: Sheet): void {
 }
 
 export function undo(): void {
-  const { doc, past, future, selection } = get()
+  const { doc, past, future, selection, levels } = get()
   const previous = past.at(-1)
-  if (previous) set({ doc: previous, past: past.slice(0, -1), future: [doc, ...future], draft: null, ghost: null, tuned: null, selection: prune(selection, previous), ...QUIET })
+  if (previous) set({ doc: previous, past: past.slice(0, -1), future: [doc, ...future], draft: null, ghost: null, tuned: null, selection: prune(selection, seenOf(previous, levels).doc), ...QUIET })
 }
 
 export function redo(): void {
-  const { doc, past, future, selection } = get()
+  const { doc, past, future, selection, levels } = get()
   const next = future[0]
-  if (next) set({ doc: next, past: [...past, doc], future: future.slice(1), draft: null, ghost: null, tuned: null, selection: prune(selection, next), ...QUIET })
+  if (next) set({ doc: next, past: [...past, doc], future: future.slice(1), draft: null, ghost: null, tuned: null, selection: prune(selection, seenOf(next, levels).doc), ...QUIET })
 }
 
-export const select = (ids: Iterable<Id>): void => set({ selection: new Set(ids), ...QUIET })
+/** Selects items. A list or an alert may name something hidden: its layer is shown again. */
+export function select(ids: Iterable<Id>): void {
+  const selection = new Set(ids)
+  const { doc, levels } = get()
+  const lost = (shown: Levels) => prune(selection, seenOf(doc, shown).doc).size < prune(selection, doc).size
+  if (lost(levels)) {
+    const layers = fullyShown(levels, [...selection].filter((id) => doc.components[id] && levelOf(levels, layerOf(doc, id)) === 'hidden').map((id) => layerOf(doc, id)))
+    set({ levels: lost(layers) ? ALL_SHOWN : layers })
+  }
+  set({ selection, ...QUIET })
+}
 export const setDraft = (draft: SchematicDoc | null, ghost: Id | null = null): void => set({ draft, ghost })
 
 export function setMode(mode: Mode): void {
@@ -214,7 +273,7 @@ export function escape(): void {
 /** Replaces the whole document: opening another schematic starts a new history. */
 export function loadDoc(loaded: SchematicDoc): void {
   const doc = syncViews(null, loaded, 'schematic')
-  set({ doc, otherView: null, draft: null, ghost: null, tuned: null, pressed: NONE, simulating: false, past: [], future: [], selection: NONE, cursor: null, mode: IDLE, quickAdd: null, inline: null, ...QUIET })
+  set({ doc, layer: NO_LAYER, levels: ALL_SHOWN, otherView: null, draft: null, ghost: null, tuned: null, pressed: NONE, simulating: false, past: [], future: [], selection: NONE, cursor: null, mode: IDLE, quickAdd: null, inline: null, ...QUIET })
   fit()
 }
 
@@ -265,7 +324,10 @@ export function showRect(r: Rect, maxZoom = 1.6): void {
   } })
 }
 
-const contentRect = (): Rect | null => (get().sheet === 'wiring' ? wiringBounds : docBounds)(get().doc)
+function contentRect(): Rect | null {
+  const bounds = get().sheet === 'wiring' ? wiringBounds : docBounds
+  return bounds(seenDoc()) ?? bounds(get().doc)
+}
 
 export function fit(): void {
   showRect(contentRect() ?? { x1: -30, y1: -20, x2: 30, y2: 20 })

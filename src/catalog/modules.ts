@@ -41,8 +41,8 @@ export const MODULES: readonly SymbolDef[] = [
     ties: [['SDA', 'A4'], ['SCL', 'A5']], // same tracks on the Uno R3 board
   },
   moduleSymbol('rpi', { name: 'Raspberry Pi', pins: rpiPins }),
-  moduleSymbol('bmp280', { name: 'BMP280 / BME280', pins: [vcc('VCC'), gnd(), scl(), sda()] }),
-  moduleSymbol('bmp280_6', { name: 'GY-BMP280 (6 broches)', pins: [vcc('VCC'), gnd(), scl(), sda(), io('CSB', 'right', 'input'), io('SDO', 'right', 'input')] }),
+  moduleSymbol('bmp280', { name: 'BMP280 (4 broches)', pins: [vcc('VCC'), gnd(), scl(), sda()] }),
+  moduleSymbol('bmp280_6', { name: 'BMP280 (6 broches)', pins: [vcc('VCC'), gnd(), scl(), sda(), io('CSB', 'right', 'input'), io('SDO', 'right', 'input')] }),
   moduleSymbol('ads1015', {
     name: 'ADS1015 / ADS1115',
     // ALRT only pulls its wire down: several can share one, so it is not a plain output.

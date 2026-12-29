@@ -27,6 +27,8 @@ export interface Component {
   readonly pos: Point
   readonly rot: Rot
   readonly mirror: boolean
+  /** Layer the part belongs to, if any. */
+  readonly layer?: Id
   readonly props: Readonly<Record<string, PropValue>>
 }
 
@@ -105,6 +107,12 @@ export interface Wiring {
   readonly wires: Readonly<Record<Id, Jumper>>
 }
 
+/** Group of parts shown or hidden together (see layers/layers.ts). */
+export interface Layer {
+  readonly id: Id
+  readonly name: string
+}
+
 export interface SchematicDoc {
   readonly version: 1
   readonly id: Id
@@ -115,6 +123,7 @@ export interface SchematicDoc {
   readonly noConnects: Readonly<Record<Id, Point>>
   readonly customModules: readonly ModuleDef[]
   readonly ignoredIssues: readonly string[]
+  readonly layers: readonly Layer[]
   /** Same circuit, drawn with real parts. Kept in step with the schematic (see wiring/sync.ts). */
   readonly wiring: Wiring
 }

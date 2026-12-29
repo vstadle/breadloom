@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import type { Format } from '../export/index.ts'
 import { fileName } from '../export/page.ts'
+import { seenOf } from '../layers/seen.ts'
 import { QUIET, useEditor } from '../store/editor.ts'
 import { Icon, type IconName } from './Icon.tsx'
 
@@ -34,12 +35,14 @@ export function ExportMenu() {
     useEditor.setState({ ...QUIET, info: 'Préparation du fichier…' })
     try {
       const { exportView } = await import('../export/index.ts') // only fetched by those who export
-      const { doc, sheet } = useEditor.getState()
-      const result = await exportView(doc, sheet, format)
+      const { doc, sheet, levels, faintness } = useEditor.getState()
+      const result = await exportView(doc, sheet, format, { levels, faintness })
+      const partly = Object.keys(seenOf(doc, levels).doc.components).length < Object.keys(doc.components).length
+      const left = partly ? ' Les calques cachés n’y sont pas.' : ''
       if (result) download(result.blob, result.file)
       useEditor.setState(result?.missing.length
-        ? { info: null, notice: `Exporté, mais l’image de ${result.missing.join(', ')} n’a pas pu être lue : un dessin simple la remplace.` }
-        : { info: result ? `Exporté : ${result.file}` : 'Cette vue est vide.' })
+        ? { info: null, notice: `Exporté, mais l’image de ${result.missing.join(', ')} n’a pas pu être lue : un dessin simple la remplace.${left}` }
+        : { info: result ? `Exporté : ${result.file}${left && `.${left}`}` : partly ? 'Rien à exporter : tout est dans des calques cachés.' : 'Cette vue est vide.' })
     } catch (e) {
       console.warn(e)
       useEditor.setState({ info: null, notice: 'L’export n’a pas abouti. Réessaie, ou choisis un autre format.' })

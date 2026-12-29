@@ -7,6 +7,7 @@ import { showCursor } from '../editor/cursor.ts'
 import { useLibrary } from '../library/useLibrary.ts'
 import { startPlacing, useEditor } from '../store/editor.ts'
 import { Icon } from './Icon.tsx'
+import { LayerPanel } from './LayerPanel.tsx'
 import { ImportButton, KnownParts, LibraryResults } from './LibraryTiles.tsx'
 
 export function Palette() {
@@ -67,6 +68,7 @@ export function Palette() {
         <ImportButton />
         <button type="button" className="new-module" onClick={() => useEditor.setState({ moduleDialog: true })}><Icon name="plus" size={16} /> Nouveau module</button>
       </div>
+      <LayerPanel />
     </aside>
   )
 }

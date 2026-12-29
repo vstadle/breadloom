@@ -1,14 +1,15 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { boundsOf, defOf, MAX_CONNECTOR_PINS } from '../catalog/index.ts'
-import { updateComponent } from '../core/commands.ts'
 import { computeNets, pinKey, type Net, type Netlist } from '../core/nets.ts'
 import type { Component, Id, SchematicDoc, Wire } from '../core/types.ts'
 import { bringToFront, describe, duplicate, labelAt, mirror, remove, renameNet, rotate, setRef, setValue } from '../editor/actions.ts'
+import { isReal, layerOf, moveToLayer, NO_LAYER } from '../layers/layers.ts'
 import { commit, select, toScreen, useEditor } from '../store/editor.ts'
 import { WIRE_COLORS } from '../wiring/colors.ts'
 import { BOARDS } from '../wiring/boards.ts'
 import { recolor } from '../wiring/edit.ts'
 import { partRect, realPart } from '../wiring/footprints.ts'
+import { changeKind } from '../wiring/model.ts'
 import { isFront, wiringNets } from '../wiring/nets.ts'
 import { netVolts, pinVolts, useSimulation } from '../simulation/readings.ts'
 import type { Simulation } from '../simulation/simulate.ts'
@@ -48,6 +49,37 @@ function netSummary(net: Net, self: Id): string {
   return others.length === 1 ? describe(others[0]!.component) : `${others.length} broches`
 }
 
+/** Changes the model of a part. Its connections stay as they are. */
+function setKind(doc: SchematicDoc, id: Id, kind: string): void {
+  const next = changeKind(doc, id, kind)
+  if (next) commit(next)
+  else useEditor.setState({ info: null, notice: 'Pas assez de place à côté de cette pièce sur la plaque. Éloigne d’abord sa voisine, puis recommence.' })
+}
+
+/**
+ * Number of pins. The arrows apply at once. What is typed waits for Enter or for the field to be left: on the way to 12,
+ * a connector of 1 pin would lose the wires of all the others.
+ */
+function PinCount({ count, onApply }: { count: number; onApply: (n: number) => void }) {
+  const [text, setText] = useState<string | null>(null)
+  const typing = useRef(false)
+  const apply = (value: string) => {
+    const n = Number(value)
+    setText(null)
+    if (value && n !== count && Number.isInteger(n) && n >= 1 && n <= MAX_CONNECTOR_PINS) onApply(n)
+  }
+  return (
+    <input type="number" min={1} max={MAX_CONNECTOR_PINS} value={text ?? count}
+      onPointerDown={() => { typing.current = false }} onBlur={() => { if (text !== null) apply(text) }}
+      onKeyDown={(e) => {
+        typing.current = !e.key.startsWith('Arrow')
+        if (e.key === 'Enter' && text !== null) apply(text)
+        if (e.key === 'Escape') setText(null)
+      }}
+      onChange={(e) => (typing.current ? setText(e.target.value) : apply(e.target.value))} />
+  )
+}
+
 function ComponentPanel({ doc, c, nets, sim }: { doc: SchematicDoc; c: Component; nets: Netlist; sim: Simulation | null }) {
   const def = defOf(doc, c.kind)
   const connector = c.kind.startsWith('conn:')
@@ -66,7 +98,12 @@ function ComponentPanel({ doc, c, nets, sim }: { doc: SchematicDoc; c: Component
       )}
       {connector && (
         <label className="form-row"><span>Broches</span>
-          <input type="number" min={1} max={MAX_CONNECTOR_PINS} value={def.pins.length} onChange={(e) => commit(updateComponent(doc, c.id, { kind: `conn:${e.target.valueAsNumber}` }))} />
+          <PinCount key={c.id} count={def.pins.length} onApply={(n) => setKind(doc, c.id, `conn:${n}`)} />
+        </label>
+      )}
+      {c.kind.startsWith('bmp280') && (
+        <label className="form-row"><span>Broches</span>
+          <select value={c.kind} onChange={(e) => setKind(doc, c.id, e.target.value)}><option value="bmp280">4 broches</option><option value="bmp280_6">6 broches (CSB, SDO)</option></select>
         </label>
       )}
       {!def.netName && (
@@ -167,6 +204,7 @@ export function Inspector() {
   const inFront = parts.every((id) => isFront(doc, id))
   const allJumpers = [...selection].every((id) => doc.wiring.wires[id])
   const hasParts = [...selection].some((id) => doc.components[id] || doc.wiring.boards[id])
+  const layers = doc.layers.length ? [...new Set([...selection].filter((id) => doc.components[id] && isReal(doc, doc.components[id])).map((id) => layerOf(doc, id)))] : []
   return (
     <aside className={`inspector${covered ? ' left' : ''}`} aria-label="Sélection">
       {component ? <ComponentPanel doc={doc} c={component} nets={nets} sim={sim} />
@@ -175,6 +213,15 @@ export function Inspector() {
         : wire ? <WirePanel wire={wire} nets={nets} sim={sim} />
         : label ? <><h2>Étiquette</h2><TextField key={label.id} label="Nom du fil" value={label.name} onApply={(v) => { renameNet(label.pos, v); return null }} /></>
         : <h2>{selection.size > 1 ? `${selection.size} éléments` : 'Broche non utilisée'}</h2>}
+      {layers.length > 0 && (
+        <label className="form-row"><span>Calque</span>
+          <select value={layers.length > 1 ? 'several' : layers[0]} onChange={(e) => commit(moveToLayer(doc, selection, e.target.value))}>
+            {layers.length > 1 && <option value="several" disabled>Plusieurs</option>}
+            <option value={NO_LAYER}>Sans calque</option>
+            {doc.layers.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
+          </select>
+        </label>
+      )}
       <div className="actions">
         {hasParts && <button type="button" onClick={rotate} title="Tourner (R)"><Icon name="rotate" /> Tourner</button>}
         {hasParts && !wiring && <button type="button" onClick={mirror} title="Miroir (M)"><Icon name="mirror" /> Miroir</button>}

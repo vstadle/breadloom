@@ -121,7 +121,7 @@ describe('GPIO', () => {
     expect(m.warnings).toEqual([])
     for (const color of ['R', 'G', 'B']) expect(m.lights.get(led)![color]).toBeGreaterThan(0.4)
     expect(m.amps.get(pinKey(pi, '13'))! * 1000).toBeCloseTo(5.2, 0) // enters the Raspberry Pi
-    expect(m.skipped.map((id) => doc.components[id]!.kind).sort()).toEqual(['ads1015', 'bmp280', 'yl69'])
+    expect(m.skipped.map((id) => doc.components[id]!.kind).sort()).toEqual(['ads1015', 'bmp280_6', 'yl69'])
   })
   it('reads a button with and without a pull-up', () => {
     const c = withPi()

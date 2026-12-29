@@ -78,7 +78,7 @@ export function isPlugged(doc: SchematicDoc, id: Id): boolean {
   return legs.some((l) => l.component === id && !nodeAt(l.pos).startsWith('@'))
 }
 
-export interface Layers {
+export interface DrawingOrder {
   readonly back: readonly Id[]
   readonly front: readonly Id[]
   /** Wire ends attached to the pins of the parts in front. */
@@ -86,7 +86,7 @@ export interface Layers {
 }
 
 /** Drawing order: parts behind the wires, the wires, parts in front, then the wire ends attached to the pins of the latter. */
-export function layersOf(doc: SchematicDoc, ghost: Id | null = null): Layers {
+export function drawingOrder(doc: SchematicDoc, ghost: Id | null = null): DrawingOrder {
   const ids = Object.keys(doc.wiring.parts).filter((id) => doc.components[id])
   const front = ids.filter((id) => id === ghost || isFront(doc, id))
   const wiredByPins = new Set(front.filter((id) => !isPlugged(doc, id)))
