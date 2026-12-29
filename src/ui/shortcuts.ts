@@ -1,8 +1,8 @@
 import { addHere, copy, cut, duplicate, markUnused, mirror, nameNet, nudge, paste, remove, rotate, selectAll, startWire } from '../editor/actions.ts'
-import { escape, fit, redo, showSheet, undo, useEditor } from '../store/editor.ts'
+import { escape, fit, redo, showSheet, toggleSimulation, undo, useEditor } from '../store/editor.ts'
 
 const PLAIN: Record<string, () => void> = {
-  r: rotate, m: mirror, w: startWire, l: nameNet, x: markUnused, f: fit, '/': addHere, a: addHere,
+  r: rotate, m: mirror, w: startWire, l: nameNet, x: markUnused, f: fit, s: toggleSimulation, '/': addHere, a: addHere,
   '?': () => useEditor.setState({ helpDialog: true }),
   v: () => showSheet(useEditor.getState().sheet === 'wiring' ? 'schematic' : 'wiring'),
   delete: remove, backspace: remove, escape,

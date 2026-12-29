@@ -13,6 +13,8 @@ export const MIN_ZOOM = 0.15
 export const MAX_ZOOM = 5
 /** Strip at the bottom of the sheet covered by the hint line. */
 const HINT_HEIGHT = 52
+/** Strip on the right covered by the simulation panel. */
+const PANEL_WIDTH = 268
 
 export interface View {
   readonly x: number
@@ -70,6 +72,12 @@ interface EditorState {
   marks: readonly Point[]
   moduleDialog: boolean
   helpDialog: boolean
+  /** The sheet shows voltages and currents. It can still be edited: the results follow. */
+  simulating: boolean
+  /** Push buttons held down in the simulation. */
+  pressed: ReadonlySet<Id>
+  /** Document with the setting being dragged in the simulation, applied as one undo step on release. */
+  tuned: SchematicDoc | null
 }
 
 const IDLE: Mode = { type: 'idle' }
@@ -94,6 +102,9 @@ export const useEditor = create<EditorState>()(() => ({
   ...QUIET,
   moduleDialog: false,
   helpDialog: false,
+  simulating: false,
+  pressed: NONE,
+  tuned: null,
 }))
 
 const { getState: get, setState: set } = useEditor
@@ -120,8 +131,8 @@ export function commit(changed: SchematicDoc, selection?: Iterable<Id>): void {
   const { doc, past, selection: current, sheet } = get()
   const next = changed === doc ? doc : dropUnusedModules(syncViews(doc, changed, sheet))
   const chosen = prune(selection ? new Set(selection) : current, next)
-  if (next === doc) set({ draft: null, ghost: null, selection: chosen, ...QUIET })
-  else set({ ...QUIET, doc: next, past: [...past, doc], future: [], draft: null, ghost: null, selection: chosen })
+  if (next === doc) set({ draft: null, ghost: null, tuned: null, selection: chosen, ...QUIET })
+  else set({ ...QUIET, doc: next, past: [...past, doc], future: [], draft: null, ghost: null, tuned: null, selection: chosen })
 }
 
 /** Same as commit for the wiring view, where dropping a part in an occupied strip connects it: say so. */
@@ -153,13 +164,13 @@ export function showSheet(sheet: Sheet): void {
 export function undo(): void {
   const { doc, past, future, selection } = get()
   const previous = past.at(-1)
-  if (previous) set({ doc: previous, past: past.slice(0, -1), future: [doc, ...future], draft: null, ghost: null, selection: prune(selection, previous), ...QUIET })
+  if (previous) set({ doc: previous, past: past.slice(0, -1), future: [doc, ...future], draft: null, ghost: null, tuned: null, selection: prune(selection, previous), ...QUIET })
 }
 
 export function redo(): void {
   const { doc, past, future, selection } = get()
   const next = future[0]
-  if (next) set({ doc: next, past: [...past, doc], future: future.slice(1), draft: null, ghost: null, selection: prune(selection, next), ...QUIET })
+  if (next) set({ doc: next, past: [...past, doc], future: future.slice(1), draft: null, ghost: null, tuned: null, selection: prune(selection, next), ...QUIET })
 }
 
 export const select = (ids: Iterable<Id>): void => set({ selection: new Set(ids), ...QUIET })
@@ -175,6 +186,14 @@ export const startPlacing = (part: Pick<PartToPlace, 'kind' | 'value'> & Partial
 export const openQuickAdd = (quickAdd: QuickAdd): void => set({ quickAdd, mode: IDLE, draft: null, ghost: null, inline: null, selection: NONE })
 export const editInline = (inline: InlineEdit): void => set({ inline, quickAdd: null })
 
+export function toggleSimulation(): void {
+  const { simulating, size, view } = get()
+  set({ simulating: !simulating, pressed: NONE, tuned: null, selection: NONE, ...QUIET })
+  const r = contentRect()
+  // The panel that opens must not hide the circuit.
+  if (!simulating && r && toScreen(view, { x: r.x2, y: r.y1 }).x > size.width - PANEL_WIDTH) fit()
+}
+
 /** Back to rest: closes the box in the foreground first, then clears the selection. */
 export function escape(): void {
   const s = get()
@@ -186,7 +205,7 @@ export function escape(): void {
 /** Replaces the whole document: opening another schematic starts a new history. */
 export function loadDoc(loaded: SchematicDoc): void {
   const doc = syncViews(null, loaded, 'schematic')
-  set({ doc, otherView: null, draft: null, ghost: null, past: [], future: [], selection: NONE, mode: IDLE, quickAdd: null, inline: null, ...QUIET })
+  set({ doc, otherView: null, draft: null, ghost: null, tuned: null, pressed: NONE, simulating: false, past: [], future: [], selection: NONE, mode: IDLE, quickAdd: null, inline: null, ...QUIET })
   fit()
 }
 
@@ -212,19 +231,21 @@ export function zoomCenter(factor: number): void {
 }
 
 export function showRect(r: Rect, maxZoom = 1.6): void {
-  const { size } = get()
+  const { size, simulating } = get()
   if (!size.width || !size.height) return
+  const width = size.width - (simulating ? PANEL_WIDTH : 0)
   const w = (r.x2 - r.x1 + 6) * U, h = (r.y2 - r.y1 + 6) * U
   const height = size.height - HINT_HEIGHT
-  const zoom = Math.min(Math.max(Math.min(size.width / w, height / h), MIN_ZOOM), maxZoom)
+  const zoom = Math.min(Math.max(Math.min(width / w, height / h), MIN_ZOOM), maxZoom)
   set({ view: {
     zoom,
-    x: size.width / 2 - ((r.x1 + r.x2) / 2) * U * zoom,
+    x: width / 2 - ((r.x1 + r.x2) / 2) * U * zoom,
     y: height / 2 - ((r.y1 + r.y2) / 2) * U * zoom,
   } })
 }
 
+const contentRect = (): Rect | null => (get().sheet === 'wiring' ? wiringBounds : docBounds)(get().doc)
+
 export function fit(): void {
-  const { doc, sheet } = get()
-  showRect((sheet === 'wiring' ? wiringBounds(doc) : docBounds(doc)) ?? { x1: -30, y1: -20, x2: 30, y2: 20 })
+  showRect(contentRect() ?? { x1: -30, y1: -20, x2: 30, y2: 20 })
 }

@@ -10,7 +10,10 @@ import { BOARDS } from '../wiring/boards.ts'
 import { recolor } from '../wiring/edit.ts'
 import { partRect, realPart } from '../wiring/footprints.ts'
 import { isFront, wiringNets } from '../wiring/nets.ts'
+import { netVolts, pinVolts, useSimulation } from '../simulation/readings.ts'
+import type { Simulation } from '../simulation/simulate.ts'
 import { Icon } from './Icon.tsx'
+import { Controls, Measures, SimulationPanel } from './SimulationPanel.tsx'
 
 function TextField({ label, value, onApply, hint }: { label: string; value: string; onApply: (v: string) => string | null; hint?: string }) {
   const [text, setText] = useState<string | null>(null)
@@ -45,13 +48,14 @@ function netSummary(net: Net, self: Id): string {
   return others.length === 1 ? describe(others[0]!.component) : `${others.length} broches`
 }
 
-function ComponentPanel({ doc, c, nets }: { doc: SchematicDoc; c: Component; nets: Netlist }) {
+function ComponentPanel({ doc, c, nets, sim }: { doc: SchematicDoc; c: Component; nets: Netlist; sim: Simulation | null }) {
   const def = defOf(doc, c.kind)
   const connector = c.kind.startsWith('conn:')
   const credit = realPart(doc, c.kind)?.credit
   return (
     <>
       <h2>{def.name}</h2>
+      {sim && !def.netName && <><Measures doc={doc} sim={sim} c={c} /><Controls doc={doc} sim={sim} only={c.id} /></>}
       {!def.netName && <TextField key={`ref-${c.id}`} label="Repère" value={c.ref} onApply={(v) => setRef(c.id, v)} />}
       {def.value.type === 'choice' ? (
         <label className="form-row"><span>Couleur</span>
@@ -71,7 +75,7 @@ function ComponentPanel({ doc, c, nets }: { doc: SchematicDoc; c: Component; net
             {def.pins.map((p) => {
               const net = nets.nets[nets.ofPin.get(pinKey(c.id, p.id))!]!
               const to = netSummary(net, c.id)
-              return <tr key={p.id}><th scope="row">{p.name}{p.number && p.number !== p.name && p.number !== p.id ? ` (${p.number})` : ''}</th><td className={to ? '' : 'muted'}>{to || 'libre'}</td></tr>
+              return <tr key={p.id}><th scope="row">{p.name}{p.number && p.number !== p.name && p.number !== p.id ? ` (${p.number})` : ''}</th><td className={to ? '' : 'muted'}>{to || 'libre'}</td>{sim && !sim.problem && <td className="volts">{to ? pinVolts(sim, doc, c.id, p.id) : ''}</td>}</tr>
             })}
           </tbody>
         </table>
@@ -86,7 +90,11 @@ function ComponentPanel({ doc, c, nets }: { doc: SchematicDoc; c: Component; net
   )
 }
 
-function WirePanel({ wire, nets }: { wire: Wire; nets: Netlist }) {
+/** Voltage of the selected wire. */
+const Volts = ({ sim, net }: { sim: Simulation | null; net: number | undefined }) =>
+  sim && !sim.problem && <dl className="measures"><div><dt>Tension</dt><dd>{netVolts(sim, net)}</dd></div></dl>
+
+function WirePanel({ wire, nets, sim }: { wire: Wire; nets: Netlist; sim: Simulation | null }) {
   const net = nets.nets[nets.ofWire.get(wire.id)!]!
   const ends = [wire.points[0]!, wire.points.at(-1)!]
   const labelled = ends.find((p) => labelAt(p))
@@ -94,6 +102,7 @@ function WirePanel({ wire, nets }: { wire: Wire; nets: Netlist }) {
   return (
     <>
       <h2>Fil {net.named ? net.name : ''}</h2>
+      <Volts sim={sim} net={net.index} />
       <TextField key={wire.id} label="Nom du fil" value={labelAt(at)} hint="ex. SDA" onApply={(v) => { renameNet(at, v); return null }} />
       <p className="note">Deux fils qui portent le même nom sont reliés.</p>
       <ul className="net-pins">
@@ -104,7 +113,7 @@ function WirePanel({ wire, nets }: { wire: Wire; nets: Netlist }) {
 }
 
 /** Wires of the wiring view: their color, and what they connect. */
-function JumperPanel({ doc, ids }: { doc: SchematicDoc; ids: ReadonlySet<Id> }) {
+function JumperPanel({ doc, ids, sim }: { doc: SchematicDoc; ids: ReadonlySet<Id>; sim: Simulation | null }) {
   const wires = [...ids].map((id) => doc.wiring.wires[id]!)
   const nets = wiringNets(doc)
   const legs = wires.length === 1 ? nets.pinsOf.get(nets.ofWire.get(wires[0]!.id)!) ?? [] : []
@@ -112,6 +121,7 @@ function JumperPanel({ doc, ids }: { doc: SchematicDoc; ids: ReadonlySet<Id> }) 
   return (
     <>
       <h2>{wires.length > 1 ? `${wires.length} fils` : 'Fil'}</h2>
+      {legs[0] && <Volts sim={sim} net={computeNets(doc).ofPin.get(pinKey(legs[0].component, legs[0].pin))} />}
       <div className="swatches" role="group" aria-label="Couleur du fil">
         {Object.entries(WIRE_COLORS).map(([name, c]) => (
           <button key={name} type="button" title={c.label} aria-label={c.label} aria-pressed={wires.every((w) => w.color === name)}
@@ -133,6 +143,7 @@ export function Inspector() {
   const busy = useEditor((s) => s.draft !== null)
   const wiring = useEditor((s) => s.sheet === 'wiring')
   const nets = useMemo(() => computeNets(doc), [doc])
+  const sim = useSimulation()
   const covered = useEditor((s) => {
     // Move to the other side when the panel would hide a selected part.
     const { view, size } = s
@@ -145,7 +156,8 @@ export function Inspector() {
       return corner.x > size.width - 268 && corner.y < 420
     })
   })
-  if (selection.size === 0 || busy) return null
+  if (selection.size === 0) return sim && <SimulationPanel sim={sim} />
+  if (busy) return null
   const only = selection.size === 1 ? [...selection][0]! : null
   const component = only ? doc.components[only] : undefined
   const wire = only ? doc.wires[only] : undefined
@@ -157,10 +169,10 @@ export function Inspector() {
   const hasParts = [...selection].some((id) => doc.components[id] || doc.wiring.boards[id])
   return (
     <aside className={`inspector${covered ? ' left' : ''}`} data-overlay aria-label="Sélection">
-      {component ? <ComponentPanel doc={doc} c={component} nets={nets} />
-        : allJumpers ? <JumperPanel doc={doc} ids={selection} />
+      {component ? <ComponentPanel doc={doc} c={component} nets={nets} sim={sim} />
+        : allJumpers ? <JumperPanel doc={doc} ids={selection} sim={sim} />
         : board ? <><h2>{BOARDS[board.kind].name}</h2><p className="note">Les cinq trous d’une même colonne sont reliés.{BOARDS[board.kind].rails.length > 0 && ' Les rails + et − le sont sur toute la longueur.'}</p></>
-        : wire ? <WirePanel wire={wire} nets={nets} />
+        : wire ? <WirePanel wire={wire} nets={nets} sim={sim} />
         : label ? <><h2>Étiquette</h2><TextField key={label.id} label="Nom du fil" value={label.name} onApply={(v) => { renameNet(label.pos, v); return null }} /></>
         : <h2>{selection.size > 1 ? `${selection.size} éléments` : 'Broche non utilisée'}</h2>}
       <div className="actions">

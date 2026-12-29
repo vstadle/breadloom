@@ -22,6 +22,8 @@ const PATHS = {
   symbol: 'M2 12h5m10 0h5M7 8h10v8H7z',
   breadboard: 'M3 5h18v14H3zM3 12h18M7 8.5v.1M12 8.5v.1M17 8.5v.1M7 15.5v.1M12 15.5v.1M17 15.5v.1',
   wire: 'M4 6h8v12h8',
+  play: 'M7 4.5v15l12-7.5z',
+  stop: 'M6 6h12v12H6z',
 } as const
 
 export type IconName = keyof typeof PATHS

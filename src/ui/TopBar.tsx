@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { emptyDoc } from '../core/commands.ts'
 import { plantGptNode } from '../examples/plantgpt.ts'
-import { commit, fit, loadDoc, redo, showSheet, undo, useEditor, zoomCenter } from '../store/editor.ts'
+import { commit, fit, loadDoc, redo, showSheet, toggleSimulation, undo, useEditor, zoomCenter } from '../store/editor.ts'
 import { listDocs, openBackup, openDoc, saveDoc, type SavedDoc } from '../store/storage.ts'
 import { ExportMenu } from './ExportMenu.tsx'
 import { Icon } from './Icon.tsx'
@@ -59,6 +59,7 @@ export function TopBar({ storageFailed }: { storageFailed: boolean }) {
   const canRedo = useEditor((s) => s.future.length > 0)
   const sheet = useEditor((s) => s.sheet)
   const zoom = useEditor((s) => s.view.zoom)
+  const simulating = useEditor((s) => s.simulating)
   const [text, setText] = useState<string | null>(null)
   const rename = () => {
     const clean = text?.trim()
@@ -88,6 +89,9 @@ export function TopBar({ storageFailed }: { storageFailed: boolean }) {
       <button type="button" className="bar-button" onClick={() => zoomCenter(1.25)} title="Agrandir" aria-label="Agrandir"><Icon name="plus" /></button>
       <button type="button" className="bar-button" onClick={fit} title="Tout voir (F)" aria-label="Tout voir"><Icon name="fit" /></button>
       <span className="bar-gap" />
+      <button type="button" className={`bar-button text${simulating ? ' simulating' : ''}`} onClick={toggleSimulation} title="Tensions, courants et LED allumées (S)">
+        <Icon name={simulating ? 'stop' : 'play'} size={17} /> {simulating ? 'Arrêter' : 'Simuler'}
+      </button>
       <IssueMenu />
       <ExportMenu />
       <button type="button" className="bar-button" onClick={() => useEditor.setState({ helpDialog: true })} title="Aide et raccourcis (?)" aria-label="Aide"><Icon name="help" /></button>

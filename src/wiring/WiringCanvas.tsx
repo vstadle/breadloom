@@ -2,9 +2,12 @@ import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointer
 import { defOf, describePart } from '../catalog/index.ts'
 import { closestOnPolyline, key, rectOf, same, snapPoint } from '../core/geometry.ts'
 import type { Id, Jumper, Point, Rect, SchematicDoc } from '../core/types.ts'
-import { placeInWiring, pointer, reachOf, targetAt } from '../editor/actions.ts'
+import { placeInWiring, pointer, reachOf, targetAt, toggleContact } from '../editor/actions.ts'
 import { usePlacing, useViewport } from '../editor/useViewport.ts'
 import { commit, commitWiring, editInline, openQuickAdd, panBy, select, setDraft, setMode, toScreen, U, useEditor } from '../store/editor.ts'
+import { partWords, pinVolts, useSimulation } from '../simulation/readings.ts'
+import type { Simulation } from '../simulation/simulate.ts'
+import { Contacts, Glow, isContact } from '../simulation/SimulationLayer.tsx'
 import { BOARDS, stripHoles } from './boards.ts'
 import { bendJumper, connectPoints, hitWiring, inWiringRect, jumperBetween, moveInWiring, replug, type WiringHit } from './edit.ts'
 import { contactsOf, layersOf, wiringNets } from './nets.ts'
@@ -48,6 +51,15 @@ function nameOf(doc: SchematicDoc, hit: WiringHit): string {
   }).join(' – ')
 }
 
+/** Its voltage or its current. */
+function readingOf(sim: Simulation, doc: SchematicDoc, hit: WiringHit): string {
+  if (sim.problem || hit.type === 'board') return ''
+  if (hit.type === 'part') return partWords(sim, doc, hit.id)
+  const nets = wiringNets(doc)
+  const leg = hit.type === 'leg' ? hit : hit.type === 'wire' ? nets.pinsOf.get(nets.ofWire.get(hit.id)!)?.[0] : contactsOf(doc).legsAtNode.get(hit.strip)?.[0]
+  return leg ? pinVolts(sim, doc, leg.component, leg.pin) : ''
+}
+
 export function WiringCanvas() {
   const { doc, draft, ghost, selection, view, mode, quickAdd, marks } = useEditor()
   const shown = draft ?? doc
@@ -58,6 +70,7 @@ export function WiringCanvas() {
   const [band, setBand] = useState<Rect | null>(null)
   const [preview, setPreview] = useState<{ points: readonly Point[]; target: Point | null; at: Point } | null>(null)
   const nets = useMemo(() => wiringNets(shown), [shown])
+  const sim = useSimulation()
 
   const showGhost = (p: Point) => {
     const s = useEditor.getState()
@@ -226,7 +239,7 @@ export function WiringCanvas() {
       const next = new Set(s.selection)
       if (!next.delete(hit.id)) next.add(hit.id)
       select(next)
-    } else select([hit.id])
+    } else if (!(s.simulating && toggleContact(hit.id))) select([hit.id])
   }
 
   const onDoubleClick = (e: React.MouseEvent<SVGSVGElement>) => {
@@ -277,12 +290,13 @@ export function WiringCanvas() {
 
   const hintAt = mode.type === 'wire' && preview?.target ? preview.target : hit && hover ? hover.at : null
   const hintHit = mode.type === 'wire' && preview?.target ? hitWiring(doc, preview.target, 0.5) : hit
-  const hint = hintAt && hintHit ? nameOf(doc, hintHit) : ''
+  const hint = hintAt && hintHit ? [nameOf(doc, hintHit), sim && readingOf(sim, doc, hintHit)].filter(Boolean).join(' · ') : ''
   const hintPos = hintAt ? toScreen(view, hintAt) : null
 
   const cursor = panning ? 'grab' : mode.type === 'wire' ? 'crosshair' : mode.type === 'place' ? 'none'
     : !hit ? 'default' : hit.type === 'leg' || hit.type === 'hole' ? 'crosshair'
-    : hit.type === 'wire' ? (selection.has(hit.id) && nearEnd(doc.wiring.wires[hit.id], hover!.at) ? 'grab' : 'pointer') : 'move'
+    : hit.type === 'wire' ? (selection.has(hit.id) && nearEnd(doc.wiring.wires[hit.id], hover!.at) ? 'grab' : 'pointer')
+    : sim && isContact(doc, hit.id) ? 'pointer' : 'move'
   const step = 2 * U * view.zoom
 
   return (
@@ -305,6 +319,7 @@ export function WiringCanvas() {
           {Object.values(shown.wiring.wires).map((w) => <JumperView key={w.id} wire={w} selected={selection.has(w.id)} lit={litNets.has(nets.ofWire.get(w.id)!)} />)}
           {layers.front.map(part)}
           {layers.plugs.map(({ wire, at }, i) => <PlugView key={`${wire.id}/${i}`} wire={wire} at={at} />)}
+          {sim && <><Contacts doc={shown} wiring /><Glow doc={shown} sim={sim} wiring /></>}
           {/* Pins that belong to the net under the pointer, above the boards that carry them. */}
           {[...litNets].flatMap((n) => nets.pinsOf.get(n) ?? []).map((l, i) => <circle key={`${key(l.pos)}/${i}`} className="leg-lit" cx={l.pos.x * U} cy={l.pos.y * U} r={7.5} />)}
           {!draft && marks.map((p, i) => <circle key={i} className="mark" cx={p.x * U} cy={p.y * U} r={13} />)}

@@ -64,10 +64,10 @@ const suppliesOf = (def: SymbolDef): Set<string> => new Set(def.pins.filter((p) 
  * Board that powers the others: a Raspberry Pi, an Arduino, an ESP32. The library doesn't tell the supplies a board
  * gives from those it takes, so a large part with several supplies counts as one.
  */
-const isBoard = (def: SymbolDef): boolean =>
+export const isBoard = (def: SymbolDef): boolean =>
   !def.netName && (def.pins.some((p) => p.type === 'power_out') || (def.pins.length >= 14 && suppliesOf(def).size > 1))
 /** Part that has to be powered to work. */
-const isModule = (def: SymbolDef): boolean => !isBoard(def) && def.pins.some((p) => p.type === 'power_in')
+export const isModule = (def: SymbolDef): boolean => !isBoard(def) && def.pins.some((p) => p.type === 'power_in')
 
 function sourcesOf(doc: SchematicDoc, net: Net, labels: readonly NetLabel[]): Source[] {
   const found: Source[] = []
@@ -103,7 +103,8 @@ function closestClash(sources: readonly Source[]): readonly [Source, Source] | n
   return best && best.pair
 }
 
-class Circuit {
+/** The nets of a document with the voltages their pins and names announce. The simulation starts from it too. */
+export class Circuit {
   readonly doc: SchematicDoc
   readonly nets: Netlist
   readonly parts: readonly Component[]
@@ -420,13 +421,31 @@ const PASSES = new Set(['button', 'switch', 'diode', 'npn', 'nmos', 'battery'])
 const LOADS = new Set(['resistor', 'potentiometer', 'capacitor', 'led', 'led_rgb_ca', 'led_rgb_cc'])
 
 /** Whether a supply, or the ground, can reach a net through this pin. When in doubt, yes. */
-function feeds(x: Circuit, p: NetPin, ground: boolean): boolean {
+export function feeds(x: Circuit, p: NetPin, ground: boolean): boolean {
   const { kind } = x.doc.components[p.component]!
   const def = x.def(p.component)
   if (def.netName || LOADS.has(kind)) return false
   if (PASSES.has(kind) || kind.startsWith('conn:') || !(isBoard(def) || isModule(def))) return true
   if (isBoard(def)) return p.pin.type !== 'input' && p.pin.type !== 'nc'
   return !ground && (p.pin.type === 'bidi' || p.pin.type === 'output')
+}
+
+interface Giver { readonly c: Component; readonly pin: PinDef }
+export const noSourceId = ({ c, pin }: Giver): string => `nosource:${pinKey(c.id, pin.id)}`
+
+/** A net that a name says is powered, while the board of the sheet that gives this voltage is not connected to it. */
+export function absentGiver(x: Circuit, net: Net): Giver | null {
+  const rail = x.rails.get(net.index)
+  if (!rail || rail.volts === null) return null
+  const volts = rail.volts
+  if (net.pins.some((p) => !x.def(p.component).netName && feeds(x, p, volts === 0))) return null
+  const gives = (c: Component, p: PinDef): boolean => {
+    if (volts === 0) return c.kind === 'battery' ? p.id === '-' : p.type === 'ground'
+    const given = c.kind === 'battery' ? (p.id === '+' ? parseQuantity(c.value) : null) : p.type === 'power_out' || p.type === 'power_in' ? voltsOf(p.name) : null
+    return given !== null && near(given, volts, 0.05)
+  }
+  return x.parts.filter((c) => (c.kind === 'battery' || isBoard(x.def(c.id))) && x.inUse(c.id))
+    .flatMap((c) => x.def(c.id).pins.filter((pin) => gives(c, pin)).slice(0, 1).map((pin) => ({ c, pin })))[0] ?? null
 }
 
 function* supplies(x: Circuit): Generator<Issue> {
@@ -450,19 +469,11 @@ function* supplies(x: Circuit): Generator<Issue> {
     const rail = net.named ? x.rails.get(net.index) : undefined
     const real = net.pins.filter((p) => !x.def(p.component).netName)
     if (rail && real.length) {
-      // The name says that this net is powered. Check it when a board on the sheet is the one that gives this voltage.
-      if (rail.volts === null || real.some((p) => feeds(x, p, rail.volts === 0))) continue
-      const gives = (c: Component, p: PinDef): boolean => {
-        if (rail.volts === 0) return c.kind === 'battery' ? p.id === '-' : p.type === 'ground'
-        const volts = c.kind === 'battery' ? (p.id === '+' ? parseQuantity(c.value) : null) : p.type === 'power_out' || p.type === 'power_in' ? voltsOf(p.name) : null
-        return volts !== null && near(volts, rail.volts!, 0.05)
-      }
-      const giver = x.parts.filter((c) => (c.kind === 'battery' || isBoard(x.def(c.id))) && x.inUse(c.id))
-        .flatMap((c) => x.def(c.id).pins.filter((pin) => gives(c, pin)).slice(0, 1).map((pin) => ({ c, pin })))[0]
+      const giver = absentGiver(x, net)
       if (!giver) continue
       const board = x.name(giver.c.id)
       yield {
-        id: `nosource:${pinKey(giver.c.id, giver.pin.id)}`, level: 'warning', pins: [{ component: giver.c.id, pin: giver.pin.id }],
+        id: noSourceId(giver), level: 'warning', pins: [{ component: giver.c.id, pin: giver.pin.id }],
         ...(rail.volts === 0 ? { title: `La masse de ${board} n’est pas reliée`, detail: `Relie sa broche ${giver.pin.name} à la masse du circuit : elle doit être commune à tous.` }
           : { title: `Rien ne fournit le ${rail.name}`, detail: `La broche ${giver.pin.name} de ${board} n’y est pas reliée. Relie-la, ou ignore cette alerte si l’alimentation vient d’ailleurs.` }),
       }

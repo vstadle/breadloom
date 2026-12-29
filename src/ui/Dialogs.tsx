@@ -58,7 +58,7 @@ const SHORTCUTS: readonly (readonly [string, readonly (readonly [string, string]
   ['Dessiner', [['Double-clic ou /', 'Ajouter un composant'], ['Glisser une broche ou un trou', 'Tracer un fil'], ['W', 'Partir d’un fil ou de n’importe où'], ['L', 'Nommer le fil sous le pointeur'], ['X', 'Marquer une broche non utilisée']]],
   ['Modifier', [['R', 'Tourner'], ['M', 'Miroir'], ['Suppr', 'Supprimer'], ['Flèches', 'Déplacer d’un pas'], ['Clic sur une valeur', 'La changer']]],
   ['Historique et copie', [['Ctrl + Z', 'Annuler'], ['Ctrl + Y', 'Refaire'], ['Ctrl + C / V', 'Copier, coller'], ['Ctrl + D', 'Dupliquer'], ['Ctrl + A', 'Tout sélectionner']]],
-  ['Se déplacer', [['Molette', 'Zoomer'], ['Clic droit ou espace + glisser', 'Déplacer la vue'], ['F', 'Tout voir'], ['V', 'Schéma ou câblage']]],
+  ['Voir et simuler', [['Molette', 'Zoomer'], ['Clic droit ou espace + glisser', 'Déplacer la vue'], ['F', 'Tout voir'], ['V', 'Schéma ou câblage'], ['S', 'Lancer ou arrêter la simulation']]],
 ]
 
 export function HelpDialog() {

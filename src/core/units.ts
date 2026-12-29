@@ -24,3 +24,8 @@ export function formatQuantity(value: number, unit: string): string {
   const digits = String(Number((value / scale).toPrecision(3))).replace('.', ',')
   return `${digits} ${prefix}${unit}`
 }
+
+/** A voltage as a multimeter shows it: nothing below the millivolt. */
+export const formatVolts = (volts: number): string => formatQuantity(Math.round(volts * 1000) / 1000 + 0, 'V').replace('-', '−')
+/** Size of a current, whatever its direction: nothing below the microampere. */
+export const formatAmps = (amps: number): string => (Math.abs(amps) < 1e-6 ? '0 mA' : formatQuantity(Math.abs(amps), 'A'))

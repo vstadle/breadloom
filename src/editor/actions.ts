@@ -7,6 +7,7 @@ import type { Issue } from '../checks/issues.ts'
 import { key, rectOf, same, snapPoint } from '../core/geometry.ts'
 import { parseQuantity } from '../core/units.ts'
 import type { Id, ModuleDef, Point, Rot, SchematicDoc } from '../core/types.ts'
+import { isClosed } from '../simulation/models.ts'
 import { loadPart } from '../library/library.ts'
 import { commit, commitMove, commitWiring, editInline, NO_ROOM, openQuickAdd, select, setMode, showRect, showSheet, startPlacing, useEditor, type QuickAdd } from '../store/editor.ts'
 import { isBoardKind } from '../wiring/boards.ts'
@@ -235,6 +236,19 @@ export function setRef(id: Id, ref: string): string | null {
   if (Object.values(doc.components).some((c) => c.id !== id && c.ref === clean)) return `${clean} est déjà utilisé`
   commit(updateComponent(doc, id, { ref: clean }))
   return null
+}
+
+/** Presses or releases a button, opens or closes a switch. False for any other part. */
+export function toggleContact(id: Id): boolean {
+  const { doc, pressed } = get()
+  const c = doc.components[id]
+  if (c?.kind === 'switch') commit(updateComponent(doc, id, { props: { closed: !isClosed(c) } }))
+  else if (c?.kind === 'button') {
+    const next = new Set(pressed)
+    if (!next.delete(id)) next.add(id)
+    useEditor.setState({ pressed: next })
+  } else return false
+  return true
 }
 
 export const describe = (id: Id): string => describePart(get().doc, id)

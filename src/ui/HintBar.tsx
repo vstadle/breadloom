@@ -16,7 +16,8 @@ export function HintBar() {
   const notice = useEditor((s) => s.notice)
   const wiring = useEditor((s) => s.sheet === 'wiring')
   const info = useEditor((s) => s.info)
-  const hint = notice ?? info ?? (wiring ? wiringHint(mode, selected > 0, empty) : null) ?? (mode.type === 'place' ? 'Clique pour poser, ou sur un fil pour insérer en série · R tourner · Maj + clic pour en poser plusieurs · Échap annuler'
+  const simulating = useEditor((s) => s.simulating)
+  const hint = notice ?? info ?? (simulating && mode.type === 'idle' && !selected ? 'Survole un fil ou un composant pour lire ses valeurs · Clique sur un bouton pour l’actionner · S : arrêter' : null) ?? (wiring ? wiringHint(mode, selected > 0, empty) : null) ?? (mode.type === 'place' ? 'Clique pour poser, ou sur un fil pour insérer en série · R tourner · Maj + clic pour en poser plusieurs · Échap annuler'
     : mode.type === 'wire' ? (mode.from ? 'Clique sur une broche ou un fil pour finir · dans le vide pour un coude · double-clic pour ajouter un composant · Échap annuler' : 'Clique où le fil commence · Échap annuler')
     : selected ? 'Glisse pour déplacer, les fils suivent · R tourner · M miroir · Suppr effacer'
     : empty ? 'Double-clique sur la feuille pour ajouter ton premier composant'
