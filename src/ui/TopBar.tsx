@@ -2,24 +2,36 @@ import { useRef, useState } from 'react'
 import { emptyDoc } from '../core/commands.ts'
 import { plantGptNode } from '../examples/plantgpt.ts'
 import { commit, fit, loadDoc, redo, showSheet, undo, useEditor, zoomCenter } from '../store/editor.ts'
-import { listDocs, openDoc, saveDoc, type SavedDoc } from '../store/storage.ts'
+import { listDocs, openBackup, openDoc, saveDoc, type SavedDoc } from '../store/storage.ts'
+import { ExportMenu } from './ExportMenu.tsx'
 import { Icon } from './Icon.tsx'
+
+/** Without storage the menu still works: the top bar already says that nothing is saved. */
+const saveCurrent = () => saveDoc(useEditor.getState().doc).catch(() => undefined)
+
+const MAX_BACKUP = 100_000_000
 
 function DocMenu() {
   const [docs, setDocs] = useState<SavedDoc[]>([])
   const menu = useRef<HTMLDivElement>(null)
+  const input = useRef<HTMLInputElement>(null)
   const current = useEditor((s) => s.doc.id)
   const open = (action: () => void | Promise<unknown>) => async () => {
     menu.current?.hidePopover()
-    await saveDoc(useEditor.getState().doc) // the current schematic first: its last change may not be stored yet
+    await saveCurrent() // the current schematic first: its last change may not be stored yet
     await action()
-    await saveDoc(useEditor.getState().doc)
+    await saveCurrent()
+  }
+  const openFile = async (file: File) => {
+    const opened = file.size <= MAX_BACKUP && await file.text().then(openBackup).catch(() => false)
+    useEditor.setState(opened ? { notice: null, info: `Ouvert : ${useEditor.getState().doc.name}` } : { notice: `${file.name} : ce fichier n’est pas un schéma BreadLoom, ou il est abîmé.` })
   }
   return (
     <>
       <button type="button" className="bar-button" popoverTarget="doc-menu" aria-label="Mes schémas"><Icon name="down" size={16} /></button>
       <div id="doc-menu" className="menu" popover="auto" ref={menu} onToggle={(e) => { if (e.newState === 'open') listDocs().then(setDocs, () => setDocs([])) }}>
         <button type="button" onClick={open(() => loadDoc(emptyDoc('Nouveau schéma')))}><Icon name="plus" size={16} /> Nouveau schéma</button>
+        <button type="button" title="Copie de sécurité faite avec Exporter (.json)" onClick={() => input.current!.click()}><Icon name="open" size={16} /> Ouvrir un fichier…</button>
         <button type="button" onClick={open(() => loadDoc(plantGptNode()))}><Icon name="file" size={16} /> Exemple : nœud Plant-GPT</button>
         {docs.length > 0 && <p className="menu-title">Mes schémas</p>}
         <div className="menu-list">
@@ -31,6 +43,11 @@ function DocMenu() {
           ))}
         </div>
       </div>
+      <input ref={input} type="file" accept=".json,application/json" hidden aria-label="Fichier de schéma" onChange={(e) => {
+        const file = e.target.files?.[0]
+        e.target.value = '' // the same file can be chosen again
+        if (file) void open(() => openFile(file))()
+      }} />
     </>
   )
 }
@@ -70,6 +87,7 @@ export function TopBar({ storageFailed }: { storageFailed: boolean }) {
       <button type="button" className="bar-button" onClick={() => zoomCenter(1.25)} title="Agrandir" aria-label="Agrandir"><Icon name="plus" /></button>
       <button type="button" className="bar-button" onClick={fit} title="Tout voir (F)" aria-label="Tout voir"><Icon name="fit" /></button>
       <span className="bar-gap" />
+      <ExportMenu />
       <button type="button" className="bar-button" onClick={() => useEditor.setState({ helpDialog: true })} title="Aide et raccourcis (?)" aria-label="Aide"><Icon name="help" /></button>
     </header>
   )

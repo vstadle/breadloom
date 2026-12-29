@@ -1,7 +1,7 @@
 import { defOf } from '../catalog/index.ts'
 import { key } from '../core/geometry.ts'
 import { pinKey, tiedPins, UnionFind } from '../core/nets.ts'
-import type { Id, Point, SchematicDoc } from '../core/types.ts'
+import type { Id, Jumper, Point, SchematicDoc } from '../core/types.ts'
 import { holeAt } from './boards.ts'
 import { footprintOf, legsOf, type PlacedLeg } from './footprints.ts'
 
@@ -75,6 +75,23 @@ export function isFront(doc: SchematicDoc, id: Id): boolean {
 export function isPlugged(doc: SchematicDoc, id: Id): boolean {
   const { legs, nodeAt } = contactsOf(doc)
   return legs.some((l) => l.component === id && !nodeAt(l.pos).startsWith('@'))
+}
+
+export interface Layers {
+  readonly back: readonly Id[]
+  readonly front: readonly Id[]
+  /** Wire ends attached to the pins of the parts in front. */
+  readonly plugs: readonly { readonly wire: Jumper; readonly at: Point }[]
+}
+
+/** Drawing order: parts behind the wires, the wires, parts in front, then the wire ends attached to the pins of the latter. */
+export function layersOf(doc: SchematicDoc, ghost: Id | null = null): Layers {
+  const ids = Object.keys(doc.wiring.parts).filter((id) => doc.components[id])
+  const front = ids.filter((id) => id === ghost || isFront(doc, id))
+  const wiredByPins = new Set(front.filter((id) => !isPlugged(doc, id)))
+  const pins = new Set(contactsOf(doc).legs.filter((l) => wiredByPins.has(l.component)).map((l) => key(l.pos)))
+  const plugs = pins.size ? Object.values(doc.wiring.wires).flatMap((wire) => [wire.points[0]!, wire.points.at(-1)!].filter((p) => pins.has(key(p))).map((at) => ({ wire, at }))) : []
+  return { back: ids.filter((id) => !front.includes(id)), front, plugs }
 }
 
 export interface WiringNets {

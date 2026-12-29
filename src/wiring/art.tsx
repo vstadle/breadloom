@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react'
+import { createContext, useContext, useState, type ReactNode } from 'react'
 import { defOf } from '../catalog/index.ts'
 import { parseQuantity } from '../core/units.ts'
 import type { Breadboard, RealPart, SchematicDoc } from '../core/types.ts'
@@ -360,12 +360,16 @@ function ArduinoUno({ footprint, names }: { footprint: Footprint; names: Readonl
 
 // ------------------------------------------------------------------------------------------------- library parts
 
+/** Where the image of a library part is. An export replaces it by the images themselves, or null for one that can't be read. */
+export const ArtSource = createContext<(src: string) => string | null>((src) => (src.startsWith('data:') ? src : libraryFile(src)))
+
 /** An image can't run anything nor reach another site, whatever the drawing contains. */
 function LibraryArt({ real, fallback }: { real: RealPart; fallback: ReactNode }) {
   const { src, x, y, w, h } = real.art
   const [failed, setFailed] = useState(false)
-  if (failed) return fallback
-  return <image href={src.startsWith('data:') ? src : libraryFile(src)} x={x * U} y={y * U} width={w * U} height={h * U} preserveAspectRatio="none" onError={() => setFailed(true)} />
+  const href = useContext(ArtSource)(src)
+  if (failed || !href) return fallback
+  return <image href={href} x={x * U} y={y * U} width={w * U} height={h * U} preserveAspectRatio="none" onError={() => setFailed(true)} />
 }
 
 // ----------------------------------------------------------------------------------------------------- entry points

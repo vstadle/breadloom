@@ -1,5 +1,6 @@
 import { openDB, type DBSchema } from 'idb'
 import type { Id, ModuleDef, SchematicDoc } from '../core/types.ts'
+import { newId } from '../core/wires.ts'
 import { plantGptNode } from '../examples/plantgpt.ts'
 import { loadDoc, showSheet, useEditor } from './editor.ts'
 import { parseDoc, parseModule } from './schema.ts'
@@ -51,6 +52,26 @@ export async function openDoc(id: Id): Promise<boolean> {
   if (!doc) return false
   loadDoc(doc)
   await (await open()).put('settings', id, 'current')
+  return true
+}
+
+/**
+ * Opens the text of a backup file. Returns false when it isn't a schematic. When the browser holds another state of the same
+ * schematic, both are kept: the file is opened as a copy.
+ */
+export async function openBackup(text: string): Promise<boolean> {
+  let data: unknown
+  try {
+    data = JSON.parse(text)
+  } catch {
+    return false
+  }
+  const doc = parseDoc(data)
+  if (!doc) return false
+  // Without storage there is nothing to protect, and the file can still be opened.
+  const known = parseDoc((await open().then((d) => d.get('docs', doc.id)).catch(() => undefined))?.doc)
+  const copy = known && JSON.stringify(known) !== JSON.stringify(doc)
+  loadDoc(copy ? { ...doc, id: newId('d'), name: `${doc.name.slice(0, 190)} (copie)` } : doc)
   return true
 }
 

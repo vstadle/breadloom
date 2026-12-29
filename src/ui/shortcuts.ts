@@ -17,6 +17,7 @@ export function onShortcut(e: KeyboardEvent): void {
   if (target.closest?.('input, textarea, select, dialog, [popover]')) {
     return
   }
+  if (document.querySelector(':popover-open')) return // the browser closes the menu with Escape, unless we take the key
   const name = e.key.toLowerCase()
   const control = e.ctrlKey || e.metaKey
   if (e.altKey) return

@@ -1,16 +1,14 @@
-import { memo, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { defOf, describePart } from '../catalog/index.ts'
 import { closestOnPolyline, key, rectOf, same, snapPoint } from '../core/geometry.ts'
-import type { Breadboard, Component, Id, Jumper, Point, Rect, SchematicDoc, WiringPart } from '../core/types.ts'
+import type { Id, Jumper, Point, Rect, SchematicDoc } from '../core/types.ts'
 import { placeInWiring, pointer, reachOf, targetAt } from '../editor/actions.ts'
 import { usePlacing, useViewport } from '../editor/useViewport.ts'
 import { commit, commitWiring, editInline, openQuickAdd, panBy, select, setDraft, setMode, toScreen, U, useEditor } from '../store/editor.ts'
-import { BoardArt, PartArt } from './art.tsx'
-import { boardRect, BOARDS, stripHoles } from './boards.ts'
-import { WIRE_COLORS } from './colors.ts'
+import { BOARDS, stripHoles } from './boards.ts'
 import { bendJumper, connectPoints, hitWiring, inWiringRect, jumperBetween, moveInWiring, replug, type WiringHit } from './edit.ts'
-import { partRect } from './footprints.ts'
-import { contactsOf, isFront, isPlugged, wiringNets } from './nets.ts'
+import { contactsOf, layersOf, wiringNets } from './nets.ts'
+import { BoardView, jumperPathData, JumperView, PartView, PlugView } from './views.tsx'
 
 const DRAG_THRESHOLD = 4 // pixels
 
@@ -27,57 +25,6 @@ interface Hover {
   readonly hit: WiringHit | null
   readonly at: Point
 }
-
-/** Right angles softened by a small radius, as wires bend. */
-export function jumperPathData(points: readonly Point[], radius = 7): string {
-  let d = `M${points[0]!.x * U} ${points[0]!.y * U}`
-  for (let i = 1; i < points.length - 1; i++) {
-    const [a, p, b] = [points[i - 1]!, points[i]!, points[i + 1]!]
-    const cut = (q: Point): [number, number] => {
-      const length = (Math.abs(q.x - p.x) + Math.abs(q.y - p.y)) * U
-      const r = Math.min(radius, length / 2) / length
-      return [(p.x + (q.x - p.x) * r) * U, (p.y + (q.y - p.y) * r) * U]
-    }
-    d += `L${cut(a).join(' ')}Q${p.x * U} ${p.y * U} ${cut(b).join(' ')}`
-  }
-  const last = points.at(-1)!
-  return `${d}L${last.x * U} ${last.y * U}`
-}
-
-const JumperView = memo(function JumperView({ wire, lit, selected }: { wire: Jumper; lit: boolean; selected: boolean }) {
-  const c = WIRE_COLORS[wire.color] ?? WIRE_COLORS.green!
-  const d = jumperPathData(wire.points)
-  return (
-    <g className="jumper" data-id={wire.id}>
-      {(selected || lit) && <path className={selected ? 'halo selected' : 'halo'} d={d} />}
-      <path d={d} fill="none" stroke={c.edge} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
-      <path d={d} fill="none" stroke={c.core} strokeWidth={4.6} strokeLinecap="round" strokeLinejoin="round" />
-      {[wire.points[0]!, wire.points.at(-1)!].map((p, i) => <circle key={i} cx={p.x * U} cy={p.y * U} r={3.1} fill={c.edge} />)}
-    </g>
-  )
-})
-
-const Outline = ({ rect, className }: { rect: Rect; className: string }) =>
-  <rect className={className} x={rect.x1 * U - 5} y={rect.y1 * U - 5} width={(rect.x2 - rect.x1) * U + 10} height={(rect.y2 - rect.y1) * U + 10} rx={6} />
-
-const PartView = memo(function PartView({ component: c, at, modules, selected, ghost }: { component: Component; at: WiringPart; modules: SchematicDoc['customModules']; selected: boolean; ghost: boolean }) {
-  const doc = { customModules: modules }
-  return (
-    <g className={`part${ghost ? ' ghost' : ''}`} data-id={c.id} data-ref={c.ref}>
-      <g transform={`translate(${at.pos.x * U} ${at.pos.y * U}) rotate(${at.rot})`}><PartArt doc={doc} kind={c.kind} value={c.value} /></g>
-      {selected && <Outline className="outline" rect={partRect(doc, c.kind, at)} />}
-    </g>
-  )
-})
-
-const BoardView = memo(function BoardView({ board: b, selected, ghost }: { board: Breadboard; selected: boolean; ghost: boolean }) {
-  return (
-    <g className={`board${ghost ? ' ghost' : ''}`} data-id={b.id}>
-      <g transform={`translate(${b.pos.x * U} ${b.pos.y * U}) rotate(${b.rot})`}><BoardArt kind={b.kind} /></g>
-      {selected && <Outline className="outline" rect={boardRect(b)} />}
-    </g>
-  )
-})
 
 /** What is under the pointer, in words. */
 function nameOf(doc: SchematicDoc, hit: WiringHit): string {
@@ -319,15 +266,7 @@ export function WiringCanvas() {
     return [...points.values()]
   }, [litNets, nets, shown, ghost, draft, selection])
 
-  /** Parts behind the wires, then parts in front, then the wire ends attached to the pins of the latter. */
-  const layers = useMemo(() => {
-    const ids = Object.keys(shown.wiring.parts).filter((id) => shown.components[id])
-    const front = ids.filter((id) => id === ghost || isFront(shown, id))
-    const wiredByPins = new Set(front.filter((id) => !isPlugged(shown, id)))
-    const pins = new Set(contactsOf(shown).legs.filter((l) => wiredByPins.has(l.component)).map((l) => key(l.pos)))
-    const plugs = pins.size ? Object.values(shown.wiring.wires).flatMap((w) => [w.points[0]!, w.points.at(-1)!].filter((p) => pins.has(key(p))).map((p) => ({ w, p }))) : []
-    return { back: ids.filter((id) => !front.includes(id)), front, plugs }
-  }, [shown, ghost])
+  const layers = useMemo(() => layersOf(shown, ghost), [shown, ghost])
   const part = (id: Id) => (
     <PartView key={id === ghost ? 'ghost' : id} component={shown.components[id]!} at={shown.wiring.parts[id]!} modules={shown.customModules} selected={selection.has(id)} ghost={id === ghost} />
   )
@@ -365,7 +304,7 @@ export function WiringCanvas() {
           {layers.back.map(part)}
           {Object.values(shown.wiring.wires).map((w) => <JumperView key={w.id} wire={w} selected={selection.has(w.id)} lit={litNets.has(nets.ofWire.get(w.id)!)} />)}
           {layers.front.map(part)}
-          {layers.plugs.map(({ w, p }, i) => <circle key={`${w.id}/${i}`} cx={p.x * U} cy={p.y * U} r={3.6} fill={WIRE_COLORS[w.color]?.core} stroke={WIRE_COLORS[w.color]?.edge} strokeWidth={1.4} pointerEvents="none" />)}
+          {layers.plugs.map(({ wire, at }, i) => <PlugView key={`${wire.id}/${i}`} wire={wire} at={at} />)}
           {/* Pins that belong to the net under the pointer, above the boards that carry them. */}
           {[...litNets].flatMap((n) => nets.pinsOf.get(n) ?? []).map((l, i) => <circle key={`${key(l.pos)}/${i}`} className="leg-lit" cx={l.pos.x * U} cy={l.pos.y * U} r={7.5} />)}
           {previewPoints && previewPoints.length > 1 && <path className="jumper-preview" d={jumperPathData(previewPoints)} />}

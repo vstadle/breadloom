@@ -42,6 +42,7 @@ h2, h3, p, dl, dd, ul { margin: 0; padding: 0; }
 .bar-button { display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 6px; background: none; }
 .bar-button:hover:not(:disabled) { background: rgb(255 255 255 / 0.12); }
 .bar-button:disabled { opacity: 0.35; cursor: default; }
+.bar-button.text { display: flex; align-items: center; gap: 7px; width: auto; padding: 0 12px; font-weight: 500; }
 .bar-gap { width: 1px; height: 20px; margin: 0 6px; background: rgb(255 255 255 / 0.2); }
 .saved { margin-left: 8px; font-size: 13px; color: #a9c2c8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .saved.failed { color: #ffb4b4; }
@@ -51,6 +52,8 @@ h2, h3, p, dl, dd, ul { margin: 0; padding: 0; }
 .menu button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 0; border-radius: 6px; background: none; text-align: left; }
 .menu button:hover, .menu button:focus-visible { background: var(--accent-soft); }
 .menu button[aria-current='true'] { font-weight: 600; }
+.menu.right { inset: 52px 12px auto auto; width: 300px; }
+.menu small { font-size: 13px; color: var(--muted); }
 .menu-title { margin: 8px 10px 4px; font-size: 13px; color: var(--muted); }
 .menu-list { max-height: 50vh; overflow: auto; }
 .menu time { font-size: 13px; font-weight: 400; color: var(--muted); }
@@ -70,6 +73,7 @@ h2, h3, p, dl, dd, ul { margin: 0; padding: 0; }
 .new-module { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; margin-top: 12px; padding: 9px; border: 1px dashed var(--muted); border-radius: 8px; background: none; }
 .new-module:hover { border-color: var(--accent); color: var(--accent); }
 .empty { padding: 8px 2px; font-size: 14px; color: var(--muted); }
+.menu .empty { padding: 4px 10px; }
 
 /* Sheet */
 .sheet { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
