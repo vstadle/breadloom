@@ -1,14 +1,14 @@
 import { useMemo, useRef, useState } from 'react'
-import { boundsOf, defOf, MAX_CONNECTOR_PINS } from '../catalog/index.ts'
+import { defOf, MAX_CONNECTOR_PINS } from '../catalog/index.ts'
 import { computeNets, pinKey, type Net, type Netlist } from '../core/nets.ts'
 import type { Component, Id, SchematicDoc, Wire } from '../core/types.ts'
 import { bringToFront, describe, duplicate, labelAt, mirror, remove, renameNet, rotate, setRef, setValue } from '../editor/actions.ts'
 import { isReal, layerOf, moveToLayer, NO_LAYER } from '../layers/layers.ts'
-import { commit, select, toScreen, useEditor } from '../store/editor.ts'
+import { commit, select, useEditor } from '../store/editor.ts'
 import { WIRE_COLORS } from '../wiring/colors.ts'
 import { BOARDS } from '../wiring/boards.ts'
 import { recolor } from '../wiring/edit.ts'
-import { partRect, realPart } from '../wiring/footprints.ts'
+import { realPart } from '../wiring/footprints.ts'
 import { changeKind } from '../wiring/model.ts'
 import { isFront, wiringNets } from '../wiring/nets.ts'
 import { netVolts, pinVolts, useSimulation } from '../simulation/readings.ts'
@@ -174,27 +174,17 @@ function JumperPanel({ doc, ids, sim }: { doc: SchematicDoc; ids: ReadonlySet<Id
   )
 }
 
+/** Upper part of the right column: what is selected, or the simulation. */
 export function Inspector() {
   const doc = useEditor((s) => s.doc)
   const selection = useEditor((s) => s.selection)
-  const busy = useEditor((s) => s.draft !== null)
   const wiring = useEditor((s) => s.sheet === 'wiring')
   const nets = useMemo(() => computeNets(doc), [doc])
   const sim = useSimulation()
-  const covered = useEditor((s) => {
-    // Move to the other side when the panel would hide a selected part.
-    const { view, size } = s
-    return [...s.selection].some((id) => {
-      const c = s.doc.components[id]
-      if (!c) return false
-      const at = s.doc.wiring.parts[id]
-      const r = s.sheet === 'wiring' && at ? partRect(s.doc, c.kind, at) : boundsOf(s.doc, c)
-      const corner = toScreen(view, { x: r.x2, y: r.y1 })
-      return corner.x > size.width - 268 && corner.y < 420
-    })
-  })
-  if (selection.size === 0) return sim && <SimulationPanel sim={sim} />
-  if (busy) return null
+  if (selection.size === 0) {
+    return sim ? <SimulationPanel sim={sim} />
+      : <aside className="inspector" aria-label="Sélection"><p className="note">Clique sur un composant ou un fil pour voir ses réglages.</p></aside>
+  }
   const only = selection.size === 1 ? [...selection][0]! : null
   const component = only ? doc.components[only] : undefined
   const wire = only ? doc.wires[only] : undefined
@@ -206,7 +196,7 @@ export function Inspector() {
   const hasParts = [...selection].some((id) => doc.components[id] || doc.wiring.boards[id])
   const layers = doc.layers.length ? [...new Set([...selection].filter((id) => doc.components[id] && isReal(doc, doc.components[id])).map((id) => layerOf(doc, id)))] : []
   return (
-    <aside className={`inspector${covered ? ' left' : ''}`} aria-label="Sélection">
+    <aside className="inspector" aria-label="Sélection">
       {component ? <ComponentPanel doc={doc} c={component} nets={nets} sim={sim} />
         : allJumpers ? <JumperPanel doc={doc} ids={selection} sim={sim} />
         : board ? <><h2>{BOARDS[board.kind].name}</h2><p className="note">Les cinq trous d’une même colonne sont reliés.{BOARDS[board.kind].rails.length > 0 && ' Les rails + et − le sont sur toute la longueur.'}</p></>

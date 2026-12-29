@@ -98,6 +98,23 @@ test('makes a layer from the selection, and keeps it', async ({ page }) => {
   expect(problems).toEqual([])
 })
 
+test('keeps the selection and the layers on the right, beside the sheet', async ({ page }) => {
+  await open(page, true)
+  const sheet = (await page.locator('.canvas').boundingBox())!
+  await select(page, 'RPI1') // the longest list of pins
+  for (const name of ['Sélection', 'Calques']) {
+    const box = (await page.getByLabel(name, { exact: true }).boundingBox())!
+    expect(box.x).toBeGreaterThanOrEqual(sheet.x + sheet.width)
+    expect(box.y + box.height).toBeLessThanOrEqual(sheet.y + sheet.height + 1)
+  }
+  // The label of a part near the edge stays whole.
+  await page.evaluate(() => window.testHook.useEditor.setState(({ view }) => ({ selection: new Set(), view: { ...view, x: view.x + 60 } })))
+  const probe = (await page.locator('.canvas .part[data-ref="U4"]').boundingBox())!
+  await page.mouse.move(probe.x + probe.width / 2, probe.y + probe.height * 0.7)
+  const label = (await page.locator('.pin-hint').boundingBox())!
+  expect(label.x + label.width).toBeLessThanOrEqual(sheet.x + sheet.width)
+})
+
 test('lets clicks go through what is hidden, and exports what is seen', async ({ page }) => {
   const problems = await open(page, true)
   const led = (await page.locator('.canvas .part[data-ref="D1"]').boundingBox())!

@@ -6,7 +6,7 @@ import { seenOf } from '../layers/seen.ts'
 import { placeInWiring, pointer, reachOf, targetAt, toggleContact } from '../editor/actions.ts'
 import { showCursor, useSheetKeys } from '../editor/cursor.ts'
 import { KeyCursor } from '../editor/KeyCursor.tsx'
-import { stayed, usePlacing, useViewport } from '../editor/useViewport.ts'
+import { besidePoint, stayed, usePlacing, useViewport } from '../editor/useViewport.ts'
 import { commit, commitWiring, editInline, openQuickAdd, panBy, seenDoc, select, setDraft, setMode, toScreen, U, useEditor } from '../store/editor.ts'
 import { partWords, pinVolts, useSimulation } from '../simulation/readings.ts'
 import type { Simulation } from '../simulation/simulate.ts'
@@ -47,7 +47,7 @@ function readingOf(sim: Simulation, doc: SchematicDoc, hit: WiringHit): string {
 }
 
 export function WiringCanvas() {
-  const { doc, draft, ghost, selection, view, mode, quickAdd, marks, levels, faintness } = useEditor()
+  const { doc, draft, ghost, selection, view, mode, quickAdd, marks, levels, faintness, size } = useEditor()
   const shown = draft ?? doc
   const seen = useMemo(() => seenOf(shown, levels, ghost), [shown, levels, ghost])
   const svg = useRef<SVGSVGElement>(null)
@@ -375,7 +375,7 @@ export function WiringCanvas() {
           {band && <rect className="band" x={band.x1 * U} y={band.y1 * U} width={(band.x2 - band.x1) * U} height={(band.y2 - band.y1) * U} />}
         </g>
       </svg>
-      {hint && hintPos && <p className="pin-hint" style={{ left: hintPos.x + 14, top: hintPos.y - 34 }}>{hint}</p>}
+      {hint && hintPos && <p className="pin-hint" style={besidePoint(hintPos, size.width)}>{hint}</p>}
     </>
   )
 }

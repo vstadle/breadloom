@@ -45,7 +45,7 @@ h2, h3, p, dl, dd, ul { margin: 0; padding: 0; }
 .muted { color: var(--muted); }
 .icon { flex: none; }
 
-.app { display: grid; grid-template: 48px minmax(0, 1fr) / 252px minmax(0, 1fr); height: 100%; }
+.app { display: grid; grid-template: 48px minmax(0, 1fr) / 252px minmax(0, 1fr) 256px; height: 100%; }
 
 /* Top bar */
 .top-bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; padding: 0 12px; background: var(--bar); color: var(--bar-ink); }
@@ -153,7 +153,9 @@ h2, h3, p, dl, dd, ul { margin: 0; padding: 0; }
 .inline-edit.choices button:hover { background: var(--sheet); }
 .inline-edit.choices button[aria-pressed='true'] { background: var(--accent-soft); }
 
-.inspector { position: absolute; z-index: 2; top: 12px; right: 12px; display: flex; flex-direction: column; gap: 10px; width: 244px; max-height: calc(100% - 24px); padding: 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: var(--shadow); overflow-y: auto; }
+/* Right column: the selection above, the layers below */
+.side { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--line); background: var(--panel); }
+.inspector { flex: 1; display: flex; flex-direction: column; gap: 10px; min-height: 0; padding: 14px; overflow-y: auto; }
 .inspector h2 { font-size: 16px; font-weight: 600; }
 .inspector table { width: 100%; border-collapse: collapse; font-size: 14px; }
 .inspector th, .inspector td { padding: 3px 0; border-top: 1px solid var(--line); text-align: left; font-weight: 400; }
@@ -193,7 +195,6 @@ dialog::backdrop { background: light-dark(rgb(18 48 59 / 0.4), rgb(0 0 0 / 0.6))
 .shortcuts dt { font-weight: 500; }
 .shortcuts dd { color: var(--muted); text-align: right; }
 .hint-bar.notice { border-color: var(--danger); color: var(--danger); }
-.inspector.left { right: auto; left: 12px; }
 
 /* Switch between the two views */
 .sheets { display: flex; margin-left: 14px; padding: 3px; border-radius: 9px; background: rgb(255 255 255 / 0.1); }
@@ -235,9 +236,9 @@ dialog::backdrop { background: light-dark(rgb(18 48 59 / 0.4), rgb(0 0 0 / 0.6))
 .quick-add .muted { flex: none; }
 
 /* Layers */
-.layers { flex: none; display: flex; flex-direction: column; gap: 6px; max-height: 45%; padding: 4px 8px 10px 12px; border-top: 1px solid var(--line); }
+.layers { flex: none; display: flex; flex-direction: column; gap: 6px; max-height: 45%; padding: 6px 10px 12px 14px; user-select: none; border-top: 1px solid var(--line); }
 .layers-title { display: flex; align-items: center; justify-content: space-between; }
-.layers-title h2 { margin: 6px 0; }
+.layers-title h2 { margin: 6px 0; font-size: 16px; font-weight: 600; }
 .layers ul { flex: 0 1 auto; min-height: 34px; margin: 0 0 0 -6px; overflow-y: auto; list-style: none; }
 .layers li { display: flex; align-items: center; border-radius: 6px; }
 .layers li[aria-current] { background: var(--accent-soft); }

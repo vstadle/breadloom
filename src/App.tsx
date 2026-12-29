@@ -9,6 +9,7 @@ import { HelpDialog, ModuleDialog } from './ui/Dialogs.tsx'
 import { HintBar } from './ui/HintBar.tsx'
 import { InlineEditor } from './ui/InlineEditor.tsx'
 import { Inspector } from './ui/Inspector.tsx'
+import { LayerPanel } from './ui/LayerPanel.tsx'
 import { Palette } from './ui/Palette.tsx'
 import { QuickAddBox } from './ui/QuickAddBox.tsx'
 import { onShortcut } from './ui/shortcuts.ts'
@@ -45,9 +46,12 @@ export function App() {
         {sheet === 'wiring' ? <WiringCanvas /> : <Canvas />}
         {quickAdd && <QuickAddBox key={`${quickAdd.at.x},${quickAdd.at.y}`} />}
         {inline && <InlineEditor />}
-        <Inspector />
         <HintBar />
       </main>
+      <div className="side">
+        <Inspector />
+        <LayerPanel />
+      </div>
       {moduleDialog && <ModuleDialog />}
       {helpDialog && <HelpDialog />}
     </div>

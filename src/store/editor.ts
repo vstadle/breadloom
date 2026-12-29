@@ -15,8 +15,6 @@ export const MIN_ZOOM = 0.15
 export const MAX_ZOOM = 5
 /** Strip at the bottom of the sheet covered by the hint line. */
 const HINT_HEIGHT = 52
-/** Strip on the right covered by the simulation panel. */
-const PANEL_WIDTH = 268
 
 export interface View {
   readonly x: number
@@ -253,13 +251,7 @@ export const startPlacing = (part: Pick<PartToPlace, 'kind' | 'value'> & Partial
 export const openQuickAdd = (quickAdd: QuickAdd): void => set({ quickAdd, mode: IDLE, draft: null, ghost: null, inline: null, selection: NONE })
 export const editInline = (inline: InlineEdit): void => set({ inline, quickAdd: null })
 
-export function toggleSimulation(): void {
-  const { simulating, size, view } = get()
-  set({ simulating: !simulating, pressed: NONE, tuned: null, selection: NONE, ...QUIET })
-  const r = contentRect()
-  // The panel that opens must not hide the circuit.
-  if (!simulating && r && toScreen(view, { x: r.x2, y: r.y1 }).x > size.width - PANEL_WIDTH) fit()
-}
+export const toggleSimulation = (): void => set(({ simulating }) => ({ simulating: !simulating, pressed: NONE, tuned: null, selection: NONE, ...QUIET }))
 
 /** Back to rest: closes the box in the foreground first, then clears the selection. */
 export function escape(): void {
@@ -311,15 +303,14 @@ export function zoomCenter(factor: number): void {
 }
 
 export function showRect(r: Rect, maxZoom = 1.6): void {
-  const { size, simulating } = get()
+  const { size } = get()
   if (!size.width || !size.height) return
-  const width = size.width - (simulating ? PANEL_WIDTH : 0)
   const w = (r.x2 - r.x1 + 6) * U, h = (r.y2 - r.y1 + 6) * U
   const height = size.height - HINT_HEIGHT
-  const zoom = Math.min(Math.max(Math.min(width / w, height / h), MIN_ZOOM), maxZoom)
+  const zoom = Math.min(Math.max(Math.min(size.width / w, height / h), MIN_ZOOM), maxZoom)
   set({ view: {
     zoom,
-    x: width / 2 - ((r.x1 + r.x2) / 2) * U * zoom,
+    x: size.width / 2 - ((r.x1 + r.x2) / 2) * U * zoom,
     y: height / 2 - ((r.y1 + r.y2) / 2) * U * zoom,
   } })
 }

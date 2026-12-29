@@ -78,6 +78,12 @@ export function useViewport(svg: RefObject<SVGSVGElement | null>) {
   return { at, panning, setPanning, spaceHeld }
 }
 
+/** Room a label needs on the right of the pointer, in pixels. */
+const LABEL_ROOM = 260
+/** Place of the label shown beside a point of the screen: on its left near the right edge, where it would be cut. */
+export const besidePoint = (p: Point, width: number): { left?: number; right?: number; top: number } =>
+  ({ top: p.y - 34, ...(p.x > width - LABEL_ROOM ? { right: width - p.x + 14 } : { left: p.x + 14 }) })
+
 /** Follows a part picked in the palette, and drops it when the button is released over the sheet. */
 export function usePlacing(svg: RefObject<SVGSVGElement | null>, active: boolean, handlers: { move: (e: PointerEvent) => void; leave: () => void; drop: (e: PointerEvent) => void }) {
   const latest = useRef(handlers)

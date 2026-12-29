@@ -13,7 +13,7 @@ import { pointer, reachOf, targetAt, toggleContact } from './actions.ts'
 import { showCursor, useSheetKeys } from './cursor.ts'
 import { KeyCursor } from './KeyCursor.tsx'
 import { ComponentView } from './SymbolView.tsx'
-import { stayed, useViewport, usePlacing } from './useViewport.ts'
+import { besidePoint, stayed, useViewport, usePlacing } from './useViewport.ts'
 import { LabelView, pathOf, WireView } from './WireView.tsx'
 
 const DRAG_THRESHOLD = 4 // pixels
@@ -42,7 +42,7 @@ function movingSet(doc: SchematicDoc, clicked: Id, selection: ReadonlySet<Id>): 
 }
 
 export function Canvas() {
-  const { doc, draft, ghost, selection, view, mode, quickAdd, marks, levels, faintness } = useEditor()
+  const { doc, draft, ghost, selection, view, mode, quickAdd, marks, levels, faintness, size } = useEditor()
   const shown = draft ?? doc
   const nets = useMemo(() => computeNets(shown), [shown])
   const seen = useMemo(() => seenOf(shown, levels, ghost), [shown, levels, ghost])
@@ -328,7 +328,6 @@ export function Canvas() {
   const reading = !sim || sim.problem || draft || mode.type !== 'idle' ? ''
     : hover.component && doc.components[hover.component] ? [describePart(doc, hover.component), partWords(sim, doc, hover.component)].filter(Boolean).join(' · ')
     : litNet ? [litNet.named && litNet.name, netVolts(sim, lit)].filter(Boolean).join(' · ') : ''
-  const readingAt = toScreen(view, hover.at)
 
   /** One pass over the sheet: what the layers make faint, or the rest. What is selected is never faint. */
   const drawn = (faint: boolean) => {
@@ -386,7 +385,7 @@ export function Canvas() {
           {band && <rect className="band" x={band.x1 * U} y={band.y1 * U} width={(band.x2 - band.x1) * U} height={(band.y2 - band.y1) * U} />}
         </g>
       </svg>
-      {reading && <p className="pin-hint" style={{ left: readingAt.x + 14, top: readingAt.y - 34 }}>{reading}</p>}
+      {reading && <p className="pin-hint" style={besidePoint(toScreen(view, hover.at), size.width)}>{reading}</p>}
     </>
   )
 }
