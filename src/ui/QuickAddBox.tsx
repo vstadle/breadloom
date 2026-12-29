@@ -59,7 +59,7 @@ export function QuickAddBox() {
   const left = Math.max(8, Math.min(p.x + 14, size.width - WIDTH - 8))
   const top = Math.max(8, Math.min(p.y - 20, size.height - HEIGHT - 8))
   return (
-    <div className="quick-add" data-overlay style={{ left, top, width: WIDTH, maxHeight: HEIGHT }}>
+    <div className="quick-add" style={{ left, top, width: WIDTH, maxHeight: HEIGHT }}>
       <input autoFocus type="text" role="combobox" aria-expanded="true" aria-controls="quick-list" aria-activedescendant={`quick-${active}`}
         aria-label={box.wire ? 'Relier ce fil à' : 'Ajouter un composant'}
         placeholder={sheet === 'wiring' ? (box.wire ? 'Relier à…' : 'Ajouter : res 220, led verte, breadboard…') : box.wire ? 'Relier à… ou nommer le fil (SDA)' : 'Ajouter : res 220, led verte, gnd…'}

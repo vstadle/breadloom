@@ -84,11 +84,8 @@ export function usePlacing(svg: RefObject<SVGSVGElement | null>, active: boolean
   useEffect(() => { latest.current = handlers })
   useEffect(() => {
     if (!active) return
-    const inside = (e: PointerEvent) => {
-      const box = svg.current!.getBoundingClientRect()
-      return e.clientX >= box.left && e.clientX <= box.right && e.clientY >= box.top && e.clientY <= box.bottom
-        && !(document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-overlay]'))
-    }
+    // Not under a panel nor an open menu: choosing an export there must not put the part down.
+    const inside = (e: PointerEvent) => svg.current!.contains(document.elementFromPoint(e.clientX, e.clientY))
     const onMove = (e: PointerEvent) => stayed(e) || (inside(e) ? latest.current.move(e) : latest.current.leave())
     const onUp = (e: PointerEvent) => { if (e.button === 0 && inside(e)) latest.current.drop(e) }
     window.addEventListener('pointermove', onMove)

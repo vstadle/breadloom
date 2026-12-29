@@ -11,7 +11,8 @@ import { partWords, pinVolts, useSimulation } from '../simulation/readings.ts'
 import type { Simulation } from '../simulation/simulate.ts'
 import { Contacts, Glow, isContact } from '../simulation/SimulationLayer.tsx'
 import { stripHoles } from './boards.ts'
-import { bendJumper, connectPoints, hitWiring, inWiringRect, jumperBetween, moveInWiring, replug, type WiringHit } from './edit.ts'
+import { bendJumper, connectPoints, hitWiring, inWiringRect, jumperBetween, replug, type WiringHit } from './edit.ts'
+import { currentSeries, dragged, drop, type Series } from './moves.ts'
 import { contactsOf, layersOf, wiringNets } from './nets.ts'
 import { nameOf } from './words.ts'
 import { BoardView, jumperPathData, JumperView, PartView, PlugView } from './views.tsx'
@@ -24,7 +25,7 @@ const PAUSE = 120
 type Gesture =
   | { type: 'pan'; x: number; y: number }
   | { type: 'press'; x: number; y: number; start: Point; hit: WiringHit | null; add: boolean }
-  | { type: 'move'; start: Point; base: SchematicDoc; ids: ReadonlySet<Id>; delta: Point; slow: boolean; pause?: number }
+  | { type: 'move'; start: Point; from: Series; delta: Point; slow: boolean; pause?: number }
   | { type: 'bend'; start: Point; base: SchematicDoc; wire: Id; segment: number; horizontal: boolean; delta: number }
   | { type: 'replug'; wire: Id; end: 0 | 1; base: SchematicDoc }
   | { type: 'select'; start: Point; before: ReadonlySet<Id> }
@@ -74,8 +75,8 @@ export function WiringCanvas() {
     const s = useEditor.getState()
     if (s.mode.type !== 'place') return
     const added = placeInWiring(s.doc, s.mode.part, p)
-    commitWiring(added.doc, again ? [] : [added.id])
-    if (!again) useEditor.setState({ mode: { type: 'idle' } })
+    if (!commitWiring(added.doc, again ? [] : [added.id])) showGhost(p)
+    else if (!again) useEditor.setState({ mode: { type: 'idle' } })
   }
   useEffect(() => {
     if (mode.type === 'place' && pointer.world) showGhost(pointer.world)
@@ -187,12 +188,12 @@ export function WiringCanvas() {
     g.delta = delta
     clearTimeout(g.pause)
     if (g.slow) {
-      setDraft(moveInWiring(g.base, g.ids, delta, true))
-      g.pause = window.setTimeout(() => { if (gesture.current === g && useEditor.getState().draft) setDraft(moveInWiring(g.base, g.ids, delta)) }, PAUSE)
+      setDraft(dragged(g.from, delta, true))
+      g.pause = window.setTimeout(() => { if (gesture.current === g && useEditor.getState().draft) setDraft(dragged(g.from, delta)) }, PAUSE)
       return
     }
     const start = performance.now()
-    setDraft(moveInWiring(g.base, g.ids, delta))
+    setDraft(dragged(g.from, delta))
     g.slow = performance.now() - start > SLOW
   }
 
@@ -209,9 +210,8 @@ export function WiringCanvas() {
       select([hit.id])
       gesture.current = { type: 'bend', start: g.start, base: s.doc, wire: hit.id, segment: hit.segment, horizontal: w.points[hit.segment]!.y === w.points[hit.segment + 1]!.y, delta: 0 }
     } else if (hit) {
-      const ids = s.selection.has(hit.id) ? s.selection : new Set([hit.id])
-      if (ids !== s.selection) select(ids)
-      gesture.current = { type: 'move', start: g.start, base: s.doc, ids, delta: { x: 0, y: 0 }, slow: false }
+      if (!s.selection.has(hit.id)) select([hit.id])
+      gesture.current = { type: 'move', start: g.start, from: currentSeries(), delta: { x: 0, y: 0 }, slow: false }
     } else gesture.current = { type: 'select', start: g.start, before: g.add ? s.selection : new Set() }
   }
 
@@ -222,8 +222,8 @@ export function WiringCanvas() {
     if (!g) return
     if (g.type === 'pan') setPanning(spaceHeld.current)
     else if (g.type === 'wire') wireTo(at(e), true)
-    else if (g.type === 'move' && g.slow && s.draft) commitWiring(moveInWiring(g.base, g.ids, g.delta))
-    else if (g.type === 'move' || g.type === 'bend' || g.type === 'replug') commitWiring(s.draft ?? s.doc)
+    else if (g.type === 'move') { if (s.draft) drop(g.from, g.delta) }
+    else if (g.type === 'bend' || g.type === 'replug') commitWiring(s.draft ?? s.doc)
     else if (g.type === 'select') setBand(null)
     else click(g)
   }

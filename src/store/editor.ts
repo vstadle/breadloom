@@ -138,20 +138,25 @@ export function commit(changed: SchematicDoc, selection?: Iterable<Id>): void {
   else set({ ...QUIET, doc: next, past: [...past, doc], future: [], draft: null, ghost: null, tuned: null, selection: chosen })
 }
 
-/** Same as commit for the wiring view, where dropping a part in an occupied strip connects it: say so. */
-export function commitWiring(next: SchematicDoc, selection?: Iterable<Id>): void {
+/**
+ * Same as commit for the wiring view, where dropping a part in an occupied strip connects it: say so. A part whose own
+ * pins would be joined by the strip is refused: nobody wants that, and once done nothing tells which wire went to which
+ * pin. Returns false in that case.
+ */
+export function commitWiring(next: SchematicDoc, selection?: Iterable<Id>): boolean {
   const { doc } = get()
   const changed = next.wiring !== doc.wiring
   const contacts = changed ? newContacts(doc, next) : []
   const shorts = changed ? selfShorts(doc, next) : []
-  commit(next, selection)
   if (shorts.length) {
-    set({ notice: `Attention : la plaque relie entre elles des broches de ${shorts.map((id) => describePart(next, id)).join(', ')}. Déplace ou tourne la pièce.` })
-    return
+    set({ draft: null, ghost: null, ...QUIET, notice: `Impossible ici : la plaque relierait entre elles des broches de ${shorts.map((id) => describePart(next, id)).join(', ')}. Tourne la pièce ou choisis une autre place.` })
+    return false
   }
-  if (!contacts.length) return
+  commit(next, selection)
+  if (!contacts.length) return true
   const names = [...new Set(contacts.map((pair) => pair.map((id) => describePart(next, id)).join(' – ')))]
   set({ info: `Relié par la plaque : ${names.slice(0, 3).join(', ')}${names.length > 3 ? '…' : ''}` })
+  return true
 }
 
 /** Switches between the schematic and the wiring view. */

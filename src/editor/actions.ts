@@ -11,8 +11,9 @@ import { isClosed } from '../simulation/models.ts'
 import { loadPart } from '../library/library.ts'
 import { commit, commitMove, commitWiring, editInline, NO_ROOM, openQuickAdd, select, setMode, showRect, showSheet, startPlacing, useEditor, type QuickAdd } from '../store/editor.ts'
 import { isBoardKind } from '../wiring/boards.ts'
-import { addBoard, addToWiring, connectPoints, copyInWiring, deleteFromWiring, moveInWiring, rotateInWiring, setFront, terminalNear, wiringBounds } from '../wiring/edit.ts'
+import { addBoard, addToWiring, connectPoints, copyInWiring, deleteFromWiring, setFront, terminalNear, wiringBounds } from '../wiring/edit.ts'
 import { footprintOf, legsOf, plugRotation } from '../wiring/footprints.ts'
+import { slideInWiring, turnInWiring } from '../wiring/moves.ts'
 
 const get = useEditor.getState
 let clipboard: Clip | null = null
@@ -30,7 +31,7 @@ export function rotate(): void {
   const s = get()
   if (s.mode.type === 'place') {
     useEditor.setState({ mode: { ...s.mode, part: { ...s.mode.part, rot: ((s.mode.part.rot + 90) % 360) as Rot } } })
-  } else if (onWiring()) commitWiring(rotateInWiring(s.doc, s.selection))
+  } else if (onWiring()) turnInWiring()
   else commitMove(s.doc, rotateSelection(s.doc, s.selection))
 }
 
@@ -51,7 +52,7 @@ export function nudge(dx: number, dy: number): void {
   const { doc, selection } = get()
   if (!selection.size) return
   if (onWiring()) {
-    commitWiring(moveInWiring(doc, selection, { x: dx, y: dy }))
+    slideInWiring({ x: dx, y: dy })
     return
   }
   const moved = moveSelection(doc, selection, { x: dx, y: dy })

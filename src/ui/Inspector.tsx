@@ -168,7 +168,7 @@ export function Inspector() {
   const allJumpers = [...selection].every((id) => doc.wiring.wires[id])
   const hasParts = [...selection].some((id) => doc.components[id] || doc.wiring.boards[id])
   return (
-    <aside className={`inspector${covered ? ' left' : ''}`} data-overlay aria-label="Sélection">
+    <aside className={`inspector${covered ? ' left' : ''}`} aria-label="Sélection">
       {component ? <ComponentPanel doc={doc} c={component} nets={nets} sim={sim} />
         : allJumpers ? <JumperPanel doc={doc} ids={selection} sim={sim} />
         : board ? <><h2>{BOARDS[board.kind].name}</h2><p className="note">Les cinq trous d’une même colonne sont reliés.{BOARDS[board.kind].rails.length > 0 && ' Les rails + et − le sont sur toute la longueur.'}</p></>

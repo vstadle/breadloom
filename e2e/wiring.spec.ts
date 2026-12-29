@@ -118,7 +118,7 @@ test('shows what is drawn on the schematic, and keeps it wired when parts move',
   expect(problems).toEqual([])
 })
 
-test('warns when the breadboard joins the pins of a single part', async ({ page }) => {
+test('turns a part without letting the breadboard join its pins', async ({ page }) => {
   await open(page, true)
   await add(page, await screen(page, 0, 0), 'breadboard')
   await page.keyboard.press('f')
@@ -127,8 +127,59 @@ test('warns when the breadboard joins the pins of a single part', async ({ page 
   await page.keyboard.press('Control+z')
   await add(page, await hole(page, 15, 'c'), 'led rouge')
   await page.locator('.part').click({ position: { x: 20, y: 20 } })
-  await page.keyboard.press('r') // both legs now sit in the same column
-  await expect(page.locator('.hint-bar.notice')).toContainText('relie entre elles des broches de D1')
+  await page.keyboard.press('r') // after a quarter turn, both legs would sit in the same column
+  await expect(page.locator('.hint-bar')).toContainText('Tourné de 180°')
+  expect(await page.evaluate(() => { const { doc } = window.testHook.useEditor.getState(); return Object.values(doc.wiring.parts).map((p) => p.rot) })).toEqual([180])
+  // Placed upright by hand, it is refused and stays under the pointer.
+  await page.keyboard.press('Control+z')
+  await page.keyboard.press('Control+z')
+  await page.getByRole('searchbox').fill('led rouge')
+  await page.keyboard.press('Enter')
+  await page.keyboard.press('r')
+  const at = await hole(page, 15, 'c')
+  await page.mouse.move(at.x + 3, at.y)
+  await page.mouse.move(at.x, at.y)
+  await page.mouse.down()
+  await page.mouse.up()
+  await expect(page.locator('.hint-bar.notice')).toContainText('relierait entre elles des broches de D1')
+  await expect(page.locator('.part.ghost')).toBeVisible()
+})
+
+test('gives the same wiring back when a LED is turned all the way, or dragged away and back', async ({ page }) => {
+  await open(page, false)
+  const wiring = () => page.evaluate(() => window.testHook.useEditor.getState().doc.wiring)
+  const start = await wiring()
+  await page.locator('.canvas .part[data-ref="D1"]').click()
+  for (let i = 0; i < 2; i++) await page.getByRole('button', { name: 'Tourner' }).click()
+  expect(await wiring()).toEqual(start)
+
+  const box = (await page.locator('.canvas .part[data-ref="D1"]').boundingBox())!
+  const pitch = 20 * await page.evaluate(() => window.testHook.useEditor.getState().view.zoom)
+  const from = { x: box.x + box.width / 2, y: box.y + box.height / 3 }
+  const drag = async (x0: number, x1: number) => {
+    await page.mouse.move(x0, from.y)
+    await page.mouse.down()
+    await page.mouse.move((x0 + x1) / 2, from.y)
+    await page.mouse.move(x1, from.y)
+    await page.mouse.up()
+  }
+  await drag(from.x, from.x + 2 * pitch)
+  await expect(page.locator('.hint-bar')).toContainText('Relié par la plaque')
+  expect(await wiring()).not.toEqual(start)
+  await drag(from.x + 2 * pitch, from.x)
+  expect(await wiring()).toEqual(start)
+})
+
+test('does not put down a part in hand when a menu is used over the sheet', async ({ page }) => {
+  await open(page, false)
+  const parts = () => page.evaluate(() => Object.keys(window.testHook.useEditor.getState().doc.wiring.parts).length)
+  const before = await parts()
+  await page.getByRole('searchbox').fill('led rouge')
+  await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: 'Exporter' }).click()
+  const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Fichier .json' }).click()])
+  expect(file.suggestedFilename()).toContain('.json')
+  expect(await parts()).toBe(before)
 })
 
 test('shows the parts in front of the wires, and can send them behind', async ({ page }) => {

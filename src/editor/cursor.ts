@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { defOf, describePart, pinsOf } from '../catalog/index.ts'
 import { hitTest, pinNear } from '../core/commands.ts'
-import { add, same, snapPoint } from '../core/geometry.ts'
+import { add, same, snapPoint, sub } from '../core/geometry.ts'
 import type { Id, Point, SchematicDoc } from '../core/types.ts'
 import { editInline, reveal, select, toScreen, toWorld, useEditor } from '../store/editor.ts'
 import { hitWiring, terminalNear } from '../wiring/edit.ts'
@@ -53,14 +53,19 @@ export function showCursor(): void {
   put(cursor ?? (visible ? pointer.world! : toWorld(view, size.width / 2, size.height / 2)))
 }
 
+const placeOf = (doc: SchematicDoc, id: Id): Point | undefined => (onWiring() ? doc.wiring.parts[id] ?? doc.wiring.boards[id] : doc.components[id])?.pos
+
 /** Arrows: move what is selected, otherwise the cursor. */
 export function arrow(x: number, y: number, far: boolean): void {
   const { doc, cursor, mode, selection } = get()
   const by = { x: x * (far ? 10 : 2), y: y * (far ? 10 : 2) }
   if (mode.type === 'idle' && selection.size) {
     focusSheet()
+    const id = [...selection][0]!
+    const before = placeOf(doc, id)
     nudge(by.x, by.y)
-    if (cursor && get().doc !== doc) put(add(cursor, by))
+    const after = placeOf(get().doc, id)
+    if (cursor && before && after) put(add(cursor, sub(after, before))) // it may have gone further, over a rail
   } else if (cursor) {
     focusSheet()
     put(add(cursor, by))

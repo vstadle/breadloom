@@ -20,15 +20,16 @@ async function download(page: Page, format: 'PDF' | 'Image PNG' | 'Image SVG' | 
 }
 const current = (page: Page) => page.evaluate(() => window.testHook.useEditor.getState().doc)
 
-/** Puts a library part in the middle of the wiring view. */
+/** Puts a library part on the wiring view, away from the breadboard. */
 async function dropPart(page: Page, query: string) {
   await page.getByRole('searchbox').fill(query)
   await page.getByRole('region', { name: 'Bibliothèque' }).locator('.tile').first().hover()
   await page.mouse.down()
   const b = (await page.locator('.canvas').boundingBox())!
-  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 6 })
+  await page.mouse.move(b.x + b.width * 0.15, b.y + b.height * 0.2, { steps: 6 })
   await expect(page.locator('.part.ghost image')).toBeVisible()
   await page.mouse.up()
+  await expect(page.locator('.part.ghost')).toHaveCount(0)
 }
 
 /** Shows an image file in the page and counts its pixels that are not white, in a band given in parts of its height. */

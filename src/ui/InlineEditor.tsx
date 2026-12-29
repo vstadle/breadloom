@@ -23,7 +23,7 @@ function Box({ edit }: { edit: InlineEdit }) {
 
   if (edit.type === 'value' && field?.type === 'choice') {
     return (
-      <div className="inline-edit choices" data-overlay style={style} role="group" aria-label="Couleur">
+      <div className="inline-edit choices" style={style} role="group" aria-label="Couleur">
         {field.options.map((o, i) => (
           <button key={o.value} type="button" autoFocus={i === 0} aria-pressed={o.value === component!.value}
             onClick={() => { setValue(edit.id, o.value); close() }}>{o.label}</button>
@@ -42,7 +42,7 @@ function Box({ edit }: { edit: InlineEdit }) {
   }
   const names = edit.type === 'label' ? [...new Set(Object.values(doc.labels).map((l) => l.name))].sort() : []
   return (
-    <div className="inline-edit" data-overlay style={style}>
+    <div className="inline-edit" style={style}>
       <input autoFocus list={names.length ? 'net-names' : undefined} value={text} aria-invalid={error !== null}
         aria-label={edit.type === 'label' ? 'Nom du fil' : edit.type === 'ref' ? 'Repère' : 'Valeur'}
         placeholder={edit.type === 'label' ? 'Nom du fil, ex. SDA' : ''} size={Math.max(text.length + 2, edit.type === 'label' ? 18 : 8)}

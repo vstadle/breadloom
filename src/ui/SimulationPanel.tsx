@@ -91,7 +91,7 @@ export function SimulationPanel({ sim }: { sim: Simulation }) {
   const lights = [...sim.lights].flatMap(([id, levels]) => (doc.components[id] ? [{ c: doc.components[id], ...lightOf(doc.components[id], levels) }] : []))
   const skipped = sim.skipped.filter((id) => doc.components[id])
   return (
-    <aside className="inspector simulation" data-overlay aria-label="Simulation">
+    <aside className="inspector simulation" aria-label="Simulation">
       <h2>Simulation</h2>
       {sim.problem && <p className="problem" role="alert">{sim.problem}</p>}
       {sim.warnings.map((w) => <button key={w.text} type="button" className="problem" onClick={() => select([w.component])}>{w.text}</button>)}

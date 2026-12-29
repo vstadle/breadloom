@@ -378,19 +378,35 @@ export function moveInWiring(doc: SchematicDoc, ids: ReadonlySet<Id>, by: Point,
   return relocate(doc, ids, (at) => ({ ...at, pos: add(at.pos, by) }), rough)
 }
 
-export function rotateInWiring(doc: SchematicDoc, ids: ReadonlySet<Id>): SchematicDoc {
+/**
+ * Turns parts and breadboards by quarters, then moves them. A part alone turns around one of its legs, which stays in its
+ * hole. `inPlace` turns it around the middle of its legs instead: after half a turn, they are back in the same holes.
+ */
+export function rotateInWiring(
+  doc: SchematicDoc, ids: ReadonlySet<Id>,
+  { turns = 1, by = { x: 0, y: 0 }, inPlace = false, rough = false }: { turns?: number; by?: Point; inPlace?: boolean; rough?: boolean } = {},
+): SchematicDoc {
   const rects = [
     ...Object.entries(doc.wiring.parts).filter(([id]) => ids.has(id)).map(([id, at]) => partRect(doc, doc.components[id]!.kind, at)),
     ...Object.values(doc.wiring.boards).filter((b) => ids.has(b.id)).map(boardRect),
   ]
   if (!rects.length) return doc
   const r = rects.reduce(union)
-  const only = rects.length === 1 ? doc.wiring.parts[[...ids].find((id) => doc.wiring.parts[id])!] : undefined
-  // A single part turns around its first leg, which stays in its hole.
-  const c = only ? only.pos : snapPoint({ x: (r.x1 + r.x2) / 2, y: (r.y1 + r.y2) / 2 }, PITCH)
-  return relocate(doc, ids, (at) => ({
-    ...at, rot: ((at.rot + 90) % 360) as Rot, pos: { x: c.x - (at.pos.y - c.y) + 0, y: c.y + (at.pos.x - c.x) + 0 },
-  }))
+  const only = rects.length === 1 ? [...ids].find((id) => doc.wiring.parts[id]) : undefined
+  let c = snapPoint({ x: (r.x1 + r.x2) / 2, y: (r.y1 + r.y2) / 2 }, PITCH)
+  if (only) {
+    const at = doc.wiring.parts[only]!
+    const legs = rectOf(legsOf(doc, doc.components[only]!, at).map((l) => l.pos))
+    const middle = { x: (legs.x1 + legs.x2) / 2, y: (legs.y1 + legs.y2) / 2 }
+    // Only when it keeps the legs in line with the holes.
+    const aligned = [middle.x - at.pos.x, middle.y - at.pos.y].every((d) => Number.isInteger((2 * d) / PITCH))
+    c = inPlace && aligned ? middle : at.pos
+  }
+  return relocate(doc, ids, (at) => {
+    let { x, y } = sub(at.pos, c)
+    for (let i = 0; i < turns; i++) [x, y] = [-y, x]
+    return { ...at, rot: ((at.rot + 90 * turns) % 360) as Rot, pos: { x: c.x + x + by.x + 0, y: c.y + y + by.y + 0 } }
+  }, rough)
 }
 
 /** Gives a wire the shape chosen by hand: one of its segments is shifted sideways, its ends stay plugged. */
@@ -487,23 +503,22 @@ export function copyInWiring(source: SchematicDoc, ids: ReadonlySet<Id>, doc: Sc
   return { doc: next, ids: made }
 }
 
-/** Parts whose own pins a change has just joined: a module with a whole row of pins in one rail, a LED along a column. */
+/** Parts whose own pins a change puts in the same strip: a module with a row of pins in one rail, a LED along a column. */
 export function selfShorts(before: SchematicDoc, after: SchematicDoc): Id[] {
-  const old = wiringNets(before).ofPin
-  const found = new Set<Id>()
-  for (const legs of wiringNets(after).pinsOf.values()) {
-    const pins = new Map<Id, string[]>()
-    for (const l of legs) pins.set(l.component, [...(pins.get(l.component) ?? []), l.pin])
-    for (const [id, list] of pins) {
-      const c = after.components[id]!
-      const ties = tiedPins(defOf(after, c.kind))
-      const first = list[0]!
-      const joined = (p: string) => p === first || ties.some((t) => t.includes(p) && t.includes(first))
-      const known = (p: string) => old.has(pinKey(id, p)) && old.get(pinKey(id, p)) === old.get(pinKey(id, first))
-      if (list.some((p) => !joined(p) && !known(p))) found.add(id)
+  const pinched = (doc: SchematicDoc) => {
+    const found = new Set<Id>()
+    for (const legs of contactsOf(doc).legsAtNode.values()) {
+      const first = new Map<Id, string>()
+      for (const { component, pin } of legs) {
+        const other = first.get(component)
+        if (other === undefined) first.set(component, pin)
+        else if (other !== pin && !tiedPins(defOf(doc, doc.components[component]!.kind)).some((t) => t.includes(pin) && t.includes(other))) found.add(component)
+      }
     }
+    return found
   }
-  return [...found]
+  const known = pinched(before)
+  return [...pinched(after)].filter((id) => !known.has(id))
 }
 
 /** Parts of other nets that a change has just connected, to tell the user. */
