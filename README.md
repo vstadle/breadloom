@@ -1,0 +1,47 @@
+# BreadLoom
+
+Éditeur de schémas électriques dans le navigateur (React, TypeScript, SVG). Deux vues du même circuit : « Schéma »
+(symboles normalisés) et « Câblage » (vrais composants sur breadboard). Une modification dans l'une est reportée dans l'autre. Pas de compte ni de serveur : les schémas
+sont enregistrés dans le navigateur.
+
+```bash
+pnpm install
+pnpm dev        # http://localhost:5173
+```
+
+| Commande | Rôle |
+| :--- | :--- |
+| `pnpm typecheck`, `pnpm lint` | Types et règles de code |
+| `pnpm test` | Tests du noyau (connexions, tracé, déplacements) |
+| `pnpm e2e` | Tests dans Chrome |
+| `pnpm build` | Version de production dans `dist/` |
+
+## Organisation
+
+- `src/core/` : modèle et calculs, sans React. `nets.ts` est la seule définition de « relié ».
+- `src/catalog/` : composants, dessinés sous forme de données.
+- `src/editor/`, `src/ui/` : feuille de dessin et interface.
+- `src/wiring/` : vue Câblage. `footprints.ts` (pattes des vrais composants), `nets.ts` (ce que la plaque et les fils
+  relient), `sync.ts` (accord entre les deux vues), `art.tsx` (dessins).
+- `src/store/` : état, historique, sauvegarde.
+- `src/library/` : recherche dans la bibliothèque, lecture des composants Fritzing (`convert.ts`), import de fichiers `.fzpz`.
+- `src/examples/plantgpt.ts` : nœud capteur Plant-GPT.
+
+## Bibliothèque de composants
+
+`public/library/` contient plus de 2 300 composants illustrés, tirés des bibliothèques Fritzing et Adafruit (licence
+CC BY-SA 3.0, voir `public/library/README.md`). Pour la mettre à jour, télécharge les deux dépôts puis lance :
+
+```bash
+node tools/build-library.ts <dossier fritzing-parts> <dossier Fritzing-Library>   # environ 1 minute, avec Chrome
+```
+
+Les composants de base et les modules de `src/catalog/` sont dessinés pour ce projet et ne dépendent pas de cette licence.
+
+Les schémas sont rangés par adresse : garde le port 5173, sinon le navigateur ne les retrouve pas.
+
+## Licence
+
+- Code : licence MIT, voir [`LICENSE`](LICENSE).
+- Dessins de `public/library/` : CC BY-SA 3.0, voir [`public/library/README.md`](public/library/README.md). La licence MIT ne
+  les couvre pas.

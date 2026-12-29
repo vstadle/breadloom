@@ -1,0 +1,244 @@
+import { defOf, describePart, pinsOf } from '../catalog/index.ts'
+import {
+  addPart, connect, connectToNewPart, copySelection, clipBounds, deleteSelection, isTangled, mirrorSelection, moveSelection, paste as pasteClip,
+  pinNear, rotateSelection, setLabel, settle, snapPart, toggleNoConnect, updateComponent, wireNear, withModule, type Clip,
+} from '../core/commands.ts'
+import { key, same, snapPoint } from '../core/geometry.ts'
+import { parseQuantity } from '../core/units.ts'
+import type { Id, ModuleDef, Point, Rot, SchematicDoc } from '../core/types.ts'
+import { loadPart } from '../library/library.ts'
+import { commit, commitMove, commitWiring, editInline, NO_ROOM, openQuickAdd, setMode, startPlacing, useEditor, type QuickAdd } from '../store/editor.ts'
+import { isBoardKind } from '../wiring/boards.ts'
+import { addBoard, addToWiring, connectPoints, copyInWiring, deleteFromWiring, moveInWiring, rotateInWiring, setFront, terminalNear, wiringBounds } from '../wiring/edit.ts'
+import { footprintOf, legsOf, plugRotation } from '../wiring/footprints.ts'
+
+const get = useEditor.getState
+let clipboard: Clip | null = null
+/** The wiring view copies by reference: documents never change once made. */
+let wiringClipboard: { doc: SchematicDoc; ids: ReadonlySet<Id> } | null = null
+const onWiring = (): boolean => get().sheet === 'wiring'
+
+/** Last known pointer position on the sheet. Kept out of the store: it changes too often to re-render anything. */
+export const pointer: { world: Point | null } = { world: null }
+
+/** Reach of the pointer, in grid units: constant on screen, but never larger than the space between two pins. */
+export const reachOf = (zoom: number, pixels = 11): number => Math.min(pixels / (10 * zoom), 1.1)
+
+export function rotate(): void {
+  const s = get()
+  if (s.mode.type === 'place') {
+    useEditor.setState({ mode: { ...s.mode, part: { ...s.mode.part, rot: ((s.mode.part.rot + 90) % 360) as Rot } } })
+  } else if (onWiring()) commitWiring(rotateInWiring(s.doc, s.selection))
+  else commitMove(s.doc, rotateSelection(s.doc, s.selection))
+}
+
+/** Only for symbols: a real part can't be turned into its mirror image. */
+export function mirror(): void {
+  const s = get()
+  if (onWiring()) return
+  if (s.mode.type === 'place') useEditor.setState({ mode: { ...s.mode, part: { ...s.mode.part, mirror: !s.mode.part.mirror } } })
+  else commitMove(s.doc, mirrorSelection(s.doc, s.selection))
+}
+
+/** Wiring view: puts the selected parts in front of the wires, or behind them. */
+export const bringToFront = (front: boolean): void => commit(setFront(get().doc, get().selection, front))
+
+export const remove = (): void => commit((onWiring() ? deleteFromWiring : deleteSelection)(get().doc, get().selection), [])
+
+export function nudge(dx: number, dy: number): void {
+  const { doc, selection } = get()
+  if (!selection.size) return
+  if (onWiring()) {
+    commitWiring(moveInWiring(doc, selection, { x: dx, y: dy }))
+    return
+  }
+  const moved = moveSelection(doc, selection, { x: dx, y: dy })
+  if (isTangled(doc, moved)) useEditor.setState({ notice: NO_ROOM })
+  else commit(settle(moved, selection))
+}
+
+export function copy(): void {
+  if (onWiring()) {
+    if (get().selection.size) wiringClipboard = { doc: get().doc, ids: get().selection }
+    return
+  }
+  clipboard = copySelection(get().doc, get().selection) ?? clipboard
+}
+
+export function cut(): void {
+  copy()
+  remove()
+}
+
+function pasteWiring(source: { doc: SchematicDoc; ids: ReadonlySet<Id> }, at: Point | null): void {
+  const only = { ...source.doc, wiring: {
+    parts: Object.fromEntries(Object.entries(source.doc.wiring.parts).filter(([id]) => source.ids.has(id))),
+    boards: Object.fromEntries(Object.entries(source.doc.wiring.boards).filter(([id]) => source.ids.has(id))), wires: {},
+  } }
+  const r = wiringBounds(only)
+  if (!r) return
+  const by = at ? snapPoint({ x: at.x - (r.x1 + r.x2) / 2, y: at.y - (r.y1 + r.y2) / 2 }, 2) : { x: 0, y: Math.ceil((r.y2 - r.y1 + 2) / 2) * 2 }
+  const result = copyInWiring(source.doc, source.ids, get().doc, by)
+  commitWiring(result.doc, result.ids)
+}
+
+export function paste(at: Point | null = pointer.world): void {
+  if (onWiring()) {
+    if (wiringClipboard) pasteWiring(wiringClipboard, at)
+    return
+  }
+  if (!clipboard) return
+  const r = clipBounds(clipboard)
+  const center = { x: (r.x1 + r.x2) / 2, y: (r.y1 + r.y2) / 2 }
+  const offset = at ? snapPoint({ x: at.x - center.x, y: at.y - center.y }, 2) : { x: 4, y: 4 }
+  const result = pasteClip(get().doc, clipboard, offset)
+  commit(result.doc, result.ids)
+}
+
+export function duplicate(): void {
+  const { doc, selection } = get()
+  if (onWiring()) {
+    pasteWiring({ doc, ids: selection }, null)
+    return
+  }
+  const clip = copySelection(doc, selection)
+  if (!clip) return
+  const r = clipBounds(clip)
+  const result = pasteClip(doc, clip, { x: 0, y: Math.ceil((r.y2 - r.y1 + 4) / 2) * 2 })
+  commit(result.doc, result.ids)
+}
+
+export const selectAll = (): void => {
+  const { doc } = get()
+  const { parts, boards, wires } = doc.wiring
+  if (onWiring()) useEditor.setState({ selection: new Set([parts, boards, wires].flatMap((r) => Object.keys(r))) })
+  else useEditor.setState({ selection: new Set([doc.components, doc.wires, doc.labels, doc.noConnects].flatMap((r) => Object.keys(r))) })
+}
+
+/** Connection point under the pointer: a pin first, then a wire. */
+export function targetAt(p: Point, from?: Point | null): { pos: Point; kind: 'pin' | 'wire' } | null {
+  const { doc, view } = get()
+  const reach = reachOf(view.zoom)
+  if (onWiring()) {
+    const t = terminalNear(doc, p, Math.max(reach, 0.95))
+    return t && !(from && same(t.pos, from)) ? { pos: t.pos, kind: 'pin' } : null
+  }
+  const pin = pinNear(doc, p, reach)
+  if (pin && !(from && same(pin.pos, from))) return { pos: pin.pos, kind: 'pin' }
+  const wire = wireNear(doc, p, reach)
+  return wire && !(from && same(wire.pos, from)) ? { pos: wire.pos, kind: 'wire' } : null
+}
+
+/** W key: starts a wire on what is under the pointer, or waits for the first click. */
+export function startWire(): void {
+  const target = pointer.world && targetAt(pointer.world)
+  setMode({ type: 'wire', from: target?.pos ?? null, via: [] })
+}
+
+/** L key: names the net under the pointer, or the selected wire. */
+export function nameNet(): void {
+  if (onWiring()) return
+  const { doc, selection } = get()
+  const under = pointer.world && targetAt(pointer.world)
+  const wire = [...selection].map((id) => doc.wires[id]).find(Boolean)
+  const at = under?.pos ?? wire?.points[0]
+  if (at) editInline({ type: 'label', at })
+}
+
+/** X key: marks the pin under the pointer as unused on purpose. */
+export function markUnused(): void {
+  if (onWiring()) return
+  const { doc, view } = get()
+  const pin = pointer.world && pinNear(doc, pointer.world, reachOf(view.zoom))
+  if (pin) commit(toggleNoConnect(doc, pin.pos))
+}
+
+export const addHere = (): void => {
+  const { size, view } = get()
+  const center = { x: (size.width / 2 - view.x) / (10 * view.zoom), y: (size.height / 2 - view.y) / (10 * view.zoom) }
+  openQuickAdd({ at: pointer.world ?? center })
+}
+
+/** Puts a part or a breadboard on the wiring view. */
+interface Chosen { kind: string; value: string; rot?: Rot; module?: ModuleDef }
+export const placeInWiring = (doc: SchematicDoc, part: Chosen, at: Point): { doc: SchematicDoc; id: Id } =>
+  isBoardKind(part.kind) ? addBoard(doc, part.kind, at, part.rot) : addToWiring(withModule(doc, part.module), part, at)
+
+/** Result chosen in the search box. */
+export function insert(part: Chosen, box: QuickAdd): void {
+  const doc = withModule(get().doc, part.module)
+  if (onWiring()) {
+    const added = placeInWiring(doc, part, box.at)
+    const c = added.doc.components[added.id]
+    const lead = c && legsOf(added.doc, c, added.doc.wiring.parts[added.id]!).find((l) => l.pin)
+    commitWiring(box.wire && lead ? connectPoints(added.doc, box.wire.from, lead.pos, box.wire.via) : added.doc, [added.id])
+    useEditor.setState({ quickAdd: null })
+    return
+  }
+  const added = box.wire
+    ? connectToNewPart(doc, box.wire.from, box.at, part, box.wire.via)
+    : addPart(doc, snapPart(doc, { ...part, pos: box.at }))
+  commit(added.doc, [added.id])
+  useEditor.setState({ quickAdd: null })
+}
+
+/** In the wiring view, a part drawn upright is turned at once the way it fits a breadboard. */
+export function chosen(module: ModuleDef): Chosen {
+  const kind = `mod:${module.id}`
+  return { kind, value: module.name, module, ...(onWiring() && { rot: plugRotation(footprintOf({ customModules: [module] }, kind)) }) }
+}
+
+let request = 0
+/** Fetches a part of the library, then does something with it. Another choice made meanwhile wins. */
+export async function withLibraryPart(id: string, then: (part: Chosen) => void): Promise<void> {
+  const mine = ++request
+  try {
+    const module = await loadPart(id)
+    if (mine === request) then(chosen(module))
+  } catch {
+    if (mine === request) useEditor.setState({ notice: 'Ce composant n’a pas pu être chargé. Vérifie ta connexion, puis réessaie.' })
+  }
+}
+export const placeFromLibrary = (id: string): Promise<void> => withLibraryPart(id, startPlacing)
+
+/** Ends the wire being drawn with a net name instead of a part. */
+export function insertLabel(name: string, box: QuickAdd): void {
+  if (!box.wire) return
+  const at = snapPoint(box.at)
+  commit(setLabel(connect(get().doc, box.wire.from, at, box.wire.via), at, name), [])
+  useEditor.setState({ quickAdd: null })
+}
+
+export const renameNet = (at: Point, name: string): void => commit(setLabel(get().doc, at, name))
+export const labelAt = (at: Point): string => Object.values(get().doc.labels).find((l) => key(l.pos) === key(at))?.name ?? ''
+
+/** Checks a value typed by the user. Returns an explanation when it can't be used. */
+export function setValue(id: Id, value: string): string | null {
+  const { doc } = get()
+  const c = doc.components[id]
+  if (!c) return null
+  const def = defOf(doc, c.kind)
+  const clean = value.trim()
+  if (def.value.type === 'quantity' && parseQuantity(clean) === null) {
+    return { Ω: 'Écris par exemple 220, 4k7 ou 10k', F: 'Écris par exemple 100n ou 10u', V: 'Écris par exemple 5 ou 3,3' }[def.value.unit] ?? 'Valeur non reconnue'
+  }
+  if (def.netName === 'value' && !clean) return 'Donne un nom, par exemple 3V3'
+  commit(updateComponent(doc, id, { value: clean }))
+  return null
+}
+
+export function setRef(id: Id, ref: string): string | null {
+  const { doc } = get()
+  const clean = ref.trim()
+  if (!clean) return 'Le repère ne peut pas être vide'
+  if (Object.values(doc.components).some((c) => c.id !== id && c.ref === clean)) return `${clean} est déjà utilisé`
+  commit(updateComponent(doc, id, { ref: clean }))
+  return null
+}
+
+export const describe = (id: Id): string => describePart(get().doc, id)
+
+export const pinPosition = (id: Id, pin: string): Point | undefined => {
+  const { doc } = get()
+  return pinsOf(doc, doc.components[id]!).find((p) => p.def.id === pin)?.pos
+}

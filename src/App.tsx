@@ -1,0 +1,49 @@
+import { useEffect, useState } from 'react'
+import { Canvas } from './editor/Canvas.tsx'
+import { WiringCanvas } from './wiring/WiringCanvas.tsx'
+import { readImports } from './library/imports.ts'
+import { fit, useEditor } from './store/editor.ts'
+import { startAutosave } from './store/storage.ts'
+import { HelpDialog, ModuleDialog } from './ui/Dialogs.tsx'
+import { HintBar } from './ui/HintBar.tsx'
+import { InlineEditor } from './ui/InlineEditor.tsx'
+import { Inspector } from './ui/Inspector.tsx'
+import { Palette } from './ui/Palette.tsx'
+import { QuickAddBox } from './ui/QuickAddBox.tsx'
+import { onShortcut } from './ui/shortcuts.ts'
+import { TopBar } from './ui/TopBar.tsx'
+
+export function App() {
+  const quickAdd = useEditor((s) => s.quickAdd)
+  const inline = useEditor((s) => s.inline)
+  const moduleDialog = useEditor((s) => s.moduleDialog)
+  const helpDialog = useEditor((s) => s.helpDialog)
+  const sheet = useEditor((s) => s.sheet)
+  const measured = useEditor((s) => s.size.width > 0)
+  const [ready, setReady] = useState(false)
+  const [storageFailed, setStorageFailed] = useState(false)
+
+  useEffect(() => {
+    void startAutosave(() => setStorageFailed(true)).then(() => setReady(true))
+    readImports().catch(() => undefined) // without storage there is nothing to show
+    window.addEventListener('keydown', onShortcut)
+    return () => window.removeEventListener('keydown', onShortcut)
+  }, [])
+  useEffect(() => { if (ready && measured) fit() }, [ready, measured])
+
+  return (
+    <div className="app">
+      <TopBar storageFailed={storageFailed} />
+      <Palette />
+      <main className="sheet">
+        {sheet === 'wiring' ? <WiringCanvas /> : <Canvas />}
+        {quickAdd && <QuickAddBox key={`${quickAdd.at.x},${quickAdd.at.y}`} />}
+        {inline && <InlineEditor />}
+        <Inspector />
+        <HintBar />
+      </main>
+      {moduleDialog && <ModuleDialog />}
+      {helpDialog && <HelpDialog />}
+    </div>
+  )
+}

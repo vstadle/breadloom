@@ -1,0 +1,30 @@
+const PATHS = {
+  undo: 'M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3',
+  redo: 'm15 14 5-5-5-5m5 5H10a6 6 0 0 0 0 12h3',
+  plus: 'M12 5v14M5 12h14',
+  minus: 'M5 12h14',
+  fit: 'M4 9V4h5M20 9V4h-5M4 15v5h5m11-5v5h-5',
+  rotate: 'M20 11a8 8 0 1 0-2.3 6.2M20 4v7h-7',
+  mirror: 'M12 3v18M8 7l-5 10h5zM16 7l5 10h-5z',
+  copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+  trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
+  down: 'm6 9 6 6 6-6',
+  search: 'M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zm5-2 4 4',
+  help: 'M9.2 9a3 3 0 1 1 4 2.8c-.8.4-1.2 1-1.2 2.2M12 17.5v.1',
+  file: 'M6 3h8l4 4v14H6zM14 3v4h4',
+  close: 'M6 6l12 12M18 6 6 18',
+  layers: 'm12 4 9 5-9 5-9-5zM3 14l9 5 9-5',
+  symbol: 'M2 12h5m10 0h5M7 8h10v8H7z',
+  breadboard: 'M3 5h18v14H3zM3 12h18M7 8.5v.1M12 8.5v.1M17 8.5v.1M7 15.5v.1M12 15.5v.1M17 15.5v.1',
+  wire: 'M4 6h8v12h8',
+} as const
+
+export type IconName = keyof typeof PATHS
+
+export function Icon({ name, size = 18 }: { name: IconName; size?: number }) {
+  return (
+    <svg className="icon" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d={PATHS[name]} />
+    </svg>
+  )
+}

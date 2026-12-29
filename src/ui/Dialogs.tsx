@@ -1,0 +1,82 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { moduleSymbol, pinsFromText } from '../catalog/module.ts'
+import { addModule } from '../core/commands.ts'
+import { Thumb } from '../editor/Thumb.tsx'
+import { commit, startPlacing, useEditor } from '../store/editor.ts'
+
+function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const d = ref.current!
+    if (!d.open) d.showModal()
+  }, [])
+  return (
+    <dialog ref={ref} onClose={onClose} onKeyDown={(e) => e.stopPropagation()} onPointerDown={(e) => { if (e.target === ref.current) ref.current?.close() }}>
+      <div className="dialog-body"><h2>{title}</h2>{children}</div>
+    </dialog>
+  )
+}
+
+export function ModuleDialog() {
+  const [name, setName] = useState('')
+  const [text, setText] = useState('')
+  const pins = useMemo(() => pinsFromText(text), [text])
+  const preview = useMemo(() => ({ customModules: [{ id: 'preview', name: name || 'Module', pins }] }), [name, pins])
+  const tooMany = pins.length > 100
+  const ready = name.trim() !== '' && pins.length > 0 && !tooMany
+  const close = () => useEditor.setState({ moduleDialog: false })
+  const create = () => {
+    if (!ready) return
+    const { doc, kind } = addModule(useEditor.getState().doc, { name: name.trim(), pins })
+    commit(doc)
+    close()
+    startPlacing({ kind, value: name.trim() })
+  }
+  return (
+    <Dialog title="Nouveau module" onClose={close}>
+      <form className="module-form" onSubmit={(e) => { e.preventDefault(); create() }}>
+        <div>
+          <label className="form-row"><span>Nom</span><input autoFocus value={name} maxLength={60} placeholder="ex. SHT31" onChange={(e) => setName(e.target.value)} /></label>
+          <label className="form-row"><span>Broches</span>
+            <textarea rows={8} value={text} placeholder={'VCC, GND, SDA, SCL\nou une broche par ligne'} onChange={(e) => setText(e.target.value)} />
+          </label>
+          <p className="note">{tooMany ? '100 broches au maximum.' : 'Les alimentations se placent en haut, les masses en bas.'}</p>
+        </div>
+        <div className="module-preview">
+          {pins.length > 0 && !tooMany && moduleSymbol('x', { name, pins }) ? <Thumb doc={preview} kind="mod:preview" value={name} detailed /> : <p className="muted">L’aperçu apparaît ici.</p>}
+        </div>
+        <div className="dialog-actions">
+          <button type="button" onClick={close}>Annuler</button>
+          <button type="submit" className="primary" disabled={!ready}>Créer et placer</button>
+        </div>
+      </form>
+    </Dialog>
+  )
+}
+
+const SHORTCUTS: readonly (readonly [string, readonly (readonly [string, string])[]])[] = [
+  ['Dessiner', [['Double-clic ou /', 'Ajouter un composant'], ['Glisser une broche ou un trou', 'Tracer un fil'], ['W', 'Partir d’un fil ou de n’importe où'], ['L', 'Nommer le fil sous le pointeur'], ['X', 'Marquer une broche non utilisée']]],
+  ['Modifier', [['R', 'Tourner'], ['M', 'Miroir'], ['Suppr', 'Supprimer'], ['Flèches', 'Déplacer d’un pas'], ['Clic sur une valeur', 'La changer']]],
+  ['Historique et copie', [['Ctrl + Z', 'Annuler'], ['Ctrl + Y', 'Refaire'], ['Ctrl + C / V', 'Copier, coller'], ['Ctrl + D', 'Dupliquer'], ['Ctrl + A', 'Tout sélectionner']]],
+  ['Se déplacer', [['Molette', 'Zoomer'], ['Clic droit ou espace + glisser', 'Déplacer la vue'], ['F', 'Tout voir'], ['V', 'Schéma ou câblage']]],
+]
+
+export function HelpDialog() {
+  return (
+    <Dialog title="Aide" onClose={() => useEditor.setState({ helpDialog: false })}>
+      <div className="shortcuts">
+        {SHORTCUTS.map(([title, rows]) => (
+          <section key={title}><h3>{title}</h3>
+            <dl>{rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+          </section>
+        ))}
+      </div>
+      <p className="note credit">
+        Les composants de la bibliothèque viennent de <a href="https://github.com/fritzing/fritzing-parts" target="_blank" rel="noreferrer">Fritzing</a> et
+        d’<a href="https://github.com/adafruit/Fritzing-Library" target="_blank" rel="noreferrer">Adafruit</a>, sous licence{' '}
+        <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noreferrer">CC BY-SA 3.0</a>. Si tu publies un câblage qui les
+        contient, cite la source et partage-le sous la même licence.
+      </p>
+    </Dialog>
+  )
+}
