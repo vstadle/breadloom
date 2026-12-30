@@ -749,7 +749,7 @@ export function clipBounds(clip: Clip): Rect {
   return all.reduce(union)
 }
 
-const knownLayer = (doc: SchematicDoc, layer: string | undefined): { layer?: string } =>
+export const knownLayer = (doc: SchematicDoc, layer: string | undefined): { layer?: string } =>
   (layer !== undefined && (layer === '' || doc.layers.some((l) => l.id === layer)) ? { layer } : {})
 
 /** A copied part stays in its layer, unless it comes from a schematic that has other ones. */

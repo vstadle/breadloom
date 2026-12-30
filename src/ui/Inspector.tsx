@@ -4,7 +4,7 @@ import { computeNets, pinKey, type Net, type Netlist } from '../core/nets.ts'
 import type { Component, Id, SchematicDoc, Wire, WireGroup } from '../core/types.ts'
 import { bringToFront, describe, duplicate, groupSelection, labelAt, mirror, remove, renameNet, rotate, setRef, setValue, ungroupSelection } from '../editor/actions.ts'
 import { groupOf, membersOf, renameGroup, wireOf } from '../layers/groups.ts'
-import { chosenLayer, layerOf, movable, moveToLayer, NO_LAYER } from '../layers/layers.ts'
+import { chosenLayer, followerOf, layerOf, movable, moveToLayer, NO_LAYER } from '../layers/layers.ts'
 import { commit, select, useEditor } from '../store/editor.ts'
 import { WIRE_COLORS } from '../wiring/colors.ts'
 import { BOARDS } from '../wiring/boards.ts'
@@ -12,6 +12,7 @@ import { recolor } from '../wiring/edit.ts'
 import { realPart } from '../wiring/footprints.ts'
 import { changeKind } from '../wiring/model.ts'
 import { isFront, wiringNets } from '../wiring/nets.ts'
+import { boardWords } from '../wiring/words.ts'
 import { netVolts, pinVolts, useSimulation } from '../simulation/readings.ts'
 import type { Simulation } from '../simulation/simulate.ts'
 import { Icon } from './Icon.tsx'
@@ -181,18 +182,18 @@ function wholeGroup(doc: SchematicDoc, wires: readonly Wire[]): WireGroup | unde
   return group && wires.every((w) => w.group === group.id) && membersOf(doc, group.id).length === wires.length ? group : undefined
 }
 
-/** No layer chosen: the wires follow the parts they join. */
+/** No layer chosen: the wires follow the parts they join, a breadboard those it holds. */
 const FOLLOWS = 'follows'
 
-/** Layer of the selected parts, or of the selected wires when there is no part among them. */
+/** Layer of the selected parts, or of the selected wires and breadboards when there is no part among them. */
 function LayerField({ doc, ids }: { doc: SchematicDoc; ids: readonly Id[] }) {
-  const wires = ids.every((id) => wireOf(doc, id))
-  const layers = [...new Set(ids.map((id) => (wires ? chosenLayer(doc, wireOf(doc, id)!) ?? FOLLOWS : layerOf(doc, id))))]
+  const free = ids.every((id) => followerOf(doc, id))
+  const layers = [...new Set(ids.map((id) => (free ? chosenLayer(doc, followerOf(doc, id)!) ?? FOLLOWS : layerOf(doc, id))))]
   return (
     <label className="form-row"><span>Calque</span>
       <select value={layers.length > 1 ? 'several' : layers[0]} onChange={(e) => commit(moveToLayer(doc, ids, e.target.value === FOLLOWS ? null : e.target.value))}>
         {layers.length > 1 && <option value="several" disabled>Plusieurs</option>}
-        {wires && <option value={FOLLOWS}>Suit les composants</option>}
+        {free && <option value={FOLLOWS}>Suit les composants</option>}
         <option value={NO_LAYER}>Sans calque</option>
         {doc.layers.map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
       </select>
@@ -230,7 +231,7 @@ export function Inspector() {
     <aside className="inspector" aria-label="Sélection">
       {component ? <ComponentPanel doc={doc} c={component} nets={nets} sim={sim} />
         : allJumpers ? <JumperPanel doc={doc} ids={selection} title={wireTitle} sim={sim} />
-        : board ? <><h2>{BOARDS[board.kind].name}</h2><p className="note">Les cinq trous d’une même colonne sont reliés.{BOARDS[board.kind].rails.length > 0 && ' Les rails + et − le sont sur toute la longueur.'}</p></>
+        : board ? <><h2>{boardWords(doc, board.id)}</h2><p className="note">Les cinq trous d’une même colonne sont reliés.{BOARDS[board.kind].rails.length > 0 && ' Les rails + et − le sont sur toute la longueur.'}</p></>
         : wire ? <WirePanel wire={wire} nets={nets} sim={sim} />
         : onlyWires ? <h2>{wireTitle}</h2>
         : label ? <><h2>Étiquette</h2><TextField key={label.id} label="Nom du fil" value={label.name} onApply={(v) => { renameNet(label.pos, v); return null }} /></>

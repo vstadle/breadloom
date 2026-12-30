@@ -55,7 +55,7 @@ export function LayerPanel() {
 
   const contents = contentsOf(doc, sheet)
   const rows = layerIds(doc).map((id) => ({ id, name: doc.layers.find((l) => l.id === id)?.name ?? 'Sans calque', content: contents.get(id)!, level: levelOf(levels, id) }))
-    .filter(({ id, content: c }) => id !== NO_LAYER || c.parts.length + c.groups.length + c.wires.length > 0 || (doc.layers.length > 0 && current === NO_LAYER))
+    .filter(({ id, content: c }) => id !== NO_LAYER || c.parts.length + c.boards.length + c.groups.length + c.wires.length > 0 || (doc.layers.length > 0 && current === NO_LAYER))
   const others = othersLevel(doc, current, levels)
   const chosen = movable(doc, selection)
 
@@ -90,7 +90,7 @@ export function LayerPanel() {
       <ul ref={list} className="layers-list">
         {rows.map(({ id, name, content, level }) => {
           const shown = open.has(id)
-          const inside = () => [content.parts, content.wires, ...content.groups.map((g) => g.wires)].some((ids) => ids.some((i) => selection.has(i)))
+          const inside = () => [content.parts, content.boards, content.wires, ...content.groups.map((g) => g.wires)].some((ids) => ids.some((i) => selection.has(i)))
           return (
             <li key={id} data-layer={id} className={`${level}${id === current ? ' current' : ''}${over?.layer === id && over.group === null ? ' over' : ''}`} aria-current={id === current || undefined}>
               <div className="layer-row">

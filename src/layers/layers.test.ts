@@ -122,6 +122,20 @@ describe('what the layers let through', () => {
     expect([seen.wiring.boards, seen.wiring.wires]).toEqual([{}, {}])
   })
 
+  it('shows a breadboard with its own layer once it has one, whatever it carries', () => {
+    const { doc, soil, led } = layered()
+    const [board] = Object.keys(doc.wiring.boards) as [Id]
+    const chosen = moveToLayer(doc, [board], led)
+    expect(seenOf(chosen, around(chosen, soil, 'hidden')).doc.wiring.boards).toEqual({})
+    expect(seenOf(chosen, around(chosen, soil, 'faint')).faint.has(board)).toBe(true)
+    expect(seenOf(chosen, new Map<string, Level>([[led, 'hidden']])).doc.wiring.boards).toEqual({})
+    expect(Object.keys(seenOf(chosen, around(chosen, led, 'hidden')).doc.wiring.boards)).toEqual([board])
+    expect(moveToLayer(chosen, [board], null).wiring.boards).toEqual(doc.wiring.boards) // it follows its parts again
+    expect(moveToLayer(doc, [board], NO_LAYER).wiring.boards[board]!.layer).toBe(NO_LAYER)
+    expect(sameCircuit(chosen)).toBe(true)
+    expect(parseDoc(JSON.parse(JSON.stringify(chosen)))).toEqual(chosen)
+  })
+
   it('keeps the others behind, and in full the wires plugged into the layer', () => {
     const { doc, soil } = layered()
     const { doc: seen, faint } = seenOf(doc, around(doc, soil, 'faint'))

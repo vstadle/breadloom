@@ -98,6 +98,8 @@ export interface Breadboard {
   readonly kind: 'bb400' | 'bb170'
   readonly pos: Point
   readonly rot: Rot
+  /** Layer chosen for it, '' for none. Left out, it is shown as long as a part plugged into it is. */
+  readonly layer?: string
 }
 
 /** Wire of the wiring view. It only connects at its two ends, whatever it passes over. */

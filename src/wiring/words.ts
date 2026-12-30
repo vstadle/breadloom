@@ -7,6 +7,13 @@ import type { WiringHit } from './edit.ts'
 import { contactsOf, wiringNets } from './nets.ts'
 import type { Sheet } from './sync.ts'
 
+/** Name of a breadboard, with a number when there are several of its kind. */
+export function boardWords(doc: SchematicDoc, id: Id): string {
+  const { kind } = doc.wiring.boards[id]!
+  const alike = Object.values(doc.wiring.boards).filter((b) => b.kind === kind)
+  return BOARDS[kind].name + (alike.length > 1 ? ` nº ${alike.findIndex((b) => b.id === id) + 1}` : '')
+}
+
 /** What is under the pointer, in words. */
 export function nameOf(doc: SchematicDoc, hit: WiringHit): string {
   if (hit.type === 'leg') {
@@ -16,7 +23,7 @@ export function nameOf(doc: SchematicDoc, hit: WiringHit): string {
     return `${c.ref} · ${pin.name}${number}`
   }
   if (hit.type === 'part') return describePart(doc, hit.id)
-  if (hit.type === 'board') return BOARDS[doc.wiring.boards[hit.id]!.kind].name
+  if (hit.type === 'board') return boardWords(doc, hit.id)
   if (hit.type === 'wire') {
     const nets = wiringNets(doc)
     const legs = nets.pinsOf.get(nets.ofWire.get(hit.id)!) ?? []

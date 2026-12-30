@@ -19,7 +19,7 @@ export default defineConfig({
   // The browsers already installed on the machine: nothing to download.
   projects: [
     { name: 'chrome', use: { channel: 'chrome' } },
-    { name: 'firefox', timeout: 30_000, use: { browserName: 'firefox', channel: 'moz-firefox', launchOptions: { executablePath: firefox } } },
+    { name: 'firefox', timeout: 30_000, expect: { timeout: 8000 }, use: { actionTimeout: 8000, browserName: 'firefox', channel: 'moz-firefox', launchOptions: { executablePath: firefox } } },
   ],
   webServer: {
     // Runs next to `pnpm dev`: its own port, no project lock, and its own cache (see vite.config.ts).

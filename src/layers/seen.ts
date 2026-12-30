@@ -105,9 +105,9 @@ function look(doc: SchematicDoc, levels: Levels, ghost: Id | null): Seen {
   const ranks = new Map<Id, number>()
   for (const c of Object.values(doc.components)) if (isReal(doc, c)) ranks.set(c.id, c.id === ghost ? 2 : RANK[levelOf(levels, layerOf(doc, c.id))])
   const { parts, boards, wires: jumpers } = doc.wiring
-  for (const w of [...Object.values(doc.wires), ...Object.values(jumpers)]) {
-    const layer = chosenLayer(doc, w)
-    if (layer !== undefined) ranks.set(w.id, RANK[levelOf(levels, layer)])
+  for (const f of [...Object.values(doc.wires), ...Object.values(jumpers), ...Object.values(boards)]) {
+    const layer = chosenLayer(doc, f)
+    if (layer !== undefined) ranks.set(f.id, RANK[levelOf(levels, layer)])
   }
   if ([...ranks.values()].every((r) => r === 2)) return { doc, faint: new Set(), rankAt: () => 2 }
 
@@ -123,14 +123,14 @@ function look(doc: SchematicDoc, levels: Levels, ghost: Id | null): Seen {
 
   const wired = wiredLinks(doc)
   rankWires(wired, ranks)
-  // A breadboard is shown as long as one of the parts plugged into it is.
+  // Unless it has a layer of its own, a breadboard is shown as long as one of the parts plugged into it is.
   const plugged = new Map<string, number>()
   for (const [node, ids] of wired.partsAt) {
     if (node.startsWith('@')) continue
     const board = node.slice(0, node.lastIndexOf('/'))
     plugged.set(board, Math.max(plugged.get(board) ?? 0, ...ids.map((id) => ranks.get(id)!)))
   }
-  for (const id of Object.keys(boards)) ranks.set(id, plugged.get(id) ?? 2)
+  for (const id of Object.keys(boards)) if (!ranks.has(id)) ranks.set(id, plugged.get(id) ?? 2)
 
   const hidden = (id: Id) => ranks.get(id) === 0
   const visible: SchematicDoc = {

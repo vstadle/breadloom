@@ -38,6 +38,17 @@ describe('what the panel lists under a layer', () => {
     for (const id of contents.get(NO_LAYER)!.wires) expect(wiresOf(start, 'RPI1')).toContain(id)
   })
 
+  it('lists the breadboard, in the wiring view', () => {
+    const [board] = Object.keys(start.wiring.boards) as [Id]
+    const home = (doc: SchematicDoc) => [...contentsOf(doc, 'wiring')].find(([, c]) => c.boards.includes(board))![0]
+    expect(home(start)).toBe(NO_LAYER) // it carries parts of several layers
+    expect([...contentsOf(start, 'schematic').values()].flatMap((c) => c.boards)).toEqual([])
+    const led = layer(start, 'LED')
+    expect(home(moveToLayer(start, [board], led))).toBe(led)
+    expect(home(moveToLayer(start, Object.keys(start.components), led))).toBe(led) // with its parts, when they agree
+    expect(home(removeLayer(moveToLayer(start, [board], led), led))).toBe(NO_LAYER)
+  })
+
   it('follows the layer chosen for a wire or a group, as long as it exists', () => {
     const [a, b, c] = wiresOf(start, 'D1') as [Id, Id, Id]
     const soil = layer(start, 'Humidité du sol')

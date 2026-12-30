@@ -143,7 +143,7 @@ describe('error detection', () => {
       expect(findIssues(addPart(withModule(emptyDoc(), module), { kind: `mod:${module.id}`, value: 'x', pos: { x: 0, y: 0 } }).doc), r[0]).toEqual([])
     }
   })
-  it('stays quiet for the modules that are wired as they should be', { timeout: 20_000 }, () => {
+  it('stays quiet for the modules that are wired as they should be', () => {
     let count = 0
     for (const r of rows) {
       const module = read(`${r[0]}.json`) as ModuleDef

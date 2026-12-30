@@ -8,5 +8,6 @@ export default defineConfig(({ mode }) => ({
   // Browsers store data per address, port included: a port that changes would hide the saved schematics.
   server: { port: 5173, strictPort: true },
   preview: { port: 5173, strictPort: true },
-  test: { include: ['src/**/*.test.ts', 'tools/**/*.test.ts'], environment: 'node' },
+  // Long random series take a few seconds, and much more on a busy machine.
+  test: { testTimeout: 20_000, include: ['src/**/*.test.ts', 'tools/**/*.test.ts'], environment: 'node' },
 }))

@@ -1,4 +1,4 @@
-import { bundleOf, copyPart, copyWires, deleteSelection, makeComponent, nextRef, orthogonal, stretch, withModule, without } from '../core/commands.ts'
+import { bundleOf, copyPart, copyWires, deleteSelection, knownLayer, makeComponent, nextRef, orthogonal, stretch, withModule, without } from '../core/commands.ts'
 import { add, closestOnPolyline, contains, inflate, key, overlaps, rectOf, same, snapPoint, sub, toSheet, union } from '../core/geometry.ts'
 import { computeNets, pinKey, tiedPins, WireIndex } from '../core/nets.ts'
 import { defOf } from '../catalog/index.ts'
@@ -528,7 +528,8 @@ export function copyInWiring(source: SchematicDoc, ids: ReadonlySet<Id>, doc: Sc
     made.push(copy.id)
   }
   for (const b of boards) {
-    const copy = { ...b, id: newId('b'), pos: add(b.pos, by) }
+    const { layer, ...rest } = b
+    const copy: Breadboard = { ...rest, id: newId('b'), pos: add(b.pos, by), ...knownLayer(doc, layer) }
     next = withWiring(next, { boards: { ...next.wiring.boards, [copy.id]: copy } })
     made.push(copy.id)
   }

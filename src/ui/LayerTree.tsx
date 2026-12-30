@@ -5,11 +5,11 @@ import type { Id, Point, SchematicDoc } from '../core/types.ts'
 import { Thumb } from '../editor/Thumb.tsx'
 import { contentsOf, type LayerContent } from '../layers/contents.ts'
 import { addToGroup, ungroup, wireOf } from '../layers/groups.ts'
-import { movable, moveToLayer } from '../layers/layers.ts'
+import { followerOf, movable, moveToLayer } from '../layers/layers.ts'
 import { commit, select, useEditor, type Sheet } from '../store/editor.ts'
 import { WIRE_COLORS } from '../wiring/colors.ts'
 import { PartThumb } from '../wiring/PartThumb.tsx'
-import { wireWords } from '../wiring/words.ts'
+import { boardWords, wireWords } from '../wiring/words.ts'
 import { Icon } from './Icon.tsx'
 
 /** Selects the items of a row. With Shift or Ctrl, adds them to the selection, or takes them out of it. */
@@ -55,7 +55,7 @@ function landed(ids: readonly Id[], { layer, group }: Landing): SchematicDoc | n
   const { doc, sheet } = useEditor.getState()
   const content = contentsOf(doc, sheet).get(layer)
   if (!content) return null
-  const parts = ids.filter((id) => doc.components[id] && !content.parts.includes(id))
+  const parts = ids.filter((id) => (doc.components[id] && !content.parts.includes(id)) || (doc.wiring.boards[id] && !content.boards.includes(id)))
   const wires = ids.filter((id) => wireOf(doc, id))
   let next: SchematicDoc
   if (group !== null) next = addToGroup(moveToLayer(doc, parts, layer), wires, group)
@@ -98,8 +98,8 @@ function lift(e: PointerEvent<HTMLElement>, ids: readonly Id[], name: string): v
       if (Math.hypot(at.x - start.x, at.y - start.y) < THRESHOLD) return
       const { doc, selection } = useEditor.getState()
       const held = ids.length > 0 && ids.every((id) => selection.has(id))
-      // The wires follow the parts by themselves, unless a wire is what was taken hold of.
-      items = !held ? ids : wireOf(doc, ids[0]!) ? [...selection].filter((id) => doc.components[id] || wireOf(doc, id)) : movable(doc, selection)
+      // Wires and breadboards follow the parts by themselves, unless one of them is what was taken hold of.
+      items = !held ? ids : followerOf(doc, ids[0]!) ? [...selection].filter((id) => doc.components[id] || followerOf(doc, id)) : movable(doc, selection)
       useRowDrag.setState({ what: items.length > ids.length ? `${items.length} éléments` : name })
       frame = requestAnimationFrame(scroll)
     }
@@ -170,6 +170,10 @@ const PartIcon = memo(function PartIcon({ modules, sheet, kind, value }: { modul
   return <View doc={{ customModules: modules }} kind={kind} value={value} />
 })
 
+const BoardRow = memo(function BoardRow({ doc, id, selected }: { doc: SchematicDoc; id: Id; selected: boolean }) {
+  return <li><Row ids={[id]} name={boardWords(doc, id)} pressed={selected} icon={<PartIcon modules={doc.customModules} sheet="wiring" kind={doc.wiring.boards[id]!.kind} value="" />} /></li>
+})
+
 const WireRow = memo(function WireRow({ doc, sheet, id, selected }: { doc: SchematicDoc; sheet: Sheet; id: Id; selected: boolean }) {
   const name = sheet === 'wiring' ? doc.wiring.wires[id]!.color : ''
   const color = name && (WIRE_COLORS[name] ?? WIRE_COLORS.green!)
@@ -192,7 +196,7 @@ export interface TreeState {
 /** Row of `open` for the wires of a layer that have no group. */
 export const wiresRow = (layer: string): string => `wires:${layer}`
 
-/** What is under an open layer: its parts, its groups of wires, then its other wires. */
+/** What is under an open layer: its parts, its breadboards, its groups of wires, then its other wires. */
 export function LayerItems({ layer, name, content, tree }: { layer: string; name: string; content: LayerContent; tree: TreeState }) {
   const { doc, sheet, selection, open, toggle, over } = tree
   const all = (ids: readonly Id[]) => ids.length > 0 && ids.every((id) => selection.has(id))
@@ -202,6 +206,7 @@ export function LayerItems({ layer, name, content, tree }: { layer: string; name
   return (
     <ul className="tree">
       {content.parts.map((id) => <PartRow key={id} doc={doc} sheet={sheet} id={id} selected={selection.has(id)} />)}
+      {content.boards.map((id) => <BoardRow key={id} doc={doc} id={id} selected={selection.has(id)} />)}
       {content.groups.map(({ group, wires: ids }) => {
         const shown = open.has(group.id), field = tree.nameField(group.id, group.name)
         const chevron = <Chevron open={shown} name={group.name} onToggle={() => toggle(group.id)} />

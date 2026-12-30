@@ -42,6 +42,18 @@ test('lists what a layer holds, and moves it by drag and drop', async ({ page })
   await expect(row(page, /^R1/)).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('textbox', { name: 'Repère' })).toHaveValue('R1')
 
+  // The breadboard carries several layers: it is listed apart, and can be given one.
+  await unfold(page, 'Sans calque')
+  await row(page, 'Breadboard (400 points)').click()
+  await expect(page.getByRole('combobox', { name: 'Calque' })).toHaveValue('follows')
+  await row(page, 'Breadboard (400 points)').dragTo(row(page, 'LED'))
+  await row(page, 'BMP280').click()
+  await row(page, 'Cachés').click()
+  await expect(page.locator('.canvas .board')).toHaveCount(0)
+  await row(page, 'Visibles').click()
+  await page.getByRole('button', { name: 'Annuler' }).click()
+  await row(page, 'Replier Sans calque').click()
+
   // One part, then two at once.
   await row(page, /^R1/).dragTo(row(page, 'BMP280'))
   await row(page, 'BMP280').click()

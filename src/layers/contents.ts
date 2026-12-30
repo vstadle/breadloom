@@ -6,6 +6,8 @@ import { drawnLinks, wiredLinks, type Links } from './seen.ts'
 /** What the panel lists under a layer. */
 export interface LayerContent {
   readonly parts: readonly Id[]
+  /** Breadboards. Only the wiring view has some. */
+  readonly boards: readonly Id[]
   readonly groups: readonly { readonly group: WireGroup; readonly wires: readonly Id[] }[]
   /** Wires without a group. */
   readonly wires: readonly Id[]
@@ -27,7 +29,7 @@ function followed(doc: SchematicDoc, { nodesOf, partsAt }: Links, wiresAt: Reado
 
 const cache = new WeakMap<SchematicDoc, Partial<Record<Sheet, ReadonlyMap<string, LayerContent>>>>()
 
-/** Parts, groups and wires of every layer, NO_LAYER included, for the view on screen. */
+/** Parts, breadboards, groups and wires of every layer, NO_LAYER included, for the view on screen. */
 export function contentsOf(doc: SchematicDoc, sheet: Sheet): ReadonlyMap<string, LayerContent> {
   const known = cache.get(doc) ?? {}
   const found = known[sheet] ?? list(doc, sheet)
@@ -39,8 +41,21 @@ function list(doc: SchematicDoc, sheet: Sheet): ReadonlyMap<string, LayerContent
   const links = sheet === 'wiring' ? wiredLinks(doc) : drawnLinks(doc)
   const wiresAt = new Map<string, Id[]>()
   for (const [id, nodes] of links.nodesOf) for (const n of nodes) wiresAt.set(n, [...(wiresAt.get(n) ?? []), id])
-  const out = new Map(layerIds(doc).map((id) => [id, { parts: [] as Id[], groups: [] as { group: WireGroup; wires: Id[] }[], wires: [] as Id[] }]))
+  const out = new Map(layerIds(doc).map((id) => [id, { parts: [] as Id[], boards: [] as Id[], groups: [] as { group: WireGroup; wires: Id[] }[], wires: [] as Id[] }]))
   for (const c of Object.values(doc.components)) if (isReal(doc, c)) out.get(layerOf(doc, c.id))!.parts.push(c.id)
+  if (sheet === 'wiring') {
+    // One that follows its parts is listed with them when they agree. It usually carries the whole circuit: no layer.
+    const held = new Map<Id, Set<string>>()
+    for (const [node, ids] of links.partsAt) {
+      if (node.startsWith('@')) continue
+      const board = node.slice(0, node.lastIndexOf('/'))
+      held.set(board, new Set([...(held.get(board) ?? []), ...ids.map((id) => layerOf(doc, id))]))
+    }
+    for (const b of Object.values(doc.wiring.boards)) {
+      const layers = [...(held.get(b.id) ?? [])]
+      out.get(chosenLayer(doc, b) ?? (layers.length === 1 ? layers[0]! : NO_LAYER))!.boards.push(b.id)
+    }
+  }
   const grouped = new Map<Id, Id[]>()
   for (const w of Object.values(sheet === 'wiring' ? doc.wiring.wires : doc.wires)) {
     if (w.group !== undefined && doc.groups.some((g) => g.id === w.group)) grouped.set(w.group, [...(grouped.get(w.group) ?? []), w.id])

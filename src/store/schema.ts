@@ -14,7 +14,7 @@ const component = z.object({
   layer: id.optional(),
   props: z.record(z.string(), z.union([text, z.number(), z.boolean()])),
 })
-/** Layer of a wire: '' is a choice too. */
+/** Layer of a wire or a breadboard: '' is a choice too. */
 const wireLayer = z.string().max(80).optional()
 const wire = z.object({
   id, auto: z.boolean(), layer: wireLayer, group: id.optional(),
@@ -65,7 +65,7 @@ export function parseModule(data: unknown): ModuleDef | null {
 const rot = z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)])
 const wiring = z.object({
   parts: z.record(z.string(), z.object({ pos: point, rot, front: z.boolean().optional() })),
-  boards: z.record(z.string(), z.object({ id, kind: z.enum(['bb400', 'bb170']), pos: point, rot })),
+  boards: z.record(z.string(), z.object({ id, kind: z.enum(['bb400', 'bb170']), pos: point, rot, layer: wireLayer })),
   wires: z.record(z.string(), z.object({ ...wire.shape, color: z.string().regex(/^[a-z]{1,20}$/) })),
 })
 
