@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { defOf, describePart } from '../catalog/index.ts'
-import { addPart, connect, hitTest, inRect, isTangled, moveSelection, moveTogether, settle, snapPart, type Hit, wirePath, withModule } from '../core/commands.ts'
+import { connect, hitTest, inRect, isTangled, moveSelection, moveTogether, settle, type Hit, wirePath } from '../core/commands.ts'
 import { key, rectOf, same, snapPoint } from '../core/geometry.ts'
 import { computeNets, sameNets } from '../core/nets.ts'
 import { withGroups } from '../layers/groups.ts'
@@ -13,7 +13,7 @@ import { normalizeWires } from '../core/wires.ts'
 import { commit, commitMove, editInline, NO_ROOM, openQuickAdd, panBy, seenDoc, select, setDraft, setMode, toScreen, U, useEditor } from '../store/editor.ts'
 import { netVolts, partWords, useSimulation } from '../simulation/readings.ts'
 import { Contacts, Current, Glow, isContact } from '../simulation/SimulationLayer.tsx'
-import { pointer, reachOf, targetAt, toggleContact } from './actions.ts'
+import { handAt, holdOnSheet, pointer, reachOf, targetAt, toggleContact } from './actions.ts'
 import { showCursor, useSheetKeys } from './cursor.ts'
 import { KeyCursor } from './KeyCursor.tsx'
 import { useSheet } from './useSheet.ts'
@@ -72,8 +72,7 @@ export function Canvas() {
   const showGhost = (p: Point) => {
     const s = useEditor.getState()
     if (s.mode.type !== 'place') return
-    const base = withModule(s.doc, s.mode.part.module)
-    const added = addPart(base, snapPart(base, { ...s.mode.part, pos: p }))
+    const added = holdOnSheet(s.doc, s.mode.part, p)
     setDraft(added.doc, added.id)
   }
 
@@ -92,15 +91,15 @@ export function Canvas() {
   const place = (p: Point, again: boolean) => {
     const s = useEditor.getState()
     if (s.mode.type !== 'place') return
-    const base = withModule(s.doc, s.mode.part.module)
-    const added = addPart(base, snapPart(base, { ...s.mode.part, pos: p }))
+    const added = holdOnSheet(s.doc, s.mode.part, p)
     commit(added.doc, again ? [] : [added.id])
     if (!again) useEditor.setState({ mode: { type: 'idle' } })
   }
 
   // Rotating with the keyboard while a part follows the pointer must show at once.
   useEffect(() => {
-    if (mode.type === 'place' && pointer.world) showGhost(pointer.world)
+    // Chosen in the palette: it waits beside it, where the pointer left the sheet, until the pointer comes for it.
+    if (mode.type === 'place') showGhost(handAt())
     // oxlint-disable-next-line react/set-state-in-effect -- W starts a wire without any pointer move: show its first point
     if (mode.type === 'wire' && pointer.world) showWire(pointer.world)
   }, [mode])
@@ -110,7 +109,6 @@ export function Canvas() {
       pointer.world = at(e)
       showGhost(pointer.world)
     },
-    leave: () => setDraft(null),
     drop: (e) => place(at(e), e.shiftKey),
   })
 

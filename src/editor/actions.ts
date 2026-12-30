@@ -1,20 +1,20 @@
-import { defOf, describePart, pinsOf } from '../catalog/index.ts'
+import { boundsOf, defOf, describePart, fieldsOf, pinsOf, textRect } from '../catalog/index.ts'
 import {
   addPart, connect, connectToNewPart, copySelection, clipBounds, deleteSelection, isTangled, mirrorSelection, moveSelection, paste as pasteClip,
   pinNear, rotateSelection, setLabel, settle, snapPart, toggleNoConnect, updateComponent, wireNear, withModule, type Clip,
 } from '../core/commands.ts'
 import type { Issue } from '../checks/issues.ts'
-import { key, rectOf, same, snapPoint } from '../core/geometry.ts'
+import { key, rectOf, rectToSheet, same, snapPoint, union } from '../core/geometry.ts'
 import { parseQuantity } from '../core/units.ts'
 import type { Id, ModuleDef, Point, Rot, SchematicDoc } from '../core/types.ts'
 import { withActions, type Action } from '../simulation/explain.ts'
 import { isClosed } from '../simulation/models.ts'
 import { loadPart } from '../library/library.ts'
-import { commit, commitMove, commitWiring, editInline, NO_ROOM, openQuickAdd, seenDoc, select, setMode, showRect, showSheet, startPlacing, useEditor, type QuickAdd } from '../store/editor.ts'
+import { commit, commitMove, commitWiring, editInline, intoSight, NO_ROOM, openQuickAdd, seenDoc, select, setMode, showRect, showSheet, startPlacing, toWorld, useEditor, type PartToPlace, type QuickAdd } from '../store/editor.ts'
 import { groupWires, leaveGroup, wireOf } from '../layers/groups.ts'
-import { isBoardKind } from '../wiring/boards.ts'
+import { boardRect, isBoardKind } from '../wiring/boards.ts'
 import { addBoard, addToWiring, connectPoints, copyInWiring, deleteFromWiring, setFront, terminalNear, wiringBounds } from '../wiring/edit.ts'
-import { footprintOf, legsOf, plugRotation } from '../wiring/footprints.ts'
+import { coverRect, footprintOf, legsOf, plugRotation } from '../wiring/footprints.ts'
 import { slideInWiring, slideWires, turnInWiring } from '../wiring/moves.ts'
 
 const get = useEditor.getState
@@ -25,6 +25,9 @@ const onWiring = (): boolean => get().sheet === 'wiring'
 
 /** Last known pointer position on the sheet. Kept out of the store: it changes too often to re-render anything. */
 export const pointer: { world: Point | null } = { world: null }
+
+/** Where the pointer was last on the sheet, or the edge of the palette when it has not come yet. */
+export const handAt = (): Point => pointer.world ?? toWorld(get().view, 0, get().size.height / 2)
 
 /** Reach of the pointer, in grid units: constant on screen, but never larger than the space between two pins. The keyboard has no use for precision. */
 export const reachOf = (zoom: number, pixels = 11): number => (get().cursor ? 1.1 : Math.min(pixels / (10 * zoom), 1.1))
@@ -173,8 +176,28 @@ export const addHere = (): void => {
 
 /** Puts a part or a breadboard on the wiring view. */
 interface Chosen { kind: string; value: string; rot?: Rot; module?: ModuleDef }
-export const placeInWiring = (doc: SchematicDoc, part: Chosen, at: Point): { doc: SchematicDoc; id: Id } =>
-  isBoardKind(part.kind) ? addBoard(doc, part.kind, at, part.rot) : addToWiring(withModule(doc, part.module), part, at)
+export function placeInWiring(doc: SchematicDoc, part: Chosen, at: Point): { doc: SchematicDoc; id: Id } {
+  if (isBoardKind(part.kind)) return addBoard(doc, part.kind, at, part.rot)
+  const base = withModule(doc, part.module), footprint = footprintOf(base, part.kind)
+  // A part that plugs in is held by its first leg, to aim at a hole. A large board is held by its middle.
+  const r = rectToSheet(footprint.body, { pos: { x: 0, y: 0 }, rot: part.rot ?? 0, mirror: false })
+  return addToWiring(base, part, footprint.plugs ? at : { x: at.x - (r.x1 + r.x2) / 2, y: at.y - (r.y1 + r.y2) / 2 })
+}
+/** The same for a part in hand, which stays wholly in sight: next to the palette, half of it would be under it. */
+export function holdInWiring(doc: SchematicDoc, part: Chosen, at: Point): { doc: SchematicDoc; id: Id } {
+  const held = placeInWiring(doc, part, at)
+  const board = held.doc.wiring.boards[held.id], c = held.doc.components[held.id]
+  const by = intoSight(board ? boardRect(board) : coverRect(held.doc, c!, held.doc.wiring.parts[held.id]!))
+  return by.x || by.y ? placeInWiring(doc, part, { x: at.x + by.x, y: at.y + by.y }) : held
+}
+/** On the schematic. */
+export function holdOnSheet(doc: SchematicDoc, part: PartToPlace, at: Point): { doc: SchematicDoc; id: Id } {
+  const base = withModule(doc, part.module), hold = (pos: Point) => addPart(base, snapPart(base, { ...part, pos }))
+  const held = hold(at)
+  const c = held.doc.components[held.id]!, { ref, value } = fieldsOf(held.doc, c)
+  const by = intoSight([ref, value].flatMap((f) => (f ? textRect(f) : [])).reduce(union, boundsOf(held.doc, c)))
+  return by.x || by.y ? hold({ x: at.x + by.x, y: at.y + by.y }) : held
+}
 
 /** Result chosen in the search box. */
 export function insert(part: Chosen, box: QuickAdd): void {

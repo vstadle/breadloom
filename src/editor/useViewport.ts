@@ -128,14 +128,14 @@ export const besidePoint = (p: Point, width: number): { left?: number; right?: n
   ({ top: p.y - 34, ...(p.x > width - LABEL_ROOM ? { right: width - p.x + 14 } : { left: p.x + 14 }) })
 
 /** Follows a part picked in the palette, and drops it when the button is released over the sheet. */
-export function usePlacing(svg: RefObject<SVGSVGElement | null>, active: boolean, handlers: { move: (e: PointerEvent) => void; leave: () => void; drop: (e: PointerEvent) => void }) {
+export function usePlacing(svg: RefObject<SVGSVGElement | null>, active: boolean, handlers: { move: (e: PointerEvent) => void; drop: (e: PointerEvent) => void }) {
   const latest = useRef(handlers)
   useEffect(() => { latest.current = handlers })
   useEffect(() => {
     if (!active) return
     // Not under a panel nor an open menu: choosing an export there must not put the part down.
     const inside = (e: PointerEvent) => svg.current!.contains(document.elementFromPoint(e.clientX, e.clientY))
-    const onMove = (e: PointerEvent) => stayed(e) || (inside(e) ? latest.current.move(e) : latest.current.leave())
+    const onMove = (e: PointerEvent) => { if (!stayed(e) && inside(e)) latest.current.move(e) }
     const onUp = (e: PointerEvent) => { if (e.button === 0 && inside(e)) latest.current.drop(e) }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)

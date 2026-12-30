@@ -283,6 +283,20 @@ export const camera = createCamera(() => get().view, (view) => set({ view }))
 const moveView = (to: View): void => (morphing() ? camera.jump : camera.glide)(to)
 
 /** Moves with the hand, or under the fingers. */
+/** Pixels left between a part in hand and the edge of the sheet. */
+const EDGE = 12
+/** Shift that brings a rectangle wholly in sight. None along a side where it is larger than the sheet. */
+export function intoSight(r: Rect): Point {
+  const { view, size } = get()
+  const from = toWorld(view, EDGE, EDGE), to = toWorld(view, size.width - EDGE, size.height - EDGE)
+  // By whole steps of two units, away from the edge: a part goes from hole to hole.
+  const shift = (a: number, b: number, min: number, max: number) => {
+    if (!size.width || b - a > max - min) return 0
+    return a < min ? Math.ceil((min - a) / 2) * 2 : b > max ? -Math.ceil((b - max) / 2) * 2 : 0
+  }
+  return { x: shift(r.x1, r.x2, from.x, to.x), y: shift(r.y1, r.y2, from.y, to.y) }
+}
+
 export const panBy = (dx: number, dy: number): void => camera.pan(dx, dy)
 
 /** Zooms at once while keeping the given screen point still: under the fingers. */

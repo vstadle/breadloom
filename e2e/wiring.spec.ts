@@ -118,6 +118,45 @@ test('shows what is drawn on the schematic, and keeps it wired when parts move',
   expect(problems).toEqual([])
 })
 
+test('shows a part picked in the palette whole, beside it and near any edge', async ({ page }) => {
+  await open(page, false)
+  const sheet = (await page.locator('.canvas').boundingBox())!
+  const inside = async () => {
+    const g = (await page.locator('.canvas .ghost').boundingBox())!
+    expect(g.x).toBeGreaterThanOrEqual(sheet.x)
+    expect(g.y).toBeGreaterThanOrEqual(sheet.y)
+    expect(g.x + g.width).toBeLessThanOrEqual(sheet.x + sheet.width)
+    expect(g.y + g.height).toBeLessThanOrEqual(sheet.y + sheet.height)
+  }
+  const pick = async (name: string) => {
+    // The pointer leaves the sheet by its left edge, on its way to the palette.
+    await page.mouse.move(sheet.x + 200, sheet.y + 400)
+    await page.mouse.move(sheet.x + 4, sheet.y + 420)
+    const tile = page.getByRole('complementary', { name: 'Composants' }).getByRole('button', { name, exact: true }).first()
+    await tile.scrollIntoViewIfNeeded()
+    await tile.click()
+    await inside()
+  }
+  for (const view of ['Câblage', 'Schéma']) {
+    await page.getByRole('button', { name: view, exact: true }).click()
+    for (const name of ['Raspberry Pi', 'Résistance']) {
+      await pick(name)
+      for (const [x, y] of [[3, 300], [sheet.width - 3, 300], [500, 3], [500, sheet.height - 3]] as const) {
+        await page.mouse.move(sheet.x + x, sheet.y + y)
+        await inside()
+      }
+      await page.keyboard.press('Escape')
+    }
+  }
+  // What is shown is what is put down.
+  await pick('Résistance')
+  await page.mouse.move(sheet.x + 3, sheet.y + 300)
+  const ghost = await page.evaluate(() => { const s = window.testHook.useEditor.getState(); return s.draft!.components[s.ghost!]!.pos })
+  await page.mouse.down()
+  await page.mouse.up()
+  expect(await page.evaluate(() => { const { doc, selection } = window.testHook.useEditor.getState(); return doc.components[[...selection][0]!]!.pos })).toEqual(ghost)
+})
+
 test('turns a part without letting the breadboard join its pins', async ({ page }) => {
   await open(page, true)
   await add(page, await screen(page, 0, 0), 'breadboard')

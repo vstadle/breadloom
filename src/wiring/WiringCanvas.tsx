@@ -7,7 +7,7 @@ import { seenOf } from '../layers/seen.ts'
 import { useLeavingOne } from '../motion/lists.ts'
 import { useMotion } from '../motion/motion.ts'
 import { afterPointer, useSheetMotion } from '../motion/sheetMotion.ts'
-import { placeInWiring, pointer, reachOf, targetAt, toggleContact } from '../editor/actions.ts'
+import { handAt, holdInWiring, pointer, reachOf, targetAt, toggleContact } from '../editor/actions.ts'
 import { showCursor, useSheetKeys } from '../editor/cursor.ts'
 import { KeyCursor } from '../editor/KeyCursor.tsx'
 import { useSheet } from '../editor/useSheet.ts'
@@ -77,7 +77,7 @@ export function WiringCanvas() {
   const showGhost = (p: Point) => {
     const s = useEditor.getState()
     if (s.mode.type !== 'place') return
-    const added = placeInWiring(s.doc, s.mode.part, p)
+    const added = holdInWiring(s.doc, s.mode.part, p)
     setDraft(added.doc, added.id)
   }
   const showWire = (p: Point) => {
@@ -91,12 +91,13 @@ export function WiringCanvas() {
   const place = (p: Point, again: boolean) => {
     const s = useEditor.getState()
     if (s.mode.type !== 'place') return
-    const added = placeInWiring(s.doc, s.mode.part, p)
+    const added = holdInWiring(s.doc, s.mode.part, p)
     if (!commitWiring(added.doc, again ? [] : [added.id])) showGhost(p)
     else if (!again) useEditor.setState({ mode: { type: 'idle' } })
   }
   useEffect(() => {
-    if (mode.type === 'place' && pointer.world) showGhost(pointer.world)
+    // Chosen in the palette: it waits beside it, where the pointer left the sheet, until the pointer comes for it.
+    if (mode.type === 'place') showGhost(handAt())
     // oxlint-disable-next-line react/set-state-in-effect -- W starts a wire without any pointer move: show its first point
     if (mode.type === 'wire' && pointer.world) showWire(pointer.world)
   }, [mode])
@@ -105,7 +106,6 @@ export function WiringCanvas() {
       pointer.world = at(e)
       showGhost(pointer.world)
     },
-    leave: () => setDraft(null),
     drop: (e) => place(at(e), e.shiftKey),
   })
 
