@@ -129,7 +129,6 @@ export function TopBar({ storageFailed }: { storageFailed: boolean }) {
   }
   return (
     <header className="top-bar">
-      <img src="/favicon.svg" width={24} height={24} alt="" />
       <input ref={title} className="doc-name" aria-label="Nom du schéma" value={text ?? name} size={Math.max((text ?? name).length, 8)}
         onChange={(e) => setText(e.target.value)} onBlur={rename}
         onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur() }} />

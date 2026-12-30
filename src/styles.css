@@ -50,7 +50,7 @@ h2, h3, p, dl, dd, ul { margin: 0; padding: 0; }
 /* Top bar */
 .top-bar { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; padding: 0 12px; background: var(--bar); color: var(--bar-ink); }
 .top-bar :focus-visible { outline-color: #8fd6c0; }
-.doc-name { min-width: 0; max-width: 40vw; margin-left: 6px; padding: 5px 8px; border: 1px solid transparent; border-radius: 6px; background: none; font-weight: 600; field-sizing: content; }
+.doc-name { min-width: 0; max-width: 40vw; padding: 5px 8px; border: 1px solid transparent; border-radius: 6px; background: none; font-weight: 600; field-sizing: content; }
 .doc-name:hover { border-color: rgb(255 255 255 / 0.25); }
 .doc-name:focus { background: rgb(255 255 255 / 0.1); }
 .bar-button { display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 6px; background: none; }
