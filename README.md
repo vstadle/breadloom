@@ -1,62 +1,78 @@
 # BreadLoom
 
-Éditeur de schémas électriques dans le navigateur (React, TypeScript, SVG). Deux vues du même circuit : « Schéma »
-(symboles normalisés) et « Câblage » (vrais composants sur breadboard). Une modification dans l'une est reportée dans l'autre. Pas de compte ni de serveur : les schémas
-sont enregistrés dans le navigateur. Le bouton « Exporter » donne un PDF A4, une image PNG ou SVG de la vue affichée, et une copie
-de sécurité `.json` qui se rouvre avec « Mes schémas », « Ouvrir un fichier ». Il donne aussi un schéma `.kicad_sch` pour KiCad 8 ou plus récent, symboles inclus. Le circuit est contrôlé en continu : courts-circuits,
-5 V sur une broche 3,3 V, adresses I2C identiques, modules non alimentés… Un clic sur une alerte montre l'endroit, « Ignorer » la fait taire.
-« Simuler » calcule les tensions et les courants en continu et allume les LED : chaque GPIO se règle sur haut, bas ou entrée, et un clic
-actionne les boutons. Les valeurs sont typiques ; les composants sans modèle électrique sont listés. Pour une LED éteinte, le panneau dit pourquoi et propose de l'allumer.
-Des calques séparent un circuit en morceaux, à montrer seuls ou avec le reste en transparence. Des fils groupés se déplacent d'un bloc.
-Pendant la simulation, le courant circule dans les fils, dans son sens et selon sa force. Les animations suivent le réglage du système et se coupent dans l'aide.
-Tout se dessine aussi sans souris (touche `?` pour les raccourcis), et le thème, clair ou sombre, suit celui du système.
+An editor for electronic circuits that runs in the browser (React, TypeScript, SVG). It shows two views of the same circuit:
+the schematic, with standard IEC symbols, and the wiring, with real parts on a breadboard. A change in one is carried over
+to the other.
+
+There is no account and no server: schematics are saved in the browser. The interface is in French.
+
+## Features
+
+- **Two views in sync:** « Schéma » for the symbols, « Câblage » for the breadboard.
+- **Over 2,300 illustrated parts**, plus boards and modules drawn for this project: Raspberry Pi 5 and Pico, ESP32, Arduino
+  Uno, sensors, an OLED screen, a servo…
+- **Circuit checks as you draw:** short circuits, 5 V on a 3.3 V pin, two devices at the same I2C address, modules without
+  power… Click an alert to see where it is, or ignore it for good.
+- **Simulation (« Simuler »):** steady-state voltages and currents. LEDs light up, and the current runs in the wires in its
+  real direction, faster when it is stronger. Set each GPIO to high, low or input, press the buttons, and when a LED stays
+  off, the panel says why and offers to light it. Values are typical ones; parts without an electrical model are listed.
+- **Layers and groups:** show one part of a circuit alone or with the rest faintly behind, and move grouped wires together.
+- **Export (« Exporter »):** A4 PDF, PNG or SVG of the current view, a `.kicad_sch` schematic for KiCad 8 or later with its
+  symbols, and a `.json` backup that can be opened again.
+- **Keyboard only, if you like:** everything can be drawn without a mouse. Press `?` for the shortcuts.
+- **Light and dark themes, and animations,** follow the settings of your system. Animations can be turned off in the help.
+
+## Getting started
 
 ```bash
 pnpm install
 pnpm dev        # http://localhost:5173
 ```
 
-| Commande | Rôle |
+Keep port 5173: browsers store data per address, so your schematics would not show up on another port.
+
+| Command | What it does |
 | :--- | :--- |
-| `pnpm typecheck`, `pnpm lint` | Types et règles de code |
-| `pnpm test` | Tests de calcul ; la simulation est comparée à ngspice, et l'export à KiCad, s'ils sont installés |
-| `pnpm e2e`, `pnpm e2e:firefox` | Tests dans le Chrome ou le Firefox installé |
-| `pnpm build` | Version de production dans `dist/` |
+| `pnpm build`, then `pnpm preview` | Builds the production version in `dist/` and serves it. Animations are smoother than with `pnpm dev` |
+| `pnpm typecheck`, `pnpm lint` | Types and code rules |
+| `pnpm test` | Unit tests. The simulation is compared with ngspice and the export with KiCad, when they are installed |
+| `pnpm e2e`, `pnpm e2e:firefox` | Browser tests, in the Chrome or Firefox installed on your machine |
 
-## Organisation
+## Code layout
 
-- `src/core/` : modèle et calculs, sans React. `nets.ts` est la seule définition de « relié ».
-- `src/catalog/` : composants, dessinés sous forme de données.
-- `src/parts/` : cartes et modules (ESP32, Pico, RC522…), chacun décrit au même endroit avec ses sources.
-- `src/motion/` : animations. Règles et rythmes dans `motion.ts` ; tout est immédiat quand elles sont coupées.
-- `src/editor/`, `src/ui/` : feuille de dessin et interface. `cursor.ts` gère la feuille au clavier.
-- `src/wiring/` : vue Câblage. `footprints.ts` (pattes des vrais composants), `nets.ts` (ce que la plaque et les fils
-  relient), `sync.ts` (accord entre les deux vues), `art.tsx` (dessins).
-- `src/layers/` : calques et groupes de fils (`groups.ts`). `seen.ts` dit ce qui est visible, caché ou transparent ; le circuit, lui, reste entier.
-- `src/checks/issues.ts` : détection d'erreurs, une fonction par famille de règles.
-- `src/simulation/` : tensions et courants. `solver.ts` (calcul), `models.ts` (valeurs des composants), `simulate.ts` (du schéma au calcul).
-- `src/store/` : état, historique, sauvegarde.
-- `src/export/` : fichiers PDF, PNG et SVG. `drawing.tsx` reprend le dessin de l'écran, `page.ts` calcule la page et les crédits.
-  `kicad.ts` écrit le schéma pour KiCad.
-- `src/library/` : recherche dans la bibliothèque, lecture des composants Fritzing (`convert.ts`), import de fichiers `.fzpz`.
-- `src/examples/plantgpt.ts` : nœud capteur Plant-GPT.
+- `src/core/`: model and calculations, without React. `nets.ts` is the only definition of "connected".
+- `src/catalog/`: parts and their symbols, described as data.
+- `src/parts/`: boards and modules (ESP32, Pico, RC522…), each described in one place with its sources.
+- `src/editor/`, `src/ui/`: drawing sheet and interface. `cursor.ts` runs the sheet from the keyboard.
+- `src/wiring/`: breadboard view. `footprints.ts` (legs of the real parts), `nets.ts` (what the breadboard and the wires
+  join), `sync.ts` (keeps both views in agreement), `art.tsx` (drawings).
+- `src/layers/`: layers and groups of wires (`groups.ts`). `seen.ts` tells what is visible, hidden or faint; the circuit
+  itself stays whole.
+- `src/checks/issues.ts`: circuit checks, one function per family of rules.
+- `src/simulation/`: voltages and currents. `solver.ts` (calculation), `models.ts` (electrical values of the parts),
+  `simulate.ts` (from the schematic to the calculation), `explain.ts` (why a LED is off), `flow.ts` (current in each wire).
+- `src/motion/`: animations. The rules and rhythms are in `motion.ts`; everything is immediate when they are turned off.
+- `src/store/`: state, history, saving.
+- `src/export/`: PDF, PNG and SVG files. `drawing.tsx` reuses the drawing of the screen, `page.ts` lays out the page and the
+  credits, `kicad.ts` writes the KiCad schematic.
+- `src/library/`: search in the parts library, reading of Fritzing parts (`convert.ts`), import of `.fzpz` files.
+- `src/examples/plantgpt.ts`: the example that opens first, a plant sensor node.
 
-## Bibliothèque de composants
+## Parts library
 
-`public/library/` contient plus de 2 300 composants illustrés, tirés des bibliothèques Fritzing et Adafruit (licence
-CC BY-SA 3.0, voir `public/library/README.md`). Pour la mettre à jour, télécharge les deux dépôts puis lance :
+`public/library/` holds over 2,300 illustrated parts taken from the Fritzing and Adafruit libraries, under CC BY-SA 3.0 (see
+[`public/library/README.md`](public/library/README.md)). To update it, download both repositories, then run:
 
 ```bash
-node tools/build-library.ts <dossier fritzing-parts> <dossier Fritzing-Library>   # environ 1 minute, avec Chrome
+node tools/build-library.ts <fritzing-parts folder> <Fritzing-Library folder>   # about a minute, needs Chrome
 ```
 
-Les composants de base et les modules de `src/catalog/` sont dessinés pour ce projet et ne dépendent pas de cette licence.
+The basic parts and the modules of `src/catalog/` and `src/parts/` are drawn for this project and are not covered by that
+license.
 
-Les schémas sont rangés par adresse : garde le port 5173, sinon le navigateur ne les retrouve pas.
+## License
 
-## Licence
-
-- Code : licence MIT, voir [`LICENSE`](LICENSE).
-- Police Barlow de `src/export/fonts/` : SIL Open Font License, voir [`OFL.txt`](src/export/fonts/OFL.txt).
-- Dessins de `public/library/` : CC BY-SA 3.0, voir [`public/library/README.md`](public/library/README.md). La licence MIT ne
-  les couvre pas.
+- Code: MIT, see [`LICENSE`](LICENSE).
+- Barlow font in `src/export/fonts/`: SIL Open Font License, see [`OFL.txt`](src/export/fonts/OFL.txt).
+- Drawings in `public/library/`: CC BY-SA 3.0, see [`public/library/README.md`](public/library/README.md). The MIT license
+  does not cover them.

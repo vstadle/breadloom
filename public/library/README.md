@@ -1,14 +1,15 @@
-# Bibliothèque de composants
+# Parts library
 
-Fichiers produits par `tools/build-library.ts` : ne les modifie pas à la main.
+Files made by `tools/build-library.ts`: don't edit them by hand.
 
-Dessins et descriptions adaptés de deux bibliothèques publiées sous licence
-[Creative Commons Attribution - Partage dans les mêmes conditions 3.0](https://creativecommons.org/licenses/by-sa/3.0/) :
+Drawings and descriptions adapted from two libraries published under the
+[Creative Commons Attribution-ShareAlike 3.0](https://creativecommons.org/licenses/by-sa/3.0/) license:
 
-- [Fritzing](https://github.com/fritzing/fritzing-parts), version `27535f2fd02097be9bed229b75aa8e9be282a4a0` ;
+- [Fritzing](https://github.com/fritzing/fritzing-parts), version `27535f2fd02097be9bed229b75aa8e9be282a4a0`;
 - [Adafruit Fritzing Library](https://github.com/adafruit/Fritzing-Library), version `177b43989c4e827ac2f1cb4581ed4ea3efc07ac6`.
 
-Modifications : dessins nettoyés (métadonnées, polices), arrondis, parfois convertis en image ; broches recalées sur une
-grille de 2,54 mm. L'auteur de chaque composant est indiqué dans son fichier `.json` (`real.credit`).
+Changes: drawings cleaned up (metadata, fonts), rounded, sometimes turned into images; pins aligned on a 2.54 mm grid. The
+author of each part is given in its `.json` file (`real.credit`).
 
-Ces fichiers restent sous licence CC BY-SA 3.0, quelle que soit la licence du reste du projet. Les noms et logos des marques appartiennent à leurs propriétaires.
+These files stay under CC BY-SA 3.0, whatever the license of the rest of the project. Brand names and logos belong to their
+owners.
