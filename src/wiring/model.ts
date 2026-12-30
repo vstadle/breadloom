@@ -1,6 +1,7 @@
 import { boundsOf, defOf, findDef, pinsOf } from '../catalog/index.ts'
 import { connect, crosses, without } from '../core/commands.ts'
 import { add, key, onPolyline, overlaps, same, sub, toSheet } from '../core/geometry.ts'
+import { tiedPins } from '../core/nets.ts'
 import { normalizeWires } from '../core/wires.ts'
 import type { Component, Id, Point, SchematicDoc, Wire } from '../core/types.ts'
 import { holeAt } from './boards.ts'
@@ -35,12 +36,19 @@ function holesFor(doc: SchematicDoc, c: Component): Map<string, Point> {
   return holes
 }
 
+/** Net of a pin that is joined to this one inside the part: one more GND goes with the others. */
+function twin(doc: SchematicDoc, pin: string, old: ReadonlyMap<string, string>): string | undefined {
+  const at = pin.indexOf('/'), id = pin.slice(0, at), name = pin.slice(at + 1)
+  const ties = tiedPins(defOf(doc, doc.components[id]!.kind)).find((t) => t.includes(name)) ?? []
+  return ties.map((p) => old.get(`${id}/${p}`)).find((n) => n !== undefined)
+}
+
 /** True when the pins of `after` are joined as they were, and the new ones to nothing. */
 function sameNets(before: SchematicDoc, after: SchematicDoc): boolean {
   const old = wiringNets(before).ofPin
   const forward = new Map<string, string>(), backward = new Map<string, string>()
   for (const [pin, now] of wiringNets(after).ofPin) {
-    const was = old.get(pin) ?? `new:${pin}`
+    const was = old.get(pin) ?? twin(after, pin, old) ?? `new:${pin}`
     if ((forward.get(was) ?? now) !== now || (backward.get(now) ?? was) !== was) return false
     forward.set(was, now)
     backward.set(now, was)
@@ -71,6 +79,10 @@ function changeSymbol(doc: SchematicDoc, id: Id, kind: string): SchematicDoc {
   const again = Object.values(next.wires).filter(inTheWay).map((w) => ({ wire: w, ends: [w.points[0]!, w.points.at(-1)!] as const }))
   // A ground or supply symbol keeps its place beside the pin.
   const symbols = { ...next.components }
+  for (const s of Object.values(symbols)) { // put right on the pin, without a wire
+    const to = defOf(next, s.kind).netName && left.get(key(s.pos))
+    if (to) symbols[s.id] = { ...s, pos: to }
+  }
   for (const { ends } of again) {
     for (const [near, far] of [ends, [ends[1], ends[0]]] as const) {
       const to = left.get(key(near))

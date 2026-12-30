@@ -1,4 +1,5 @@
 import { defOf } from '../catalog/index.ts'
+import { partOf } from '../parts/index.ts'
 import { rectOf, rectToSheet, toSheet, union } from '../core/geometry.ts'
 import { parseQuantity } from '../core/units.ts'
 import type { Component, Point, RealPart, Rect, Rot, SchematicDoc, SymbolDef, WiringPart } from '../core/types.ts'
@@ -82,6 +83,8 @@ function build(doc: Modules, def: SymbolDef): Footprint {
   const { kind } = def
   const real = realPart(doc, kind)
   if (real) return real
+  const made = partOf(kind)
+  if (made) return made.footprint
   if (kind.startsWith('conn:')) {
     const line = row(def.pins.map((p) => p.id))
     return { legs: line, body: box(line[0]!.x - 1, -1, line.at(-1)!.x + 1, 1), plugs: true }

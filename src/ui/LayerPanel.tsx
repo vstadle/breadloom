@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import type { Id, SchematicDoc } from '../core/types.ts'
 import { contentsOf } from '../layers/contents.ts'
@@ -7,8 +7,14 @@ import {
   addLayer, layerIds, levelOf, MAX_LAYER_NAME, movable, NEXT_LEVEL, NO_LAYER, othersLevel, removeLayer, renameLayer, type Level,
 } from '../layers/layers.ts'
 import { chooseLayer, commit, currentLayer, select, setLevel, setOthers, useEditor } from '../store/editor.ts'
+import { useGlide, useNextFrame } from '../motion/lists.ts'
+import { play } from '../motion/motion.ts'
 import { Icon } from './Icon.tsx'
 import { Chevron, DragLabel, LayerItems, Mark, useRowDrag } from './LayerTree.tsx'
+import { fill, Fold, Live, Pill } from './Moving.tsx'
+
+/** A row comes down from the one above, and folds away. */
+const WAYS = { enter: { opacity: 0, translate: '0 -8px' }, leave: { opacity: 0, scale: '1 0.4' } } as const
 
 const STATE: Readonly<Record<Level, string>> = { full: 'visible', faint: 'transparent', hidden: 'caché' }
 const CLICK: Readonly<Record<Level, string>> = { full: 'Cacher', hidden: 'Afficher en transparence', faint: 'Afficher normalement' }
@@ -34,6 +40,17 @@ function NameInput({ label, name, apply, onDone }: { label: string; name: string
   )
 }
 
+/** It blinks from one state to the next. */
+function Eye({ level }: { level: Level }) {
+  const ref = useRef<HTMLSpanElement>(null)
+  const last = useRef(level)
+  useLayoutEffect(() => {
+    if (last.current !== level) play(ref.current!, 'blink', { scale: '1 0.1' }, 'lively')
+    last.current = level
+  }, [level])
+  return <span ref={ref}><Icon name={level === 'hidden' ? 'eyeOff' : 'eye'} size={17} /></span>
+}
+
 /** The layers of the circuit, with what each one holds: what they show, and which one receives the new parts. */
 export function LayerPanel() {
   const doc = useEditor((s) => s.doc)
@@ -53,7 +70,10 @@ export function LayerPanel() {
     return next
   }), [])
 
-  const contents = contentsOf(doc, sheet)
+  // The parts are the same in both views, the wires are not: these are listed a moment after the view has changed.
+  const listed = useNextFrame(sheet)
+  const contents = contentsOf(doc, listed)
+  useGlide(list, useMemo(() => [doc, open, current, renaming], [doc, open, current, renaming]), WAYS)
   const rows = layerIds(doc).map((id) => ({ id, name: doc.layers.find((l) => l.id === id)?.name ?? 'Sans calque', content: contents.get(id)!, level: levelOf(levels, id) }))
     .filter(({ id, content: c }) => id !== NO_LAYER || c.parts.length + c.boards.length + c.groups.length + c.wires.length > 0 || (doc.layers.length > 0 && current === NO_LAYER))
   const others = othersLevel(doc, current, levels)
@@ -87,15 +107,16 @@ export function LayerPanel() {
         <button type="button" className="layer-tool" aria-label="Nouveau calque" title={chosen.length ? 'Nouveau calque avec la sélection' : 'Nouveau calque'} onClick={add}><Icon name="plus" size={16} /></button>
       </div>
       {doc.layers.length === 0 && <p className="note">Sélectionne des composants, puis + pour les ranger dans un calque.</p>}
-      <ul ref={list} className="layers-list">
+      <ul ref={list} className={`layers-list${listed === sheet ? '' : ' stale'}`}>
         {rows.map(({ id, name, content, level }) => {
           const shown = open.has(id)
           const inside = () => [content.parts, content.boards, content.wires, ...content.groups.map((g) => g.wires)].some((ids) => ids.some((i) => selection.has(i)))
           return (
             <li key={id} data-layer={id} className={`${level}${id === current ? ' current' : ''}${over?.layer === id && over.group === null ? ' over' : ''}`} aria-current={id === current || undefined}>
-              <div className="layer-row">
+              <div className="layer-row" data-glide={`layer:${id}`}>
+                {id === current && <span className="row-pill" data-glide="current" aria-hidden="true" />}
                 <Chevron open={shown} name={name} onToggle={() => toggle(id)} />
-                <button type="button" className="layer-tool eye" aria-label={`${name} : ${STATE[level]}`} title={CLICK[level]} onClick={() => setLevel(id, NEXT_LEVEL[level])}><Icon name={level === 'hidden' ? 'eyeOff' : 'eye'} size={17} /></button>
+                <button type="button" className="layer-tool eye" aria-label={`${name} : ${STATE[level]}`} title={CLICK[level]} onClick={() => setLevel(id, NEXT_LEVEL[level])}><Eye level={level} /></button>
                 {renaming === id ? <NameInput label="Nom du calque" name={name} apply={(d, text) => renameLayer(d, id, text)} onDone={() => setRenaming(null)} /> : (
                   <button type="button" className="layer-name" aria-pressed={id === current} title={name}
                     onClick={() => chooseLayer(id)} onDoubleClick={() => { if (id !== NO_LAYER) setRenaming(id) }}>{name}</button>
@@ -107,28 +128,29 @@ export function LayerPanel() {
                     <button type="button" className="layer-tool" aria-label="Supprimer le calque" title="Supprimer le calque (ses composants restent)" onClick={() => drop(id)}><Icon name="trash" size={15} /></button>
                   </>
                 )}
-                <button type="button" className="layer-count" disabled={content.parts.length === 0} aria-label={`Sélectionner les composants de ${name}`} title="Sélectionner ses composants" onClick={() => select(content.parts)}>{content.parts.length}</button>
+                <button type="button" className="layer-count" disabled={content.parts.length === 0} aria-label={`Sélectionner les composants de ${name}`} title="Sélectionner ses composants" onClick={() => select(content.parts)}><Live>{String(content.parts.length)}</Live></button>
               </div>
-              {shown && <LayerItems layer={id} name={name} content={content} tree={{ doc, sheet, selection, open, toggle, over: over?.layer === id ? over.group : null, nameField, rename: setRenaming }} />}
+              <Fold open={shown}><LayerItems layer={id} name={name} content={content} tree={{ doc, sheet: listed, selection, open, toggle, over: over?.layer === id ? over.group : null, nameField, rename: setRenaming }} /></Fold>
             </li>
           )
         })}
       </ul>
-      {rows.length > 1 && (
+      <Fold open={rows.length > 1}>
         <div className="layers-others">
           <span aria-hidden="true">Autres calques</span>
           <div role="group" aria-label="Autres calques">
             {OTHERS.map(([level, label]) => <button key={level} type="button" aria-pressed={others === level} onClick={() => setOthers(level)}>{label}</button>)}
+            <Pill at="[aria-pressed='true']" when={others} />
           </div>
         </div>
-      )}
-      {rows.some((r) => r.level === 'faint') && (
+      </Fold>
+      <Fold open={rows.some((r) => r.level === 'faint')}>
         <label className="layers-faint">
           <span>Opacité</span>
-          <input type="range" min={10} max={70} step={5} aria-label="Opacité des calques transparents" value={Math.round(faintness * 100)} onChange={(e) => useEditor.setState({ faintness: e.target.valueAsNumber / 100 })} />
+          <input type="range" min={10} max={70} step={5} aria-label="Opacité des calques transparents" value={Math.round(faintness * 100)} style={fill((faintness * 100 - 10) / 60)} onChange={(e) => useEditor.setState({ faintness: e.target.valueAsNumber / 100 })} />
           <span className="value">{Math.round(faintness * 100)} %</span>
         </label>
-      )}
+      </Fold>
       <DragLabel />
     </section>
   )

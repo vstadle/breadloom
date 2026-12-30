@@ -1,4 +1,5 @@
 import { memo, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { create } from 'zustand'
 import { describePart } from '../catalog/index.ts'
 import type { Id, Point, SchematicDoc } from '../core/types.ts'
@@ -7,13 +8,17 @@ import { contentsOf, type LayerContent } from '../layers/contents.ts'
 import { addToGroup, ungroup, wireOf } from '../layers/groups.ts'
 import { followerOf, movable, moveToLayer } from '../layers/layers.ts'
 import { commit, select, useEditor, type Sheet } from '../store/editor.ts'
+import { useLeavingOne } from '../motion/lists.ts'
+import { play } from '../motion/motion.ts'
 import { WIRE_COLORS } from '../wiring/colors.ts'
 import { PartThumb } from '../wiring/PartThumb.tsx'
 import { boardWords, wireWords } from '../wiring/words.ts'
 import { Icon } from './Icon.tsx'
+import { Fold } from './Moving.tsx'
 
 /** Selects the items of a row. With Shift or Ctrl, adds them to the selection, or takes them out of it. */
 function pick(e: MouseEvent, ids: readonly Id[]): void {
+  if (outdated(ids)) return
   if (!e.shiftKey && !e.ctrlKey && !e.metaKey) {
     select(ids)
     return
@@ -23,6 +28,13 @@ function pick(e: MouseEvent, ids: readonly Id[]): void {
   for (const id of ids) if (held) next.delete(id)
   else next.add(id)
   select(next)
+}
+
+/** A row of the view that has just been left, the time that the list follows. */
+function outdated(ids: readonly Id[]): boolean {
+  const { doc, sheet } = useEditor.getState()
+  const { wires, boards } = doc.wiring
+  return ids.some((id) => (sheet === 'wiring' ? doc.wires[id] : wires[id] ?? boards[id]))
 }
 
 // ---------------------------------------------------------------------------------------------------- drag and drop
@@ -37,8 +49,12 @@ interface Drag {
   readonly what: string | null
   readonly at: Point
   readonly over: Landing | null
+  /** The drag was given up: the label goes back to the row it came from. */
+  readonly back: boolean
 }
-const STILL: Drag = { what: null, at: { x: 0, y: 0 }, over: null }
+const STILL: Drag = { what: null, at: { x: 0, y: 0 }, over: null, back: false }
+/** From the pointer to the corner of the label. */
+const LABEL = { x: 12, y: 10 }
 export const useRowDrag = create<Drag>()(() => STILL)
 
 function landingAt(p: Point, ids: readonly Id[]): Landing | null {
@@ -71,13 +87,27 @@ const THRESHOLD = 5 // pixels
 /** Near the top and the bottom of the list, the rows scroll by themselves while something is dragged. */
 const EDGE = 26
 
+/** The dragged rows land: they come from the pointer to their new place, which lights up once. */
+function land(list: Element, rows: readonly HTMLElement[], at: Point, next: SchematicDoc, ids: readonly Id[], { layer, group }: Landing): void {
+  for (const row of rows) {
+    const r = row.getBoundingClientRect()
+    row.style.translate = `${at.x + LABEL.x - r.left}px ${at.y + LABEL.y - r.top}px` // useGlide starts from what is seen
+  }
+  flushSync(() => commit(next))
+  for (const row of rows) row.style.translate = ''
+  const landed = [...list.querySelectorAll<HTMLElement>('[data-glide]')].filter((el) => ids.includes(el.dataset.glide!) && !el.closest('[inert]'))
+  const closed = list.querySelector(group === null ? `[data-layer="${CSS.escape(layer)}"] > .layer-row` : `[data-group="${CSS.escape(group)}"] > .tree-row`)
+  for (const el of landed.length ? landed.slice(0, 20) : closed ? [closed] : []) play(el, 'land', { backgroundColor: 'color-mix(in srgb, var(--accent) 45%, transparent)' }, 'base', { duration: 900, easing: 'ease-out' })
+}
+
 /** The button is pressed on a row: follows the pointer from there. Made by hand like in the palette, so that it can be tested in every browser. */
 function lift(e: PointerEvent<HTMLElement>, ids: readonly Id[], name: string): void {
-  if (e.button !== 0) return
-  const list = e.currentTarget.closest('.layers-list')!
+  if (e.button !== 0 || outdated(ids)) return
+  const list = e.currentTarget.closest('.layers-list')!, own = e.currentTarget.closest<HTMLElement>('.tree-row')!
   const start = { x: e.clientX, y: e.clientY }
   let at = start, frame = 0, tried = ''
   let items: readonly Id[] | null = null
+  let rows: readonly HTMLElement[] = []
   const look = () => {
     const over = landingAt(at, items!)
     const place = JSON.stringify(over)
@@ -100,7 +130,9 @@ function lift(e: PointerEvent<HTMLElement>, ids: readonly Id[], name: string): v
       const held = ids.length > 0 && ids.every((id) => selection.has(id))
       // Wires and breadboards follow the parts by themselves, unless one of them is what was taken hold of.
       items = !held ? ids : followerOf(doc, ids[0]!) ? [...selection].filter((id) => doc.components[id] || followerOf(doc, id)) : movable(doc, selection)
-      useRowDrag.setState({ what: items.length > ids.length ? `${items.length} éléments` : name })
+      rows = [...new Set([own, ...[...list.querySelectorAll<HTMLElement>('.tree-row[data-glide]')].filter((r) => items!.includes(r.dataset.glide!))])]
+      for (const r of rows) r.classList.add('lifted')
+      useRowDrag.setState({ what: items.length > ids.length ? `${items.length} éléments` : name, back: false })
       frame = requestAnimationFrame(scroll)
     }
     look()
@@ -111,17 +143,20 @@ function lift(e: PointerEvent<HTMLElement>, ids: readonly Id[], name: string): v
     window.removeEventListener('pointerup', drop)
     window.removeEventListener('pointercancel', end)
     window.removeEventListener('keydown', cancel, true)
-    if (items) useRowDrag.setState(STILL)
+    for (const r of rows) r.classList.remove('lifted')
+    if (items) useRowDrag.setState({ what: null, over: null })
   }
   const drop = () => {
     const over = items && landingAt(at, items)
     const next = over && landed(items!, over)
     end()
-    if (next) commit(next)
+    if (next) land(list, rows, at, next, items!, over)
   }
   const cancel = (k: KeyboardEvent) => {
     if (k.key !== 'Escape' || !items) return
     k.stopPropagation()
+    const home = own.getBoundingClientRect()
+    useRowDrag.setState({ at: { x: home.left - LABEL.x + 18, y: home.top - LABEL.y }, back: true })
     end()
   }
   window.addEventListener('pointermove', move)
@@ -132,8 +167,9 @@ function lift(e: PointerEvent<HTMLElement>, ids: readonly Id[], name: string): v
 
 /** Name of what is dragged, beside the pointer. */
 export function DragLabel() {
-  const { what, at } = useRowDrag()
-  return what !== null && <p className="drag-label" style={{ left: at.x + 12, top: at.y + 10 }}>{what}</p>
+  const { what, at, back } = useRowDrag()
+  const label = useLeavingOne(what, 260)
+  return label && <p className={`drag-label${label.leaving ? ' gone' : ''}${back ? ' back' : ''}`} aria-hidden={label.leaving || undefined} style={{ translate: `${at.x + LABEL.x}px ${at.y + LABEL.y}px` }}>{label.item}</p>
 }
 
 // -------------------------------------------------------------------------------------------------------------- rows
@@ -148,11 +184,12 @@ export function Chevron({ open, name, onToggle }: { open: boolean; name: string;
 export const Mark = () => <span className="holds" title="Contient la sélection" />
 
 /** One line of the tree: a click selects its items, and it can be dragged to another layer. */
-function Row({ ids, name, icon, pressed, children, chevron, mark = false, onRename }: {
-  ids: readonly Id[]; name: string; icon: ReactNode; pressed: boolean; children?: ReactNode; chevron?: ReactNode; mark?: boolean; onRename?: () => void
+function Row({ id, ids, name, icon, pressed, children, chevron, mark = false, onRename }: {
+  /** Its own key in the whole tree. */
+  id: string; ids: readonly Id[]; name: string; icon: ReactNode; pressed: boolean; children?: ReactNode; chevron?: ReactNode; mark?: boolean; onRename?: () => void
 }) {
   return (
-    <div className="tree-row">
+    <div className="tree-row" data-glide={id}>
       {chevron ?? <span className="chevron" />}
       <button type="button" className="tree-name" aria-pressed={pressed} title={name} onPointerDown={(e) => lift(e, ids, name)} onClick={(e) => pick(e, ids)} onDoubleClick={onRename}>{icon}<span>{name}</span></button>
       {mark && <Mark />}
@@ -163,7 +200,7 @@ function Row({ ids, name, icon, pressed, children, chevron, mark = false, onRena
 
 const PartRow = memo(function PartRow({ doc, sheet, id, selected }: { doc: SchematicDoc; sheet: Sheet; id: Id; selected: boolean }) {
   const { kind, value } = doc.components[id]!
-  return <li><Row ids={[id]} name={describePart(doc, id)} pressed={selected} icon={<PartIcon modules={doc.customModules} sheet={sheet} kind={kind} value={value} />} /></li>
+  return <li><Row id={id} ids={[id]} name={describePart(doc, id)} pressed={selected} icon={<PartIcon modules={doc.customModules} sheet={sheet} kind={kind} value={value} />} /></li>
 })
 const PartIcon = memo(function PartIcon({ modules, sheet, kind, value }: { modules: SchematicDoc['customModules']; sheet: Sheet; kind: string; value: string }) {
   const View = sheet === 'wiring' ? PartThumb : Thumb
@@ -171,13 +208,13 @@ const PartIcon = memo(function PartIcon({ modules, sheet, kind, value }: { modul
 })
 
 const BoardRow = memo(function BoardRow({ doc, id, selected }: { doc: SchematicDoc; id: Id; selected: boolean }) {
-  return <li><Row ids={[id]} name={boardWords(doc, id)} pressed={selected} icon={<PartIcon modules={doc.customModules} sheet="wiring" kind={doc.wiring.boards[id]!.kind} value="" />} /></li>
+  return <li className="of-view"><Row id={id} ids={[id]} name={boardWords(doc, id)} pressed={selected} icon={<PartIcon modules={doc.customModules} sheet="wiring" kind={doc.wiring.boards[id]!.kind} value="" />} /></li>
 })
 
 const WireRow = memo(function WireRow({ doc, sheet, id, selected }: { doc: SchematicDoc; sheet: Sheet; id: Id; selected: boolean }) {
   const name = sheet === 'wiring' ? doc.wiring.wires[id]!.color : ''
   const color = name && (WIRE_COLORS[name] ?? WIRE_COLORS.green!)
-  return <li><Row ids={[id]} name={wireWords(doc, sheet, id)} pressed={selected} icon={color ? <i className={`wire-dot ${name}`} style={{ background: color.core, borderColor: color.edge }} /> : <Icon name="wire" size={14} />} /></li>
+  return <li><Row id={id} ids={[id]} name={wireWords(doc, sheet, id)} pressed={selected} icon={color ? <i className={`wire-dot ${name}`} style={{ background: color.core, borderColor: color.edge }} /> : <Icon name="wire" size={14} />} /></li>
 })
 
 export interface TreeState {
@@ -211,9 +248,9 @@ export function LayerItems({ layer, name, content, tree }: { layer: string; name
         const shown = open.has(group.id), field = tree.nameField(group.id, group.name)
         const chevron = <Chevron open={shown} name={group.name} onToggle={() => toggle(group.id)} />
         return (
-          <li key={group.id} data-group={group.id} className={over === group.id ? 'over' : undefined}>
-            {field ? <div className="tree-row">{chevron}{field}</div> : (
-              <Row ids={ids} name={group.name} pressed={all(ids)} mark={mark(ids, shown)} chevron={chevron} icon={<Icon name="bundle" size={14} />} onRename={() => tree.rename(group.id)}>
+          <li key={group.id} data-group={group.id} className={`of-view${over === group.id ? ' over' : ''}`}>
+            {field ? <div className="tree-row" data-glide={group.id}>{chevron}{field}</div> : (
+              <Row id={group.id} ids={ids} name={group.name} pressed={all(ids)} mark={mark(ids, shown)} chevron={chevron} icon={<Icon name="bundle" size={14} />} onRename={() => tree.rename(group.id)}>
                 {all(ids) && (
                   <>
                     <button type="button" className="layer-tool" aria-label="Renommer le groupe" title="Renommer" onClick={() => tree.rename(group.id)}><Icon name="pencil" size={14} /></button>
@@ -223,15 +260,15 @@ export function LayerItems({ layer, name, content, tree }: { layer: string; name
                 <span className="tree-count">{ids.length}</span>
               </Row>
             )}
-            {shown && wires(ids)}
+            <Fold open={shown}>{wires(ids)}</Fold>
           </li>
         )
       })}
       {content.wires.length > 0 && (
-        <li>
-          <Row ids={content.wires} name={`Fils (${content.wires.length})`} pressed={all(content.wires)} mark={mark(content.wires, open.has(rest))} icon={<Icon name="wire" size={14} />}
+        <li className="of-view">
+          <Row id={rest} ids={content.wires} name={`Fils (${content.wires.length})`} pressed={all(content.wires)} mark={mark(content.wires, open.has(rest))} icon={<Icon name="wire" size={14} />}
             chevron={<Chevron open={open.has(rest)} name={`les fils de ${name}`} onToggle={() => toggle(rest)} />} />
-          {open.has(rest) && wires(content.wires)}
+          <Fold open={open.has(rest)}>{wires(content.wires)}</Fold>
         </li>
       )}
     </ul>

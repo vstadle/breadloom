@@ -1,11 +1,15 @@
-import { useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState, type CSSProperties } from 'react'
 import { customItems, displayValue, findDef, searchCatalog, type SearchHit } from '../catalog/index.ts'
 import { insert, insertLabel, withLibraryPart } from '../editor/actions.ts'
 import { Thumb } from '../editor/Thumb.tsx'
 import type { LibraryItem } from '../library/library.ts'
 import { useLibrary } from '../library/useLibrary.ts'
 import { PartThumb } from '../wiring/PartThumb.tsx'
-import { toScreen, useEditor } from '../store/editor.ts'
+import { useGlide } from '../motion/lists.ts'
+import { toScreen, useEditor, type QuickAdd } from '../store/editor.ts'
+import { Pill } from './Moving.tsx'
+
+const WAYS = { enter: { opacity: 0, translate: '0 6px' }, leave: { opacity: 0 } } as const
 
 type Entry = { type: 'part'; hit: SearchHit } | { type: 'label'; name: string } | { type: 'library'; item: LibraryItem }
 
@@ -17,8 +21,8 @@ const HEIGHT = 340
 /** Order of the suggestions when a wire is released in the empty space: what usually ends a wire comes first. */
 const WIRE_FIRST = ['gnd/', 'supply/3V3', 'supply/5V', 'resistor/10k', 'led/rouge', 'capacitor/100n']
 
-export function QuickAddBox() {
-  const box = useEditor((s) => s.quickAdd)!
+/** `leaving`: it is closed, only its way out is still seen. */
+export function QuickAddBox({ box, leaving }: { box: QuickAdd; leaving: boolean }) {
   const view = useEditor((s) => s.view)
   const size = useEditor((s) => s.size)
   const modules = useEditor((s) => s.doc.customModules)
@@ -44,6 +48,9 @@ export function QuickAddBox() {
   }, [query, doc, box.wire, sheet])
   const entries = useMemo((): Entry[] => [...own, ...library.items.slice(0, LIBRARY_SHOWN).map((item): Entry => ({ type: 'library', item }))], [own, library.items])
 
+  const chosen = useMemo(() => [active, entries], [active, entries])
+  useGlide(list, entries, WAYS)
+
   const choose = (e: Entry | undefined) => {
     if (e?.type === 'part') insert({ kind: e.hit.kind, value: e.hit.value }, box)
     else if (e?.type === 'library') void withLibraryPart(e.item.id, (part) => { if (useEditor.getState().quickAdd === box) insert(part, box) })
@@ -59,7 +66,8 @@ export function QuickAddBox() {
   const left = Math.max(8, Math.min(p.x + 14, size.width - WIDTH - 8))
   const top = Math.max(8, Math.min(p.y - 20, size.height - HEIGHT - 8))
   return (
-    <div className="quick-add" style={{ left, top, width: WIDTH, maxHeight: HEIGHT }}>
+    <div className={`quick-add${leaving ? ' closing' : ''}`} inert={leaving} aria-hidden={leaving || undefined}
+      style={{ left, top, width: WIDTH, maxHeight: HEIGHT, '--from': `${p.x - left}px ${p.y - top}px` } as CSSProperties}>
       <input autoFocus type="text" role="combobox" aria-expanded="true" aria-controls="quick-list" aria-activedescendant={`quick-${active}`}
         aria-label={box.wire ? 'Relier ce fil à' : 'Ajouter un composant'}
         placeholder={sheet === 'wiring' ? (box.wire ? 'Relier à…' : 'Ajouter : res 220, led verte, breadboard…') : box.wire ? 'Relier à… ou nommer le fil (SDA)' : 'Ajouter : res 220, led verte, gnd…'}
@@ -75,7 +83,7 @@ export function QuickAddBox() {
         }} />
       <ul id="quick-list" role="listbox" ref={list}>
         {entries.map((e, i) => (
-          <li key={e.type === 'part' ? `${e.hit.item.id}:${e.hit.value}` : e.type === 'library' ? e.item.id : 'label'} id={`quick-${i}`} role="option" aria-selected={i === active}
+          <li key={e.type === 'part' ? `${e.hit.item.id}:${e.hit.value}` : e.type === 'library' ? e.item.id : 'label'} data-glide={e.type === 'part' ? `${e.hit.item.id}:${e.hit.value}` : e.type === 'library' ? e.item.id : 'label'} id={`quick-${i}`} role="option" aria-selected={i === active}
             onPointerMove={() => setActive(i)} onClick={() => choose(e)}>
             {e.type === 'part' ? (
               <>
@@ -93,6 +101,7 @@ export function QuickAddBox() {
           </li>
         ))}
         {entries.length === 0 && <li className="empty">{library.state === 'loading' ? 'Recherche…' : 'Aucun composant ne correspond.'}</li>}
+        <Pill as="li" at="[aria-selected='true']" when={chosen} />
       </ul>
     </div>
   )

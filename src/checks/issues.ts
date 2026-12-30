@@ -2,6 +2,8 @@ import { defOf, fold } from '../catalog/index.ts'
 import { isGroundName, isSupplyName } from '../catalog/module.ts'
 import { key } from '../core/geometry.ts'
 import { computeNets, drawnNets, pinKey, tiedPins, type Net, type Netlist, type NetPin } from '../core/nets.ts'
+import { fieldOf, partOf } from '../parts/index.ts'
+import type { I2cAddress } from '../parts/part.ts'
 import type { Component, Id, NetLabel, PinDef, Point, SchematicDoc, SymbolDef } from '../core/types.ts'
 import { formatQuantity, parseQuantity } from '../core/units.ts'
 import { contactsOf } from '../wiring/nets.ts'
@@ -32,6 +34,7 @@ const inVolts = (v: number): string => formatQuantity(v, 'V')
 
 /** "+3V3" -> 3.3, "-12V" -> -12, "VCC" -> null. The V is required: the pins of many parts are just numbered. */
 export function voltsOf(name: string): number | null {
+  if (/^vbus$/i.test(name.trim())) return 5 // the supply of a USB socket
   const m = /^([+\-−]?)(\d+(?:[.,]\d+)?V|\d+V\d+)$/i.exec(name.trim())
   const volts = m && parseQuantity(m[2]!.toUpperCase())
   return volts === null ? null : m![1] === '-' || m![1] === '−' ? -volts : volts
@@ -301,7 +304,7 @@ function* voltages(x: Circuit): Generator<Issue> {
   }
 }
 
-const isTx = (p: NetPin): boolean => /(^|\s)TX[DO0]?$/i.test(p.pin.name)
+const isTx = (p: NetPin): boolean => /(^|\s)TX[DO0-3]?$/i.test(p.pin.name)
 
 function* outputs(x: Circuit): Generator<Issue> {
   for (const net of x.nets.nets) {
@@ -316,7 +319,7 @@ function* outputs(x: Circuit): Generator<Issue> {
       yield { id: `outputs:${id(out)}`, level: 'error', title: 'Deux sorties reliées ensemble', detail: `${list(out.map(said))} : quand l’une est haute et l’autre basse, elles se court-circuitent. Donne à chacune sa propre entrée.`, pins: refs(out) }
     }
     const tx = net.pins.filter(isTx)
-    if (new Set(tx.map((p) => p.component)).size > 1 && !net.pins.some((p) => /RX[DI0]?$/i.test(p.pin.name))) {
+    if (new Set(tx.map((p) => p.component)).size > 1 && !net.pins.some((p) => /RX[DI0-3]?$/i.test(p.pin.name))) {
       yield { id: `tx:${id(tx)}`, level: 'warning', title: 'TX relié à TX', detail: `${list(tx.map(said))} parlent sur le même fil. Croise les deux fils : le TX de l’un va au RX de l’autre.`, pins: refs(tx) }
     }
     const givers = [...new Map(net.pins.filter((p) => p.pin.type === 'power_out' && !x.def(p.component).netName).map((p) => [p.component, p])).values()]
@@ -330,11 +333,12 @@ function* outputs(x: Circuit): Generator<Issue> {
 }
 
 /** Address of the usual sensors, from where their address pin goes. Left free, it is held low on these boards. */
-const ADDRESSES: Readonly<Record<string, { readonly pin?: string; readonly low: number; readonly high?: number; readonly sda?: number; readonly scl?: number }>> = {
+const ADDRESSES: Readonly<Record<string, I2cAddress>> = {
   bmp280: { low: 0x76 },
   bmp280_6: { pin: 'SDO', low: 0x76, high: 0x77 },
   ads1015: { pin: 'ADDR', low: 0x48, high: 0x49, sda: 0x4a, scl: 0x4b },
   bh1750: { pin: 'ADDR', low: 0x23, high: 0x5c },
+  ...fieldOf('address'),
 }
 const ADDRESS_PIN = /^(ad?[0-2]|addr?|adr|sa0|sdo)$/i
 const hex = (n: number): string => `0x${n.toString(16)}`
@@ -552,6 +556,20 @@ function* looseEnds(x: Circuit): Generator<Issue> {
   }
 }
 
+/** Pins of a board that are brought out but that it needs for itself, like those of the memory of an ESP32. */
+function* reserved(x: Circuit): Generator<Issue> {
+  for (const c of x.parts) {
+    if (!partOf(c.kind)) continue // elsewhere, "NC" only says that the pin leads nowhere
+    const used = x.def(c.id).pins.filter((p) => p.type === 'nc' && x.connected(c.id, p))
+    if (used.length) {
+      yield {
+        id: `reserved:${c.id}`, level: 'error', title: `${list(used.map((p) => p.name))} de ${x.name(c.id)} : ne rien brancher`,
+        detail: 'La carte s’en sert pour sa mémoire. Un fil à cet endroit l’empêche de démarrer : prends une autre broche.', pins: used.map((p) => ({ component: c.id, pin: p.id })),
+      }
+    }
+  }
+}
+
 function* leds(x: Circuit): Generator<Issue> {
   // Current also goes through a pressed button or a transistor.
   const across = new Map<Net, Net[]>()
@@ -604,7 +622,7 @@ export function findIssues(doc: SchematicDoc): readonly Issue[] {
   let issues = cache.get(doc)
   if (!issues) {
     const x = new Circuit(doc)
-    issues = [shorts, voltages, outputs, buses, supplies, looseEnds, leds].flatMap((rule) => [...rule(x)]).sort((a, b) => RANK[a.level] - RANK[b.level])
+    issues = [shorts, voltages, outputs, buses, supplies, looseEnds, leds, reserved].flatMap((rule) => [...rule(x)]).sort((a, b) => RANK[a.level] - RANK[b.level])
     cache.set(doc, issues)
   }
   return issues

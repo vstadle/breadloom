@@ -1,0 +1,155 @@
+/* The top bar, the menus, the dialogs, the messages. Rhythms in tokens.css, rules in motion.ts. */
+
+/* ---------------------------------------------------------------------------------------------------- opening, once */
+
+/* The bar, the columns, then the sheet: all there from the start, and at rest in 650 ms. */
+@keyframes from-above { from { translate: 0 -100%; } }
+@keyframes from-left { from { translate: -48px 0; opacity: 0; } }
+@keyframes from-right { from { translate: 48px 0; opacity: 0; } }
+@keyframes appear { from { opacity: 0; } }
+.top-bar { animation: from-above var(--base) backwards; }
+.palette { animation: from-left var(--base) 50ms backwards; }
+.side { animation: from-right var(--base) 50ms backwards; }
+.sheet { animation: appear 320ms ease-out 110ms backwards; }
+
+/* ---------------------------------------------------------------------------------------------------------- buttons */
+
+/* Every button gives way under the finger and springs back. No weight in the selectors: a rule of its own wins anywhere. */
+:where(button) { transition: scale var(--press), background-color var(--fade), color var(--fade), border-color var(--fade), box-shadow var(--fade), opacity var(--fade); }
+/* The answer to the pointer is immediate, only the way back takes its time. */
+:where(button:hover) { transition: scale var(--press), background-color 40ms, color 40ms, border-color 40ms, box-shadow 40ms, opacity var(--fade); }
+:where(button:active:not(:disabled)) { scale: 0.955; }
+/* The wider the button, the less of it moves. */
+:where(.actions .wide, .new-module, .more, .fix, .menu button, .issue):active:not(:disabled) { scale: 0.98; }
+.bar-button:active:not(:disabled) { scale: 0.9; }
+.bar-button.text:active:not(:disabled) { scale: 0.955; }
+
+/* ------------------------------------------------------------------------------------------------------------ icons */
+
+/* What each one does when it is used: acts.ts. Here is what follows a state. */
+.icon, .icon * { transform-box: fill-box; transform-origin: center; }
+.icon .lid { transform-origin: 0% 100%; transition: rotate var(--quick), translate var(--quick); }
+button:hover > .icon .lid { rotate: -14deg; translate: -0.4px -1.4px; }
+
+/* The arrow of a menu points to what it has opened. */
+.bar-button > [data-icon='down'] { transition: rotate var(--quick); }
+.bar-button:has(+ :popover-open) > [data-icon='down'] { rotate: 180deg; }
+
+/* The triangle becomes the square. */
+[data-icon='play'] path, [data-icon='stop'] path { transition: d var(--quick), rotate var(--base); }
+[data-icon='play'] path { d: path('M7 4.5L19 12L19 12L7 19.5Z'); }
+[data-icon='stop'] path { d: path('M6 6L18 6L18 18L6 18Z'); rotate: 90deg; }
+
+/* The sun rises when the moon goes down. */
+.sky { display: grid; }
+.sky .icon { grid-area: 1 / 1; transition: rotate var(--base), scale var(--base), opacity var(--fade); }
+.sky.light [data-icon='sun'] { rotate: 120deg; scale: 0.3; opacity: 0; }
+.sky.dark [data-icon='moon'] { rotate: -120deg; scale: 0.3; opacity: 0; }
+
+/* A check draws itself: nothing left to correct, or the file is there. */
+@keyframes draw { from { stroke-dashoffset: 24; } }
+.bar-button > [data-icon='check'] path { stroke-dasharray: 24; animation: draw 340ms cubic-bezier(0.3, 0, 0.2, 1) 60ms backwards; }
+
+/* ------------------------------------------------------------------------------------------------------------ top bar */
+
+/* One light behind the chosen view. It slides, and turns around halfway when the choice does. */
+.sheets { position: relative; display: grid; grid-template-columns: 1fr 1fr; }
+.sheets::before { content: ''; position: absolute; inset: 3px 50% 3px 3px; border-radius: 7px; background: light-dark(#fff, #cfe0e4); box-shadow: 0 1px 3px rgb(0 0 0 / 0.25); transition: translate var(--quick); }
+.sheets:has(button:last-child[aria-pressed='true'])::before { translate: 100% 0; }
+.sheets button { position: relative; justify-content: center; }
+/* The words change color when the light has reached them, or has left. */
+.sheets button { transition: scale var(--press), color 70ms ease-out 20ms; }
+.sheets button[aria-pressed='true'] { transition: scale var(--press), color 70ms ease-out 80ms; }
+.sheets button:hover, .sheets button[aria-pressed='true'] { background: none; }
+.sheets button:not([aria-pressed='true']):hover { color: #fff; }
+
+.zoom { overflow: clip; overflow-clip-margin: 2px; }
+.zoom > span { display: inline-block; }
+
+/* The export at work: a light runs under the button until the file is there. */
+@keyframes run { from { translate: -100% 0; } to { translate: 350% 0; } }
+.bar-button.working { position: relative; overflow: clip; opacity: 1; }
+.bar-button.working::after { content: ''; position: absolute; left: 0; bottom: 3px; width: 32%; height: 2px; border-radius: 1px; background: currentColor; animation: run 900ms cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite; }
+
+/* ------------------------------------------------------------------------------------------------------------ menus */
+
+/* A menu grows from its button (see menu.ts) and goes back into it, quicker. */
+.menu {
+  opacity: 0; scale: 0.9; translate: 0 -6px;
+  transition: opacity var(--leave), scale var(--leave), translate var(--leave), display var(--leave) allow-discrete, overlay var(--leave) allow-discrete;
+}
+.menu:popover-open {
+  opacity: 1; scale: 1; translate: 0;
+  transition: opacity 110ms ease-out, scale var(--quick), translate var(--quick), display var(--leave) allow-discrete, overlay var(--leave) allow-discrete;
+}
+@starting-style { .menu:popover-open { opacity: 0; scale: 0.9; translate: 0 -6px; } }
+
+/* Its lines follow, a few milliseconds apart. */
+.menu > button, .menu-list > button, .menu-title, .menu li, .menu .empty, .menu > .note {
+  transition: opacity 160ms ease-out var(--step, 0ms), translate var(--quick) var(--step, 0ms), scale var(--press), background-color 60ms;
+}
+@starting-style { .menu > button, .menu-list > button, .menu-title, .menu li, .menu .empty, .menu > .note { opacity: 0; translate: 0 -7px; } }
+.menu :nth-child(2) { --step: 14ms; } .menu :nth-child(3) { --step: 28ms; } .menu :nth-child(4) { --step: 42ms; }
+.menu :nth-child(5) { --step: 56ms; } .menu :nth-child(6) { --step: 70ms; } .menu :nth-child(n + 7) { --step: 84ms; }
+.menu li.leaving { opacity: 0; translate: 14px 0; transition: opacity var(--leave), translate var(--leave); }
+.menu button > .icon { transition: translate var(--quick); }
+.menu button:hover > .icon { translate: 2px 0; }
+
+/* ---------------------------------------------------------------------------------------------------------- dialogs */
+
+dialog {
+  opacity: 0; scale: 0.94; translate: 0 10px;
+  transition: opacity 170ms ease-in, scale 170ms ease-in, translate 170ms ease-in, display 170ms allow-discrete, overlay 170ms allow-discrete;
+}
+dialog[open] {
+  opacity: 1; scale: 1; translate: 0;
+  transition: opacity 160ms ease-out, scale var(--base), translate var(--base), display 170ms allow-discrete, overlay 170ms allow-discrete;
+}
+dialog::backdrop { opacity: 0; transition: opacity 170ms ease-in, display 170ms allow-discrete, overlay 170ms allow-discrete; }
+dialog[open]::backdrop { opacity: 1; transition: opacity 240ms ease-out, display 170ms allow-discrete, overlay 170ms allow-discrete; }
+@starting-style {
+  dialog[open] { opacity: 0; scale: 0.9; translate: 0 18px; }
+  dialog[open]::backdrop { opacity: 0; }
+}
+.dialog-body > *, .shortcuts > section { transition: opacity 220ms ease-out var(--step, 40ms), translate var(--base) var(--step, 40ms); }
+@starting-style { .dialog-body > *, .shortcuts > section { opacity: 0; translate: 0 12px; } }
+.shortcuts > :nth-child(2) { --step: 65ms; } .shortcuts > :nth-child(3) { --step: 90ms; } .shortcuts > :nth-child(4) { --step: 115ms; } .shortcuts > :nth-child(5) { --step: 140ms; }
+.dialog-body > .switch-row, .dialog-body > .credit { --step: 150ms; }
+
+/* The switch of the animations */
+.switch-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); cursor: pointer; }
+.switch-row span { display: grid; gap: 2px; }
+.switch-row strong { font-weight: 500; }
+.switch-row small { font-size: 13px; color: var(--muted); }
+.switch-row input { flex: none; appearance: none; position: relative; width: 42px; height: 26px; margin: 0; border-radius: 13px; background: light-dark(#8a9ba2, #55686f); cursor: pointer; transition: background-color var(--fade); }
+.switch-row input::before { content: ''; position: absolute; inset: 3px auto 3px 3px; width: 20px; border-radius: 10px; background: #fff; box-shadow: 0 1px 3px rgb(0 0 0 / 0.35); transition: translate var(--quick), width var(--quick); }
+.switch-row input:checked { background: var(--accent); }
+.switch-row input:checked::before { translate: 16px 0; }
+/* Held, the thumb stretches towards where it will go. */
+.switch-row input:active::before { width: 25px; }
+.switch-row input:checked:active::before { translate: 11px 0; }
+
+/* --------------------------------------------------------------------------------------------------------- messages */
+
+/* The old words leave with their bar, over the new one: see useWords in HintBar.tsx. */
+.hint-bar { transition: color var(--fade), border-color var(--fade); }
+.hint-bar > span { display: block; }
+
+/* ------------------------------------------------------------------------------------------------------------ theme */
+
+/* The new theme spreads over the old one, which stays still under it: see theme.ts. */
+.spreading::view-transition-old(root), .spreading::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+.spreading::view-transition { pointer-events: none; }
+
+/* ---------------------------------------------------------------------------------------------------------- reduced */
+
+/* What closes is gone at once, what opens fades in, and nothing travels. */
+:root[data-motion='reduced'] :is(.menu, dialog) { scale: 1; translate: 0; transition: none; }
+:root[data-motion='reduced'] :is(.menu:popover-open, dialog[open]) { transition: opacity var(--fade); }
+:root[data-motion='reduced'] dialog::backdrop { transition: none; }
+:root[data-motion='reduced'] :is(.menu, .menu *, .dialog-body > *, .shortcuts > *) { translate: 0; transition-delay: 0s; }
+:root[data-motion='reduced'] :is(.menu *, .dialog-body > *, .shortcuts > *) { transition-property: background-color; }
+:root[data-motion='reduced'] :where(button):active { scale: 1; }
+@starting-style {
+  :root[data-motion='reduced'] :is(.menu *, .dialog-body > *, .shortcuts > *) { opacity: 1; translate: 0; }
+}

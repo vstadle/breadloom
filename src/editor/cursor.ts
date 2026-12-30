@@ -25,8 +25,9 @@ interface SheetKeys {
 let keys: SheetKeys | null = null
 
 /** Called by the view on screen, to say what the cursor does on it. */
-export function useSheetKeys(handlers: SheetKeys): void {
+export function useSheetKeys(handlers: SheetKeys, active: boolean): void {
   useEffect(() => {
+    if (!active) return
     keys = handlers
     return () => { keys = null }
   })

@@ -8,7 +8,7 @@ import { isClosed, PIN_STATES, wiper } from './models.ts'
 import { simulate, type Simulation } from './simulate.ts'
 
 /** Results for the circuit on screen, or null when the simulation is off. */
-export const useSimulation = (): Simulation | null => useEditor((s) => (s.simulating ? simulate(s.tuned ?? s.doc, s.pressed) : null))
+export const useSimulation = (on = true): Simulation | null => useEditor((s) => (on && s.simulating ? simulate(s.tuned ?? s.doc, s.pressed) : null))
 
 const isLit = (sim: Simulation, { component, color }: Channel): boolean => (sim.lights.get(component)?.[color] ?? 0) > 0
 

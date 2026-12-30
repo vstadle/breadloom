@@ -1,0 +1,65 @@
+/* The parts and the wires, on both sheets. Rhythms in tokens.css, rules in motion.ts, what moves with the document in sheetMotion.ts. */
+
+.passing { pointer-events: none; }
+.passing .component .shape, .passing .component .stub { transition: none; }
+
+.ring { fill: color-mix(in srgb, var(--accent) 6%, transparent); stroke: var(--accent); stroke-width: 2; }
+.sweep { fill: none; stroke: var(--accent); stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
+.ripple { fill: none; stroke: var(--lit); stroke-width: 2.4; }
+.spark { fill: color-mix(in srgb, var(--wire) 25%, transparent); stroke: var(--wire); stroke-width: 2.2; }
+.canvas.wiring .spark { fill: rgb(38 190 110 / 0.3); stroke: var(--lit); }
+
+:root[data-motion='full'] {
+  /* A part held by the pointer casts a shadow, which closes when it is put down. */
+  .component, .part, .board { transition: filter var(--quick); }
+  .component[data-lifted], .part[data-lifted] { filter: drop-shadow(0 7px 6px rgb(0 0 0 / 0.28)); }
+  .board[data-lifted] { filter: drop-shadow(0 5px 7px rgb(0 0 0 / 0.22)); }
+
+  .component .shape, .component .stub, .component .field { transition: stroke var(--fade), fill var(--fade); }
+  .component .field, .net-label text { transform-box: fill-box; transform-origin: center; }
+  .net-label path, .net-label text { transition: fill var(--fade), stroke var(--fade), stroke-width var(--press); }
+  .wire { transition: stroke var(--fade), stroke-width var(--press); }
+  .no-connect { transform-box: fill-box; transform-origin: center; }
+  .no-connect, .junction { transition: stroke var(--fade), fill var(--fade), r var(--press); }
+  .jumper > path, .jumper > circle { transition: stroke var(--fade), fill var(--fade); }
+
+  /* The part about to be put down breathes in when it reaches the sheet. */
+  .component.ghost, .part.ghost, .board.ghost { animation: breathe-in var(--quick); transform-box: fill-box; transform-origin: center; }
+
+  /* Under the pointer. Seen all the time, so small and short. */
+  .pin-target { animation: target-in var(--press); transform-box: fill-box; transform-origin: center; }
+  .pin-target.caught { animation: caught 380ms ease-out; }
+  .pin-lit, .leg-lit { animation: light-up var(--quick) backwards; transform-box: fill-box; transform-origin: center; }
+  .canvas:not(.dragging) .hole-lit { animation: light-up var(--press) backwards; transform-box: fill-box; transform-origin: center; }
+  .halo:not(.selected) { animation: appear var(--fade); }
+  .handle { animation: target-in var(--quick); transform-box: fill-box; transform-origin: center; }
+
+  /* A wire that isn't there yet: it is on its way. */
+  .wire.preview { animation: forward 700ms linear infinite; --step: -10px; }
+  .jumper-preview { animation: forward 900ms linear infinite; --step: -16px; }
+
+  .band { animation: appear 90ms ease-out; transition: opacity var(--leave); }
+  .band.leaving { opacity: 0; }
+
+  .junction, .open-end { animation: knot var(--quick) 90ms backwards; transform-box: fill-box; transform-origin: center; }
+
+  .mark { animation: mark-in var(--lively); transform-box: fill-box; transform-origin: center; }
+}
+/* Two rings around the place an alert is about, once. */
+.mark-ring { fill: none; stroke: var(--warning); stroke-width: 2.4; opacity: 0; pointer-events: none; transform-box: fill-box; transform-origin: center; animation: ring-out 900ms cubic-bezier(0.16, 0.7, 0.3, 1); }
+.mark-ring.r1 { animation-delay: 190ms; }
+
+@keyframes breathe-in { from { scale: 0.82; opacity: 0; } }
+@keyframes target-in { from { scale: 0.35; opacity: 0; } }
+@keyframes caught { from { scale: 0.35; opacity: 0; } 45% { scale: 1.45; } }
+@keyframes light-up { from { scale: 0.2; opacity: 0; } }
+@keyframes appear { from { opacity: 0; } }
+@keyframes forward { to { stroke-dashoffset: var(--step); } }
+@keyframes knot { from { scale: 0; } }
+@keyframes mark-in { from { scale: 1.9; opacity: 0; } }
+@keyframes ring-out { from { scale: 1; opacity: 0.85; } to { scale: 3.4; opacity: 0; } }
+
+/* The parts on their way from one view to the other: see morph.ts. */
+.passage { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.passage > svg { position: absolute; overflow: visible; transform-origin: center; }
+.passage * { transition: none !important; animation: none !important; }

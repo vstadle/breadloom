@@ -5,6 +5,7 @@ import type { Component, Id, SchematicDoc, Wire, WireGroup } from '../core/types
 import { bringToFront, describe, duplicate, groupSelection, labelAt, mirror, remove, renameNet, rotate, setRef, setValue, ungroupSelection } from '../editor/actions.ts'
 import { groupOf, membersOf, renameGroup, wireOf } from '../layers/groups.ts'
 import { chosenLayer, followerOf, layerOf, movable, moveToLayer, NO_LAYER } from '../layers/layers.ts'
+import { modelsOf } from '../parts/index.ts'
 import { commit, select, useEditor } from '../store/editor.ts'
 import { WIRE_COLORS } from '../wiring/colors.ts'
 import { BOARDS } from '../wiring/boards.ts'
@@ -16,6 +17,7 @@ import { boardWords } from '../wiring/words.ts'
 import { netVolts, pinVolts, useSimulation } from '../simulation/readings.ts'
 import type { Simulation } from '../simulation/simulate.ts'
 import { Icon } from './Icon.tsx'
+import { Live, Pill, useTurn } from './Moving.tsx'
 import { Controls, Measures, SimulationPanel } from './SimulationPanel.tsx'
 
 function TextField({ label, value, onApply, hint }: { label: string; value: string; onApply: (v: string) => string | null; hint?: string }) {
@@ -85,6 +87,7 @@ function PinCount({ count, onApply }: { count: number; onApply: (n: number) => v
 function ComponentPanel({ doc, c, nets, sim }: { doc: SchematicDoc; c: Component; nets: Netlist; sim: Simulation | null }) {
   const def = defOf(doc, c.kind)
   const connector = c.kind.startsWith('conn:')
+  const models = modelsOf(c.kind)
   const credit = realPart(doc, c.kind)?.credit
   return (
     <>
@@ -103,9 +106,9 @@ function ComponentPanel({ doc, c, nets, sim }: { doc: SchematicDoc; c: Component
           <PinCount key={c.id} count={def.pins.length} onApply={(n) => setKind(doc, c.id, `conn:${n}`)} />
         </label>
       )}
-      {c.kind.startsWith('bmp280') && (
+      {models.length > 0 && (
         <label className="form-row"><span>Broches</span>
-          <select value={c.kind} onChange={(e) => setKind(doc, c.id, e.target.value)}><option value="bmp280">4 broches</option><option value="bmp280_6">6 broches (CSB, SDO)</option></select>
+          <select value={c.kind} onChange={(e) => setKind(doc, c.id, e.target.value)}>{models.map((m) => <option key={m.kind} value={m.kind}>{m.label}</option>)}</select>
         </label>
       )}
       {!def.netName && (
@@ -114,7 +117,7 @@ function ComponentPanel({ doc, c, nets, sim }: { doc: SchematicDoc; c: Component
             {def.pins.map((p) => {
               const net = nets.nets[nets.ofPin.get(pinKey(c.id, p.id))!]!
               const to = netSummary(net, c.id)
-              return <tr key={p.id}><th scope="row">{p.name}{p.number && p.number !== p.name && p.number !== p.id ? ` (${p.number})` : ''}</th><td className={to ? '' : 'muted'}>{to || 'libre'}</td>{sim && !sim.problem && <td className="volts">{to ? pinVolts(sim, doc, c.id, p.id) : ''}</td>}</tr>
+              return <tr key={`${c.id}/${p.id}`}><th scope="row">{p.name}{p.number && p.number !== p.name && p.number !== p.id ? ` (${p.number})` : ''}</th><td className={to ? '' : 'muted'}>{to || 'libre'}</td>{sim && !sim.problem && <td className="volts">{to && <Live>{pinVolts(sim, doc, c.id, p.id)}</Live>}</td>}</tr>
             })}
           </tbody>
         </table>
@@ -130,8 +133,8 @@ function ComponentPanel({ doc, c, nets, sim }: { doc: SchematicDoc; c: Component
 }
 
 /** Voltage of the selected wire. */
-const Volts = ({ sim, net }: { sim: Simulation | null; net: number | undefined }) =>
-  sim && !sim.problem && <dl className="measures"><div><dt>Tension</dt><dd>{netVolts(sim, net)}</dd></div></dl>
+const Volts = ({ sim, net, of }: { sim: Simulation | null; net: number | undefined; of: Id }) =>
+  sim && !sim.problem && <dl className="measures"><div><dt>Tension</dt><dd><Live key={of}>{netVolts(sim, net)}</Live></dd></div></dl>
 
 function WirePanel({ wire, nets, sim }: { wire: Wire; nets: Netlist; sim: Simulation | null }) {
   const net = nets.nets[nets.ofWire.get(wire.id)!]!
@@ -141,7 +144,7 @@ function WirePanel({ wire, nets, sim }: { wire: Wire; nets: Netlist; sim: Simula
   return (
     <>
       <h2>Fil {net.named ? net.name : ''}</h2>
-      <Volts sim={sim} net={net.index} />
+      <Volts sim={sim} net={net.index} of={wire.id} />
       <TextField key={wire.id} label="Nom du fil" value={labelAt(at)} hint="ex. SDA" onApply={(v) => { renameNet(at, v); return null }} />
       <p className="note">Deux fils qui portent le même nom sont reliés.</p>
       <ul className="net-pins">
@@ -160,12 +163,13 @@ function JumperPanel({ doc, ids, title, sim }: { doc: SchematicDoc; ids: Readonl
   return (
     <>
       <h2>{title}</h2>
-      {legs[0] && <Volts sim={sim} net={computeNets(doc).ofPin.get(pinKey(legs[0].component, legs[0].pin))} />}
+      {legs[0] && <Volts sim={sim} of={wires[0]!.id} net={computeNets(doc).ofPin.get(pinKey(legs[0].component, legs[0].pin))} />}
       <div className="swatches" role="group" aria-label="Couleur du fil">
         {Object.entries(WIRE_COLORS).map(([name, c]) => (
           <button key={name} type="button" title={c.label} aria-label={c.label} aria-pressed={wires.every((w) => w.color === name)}
             style={{ background: c.core, borderColor: c.edge }} onClick={() => commit(recolor(doc, ids, name))} />
         ))}
+        <Pill at="[aria-pressed='true']" when={wires.map((w) => w.color).join()} className="ring" />
       </div>
       {pins.length > 0 && (
         <ul className="net-pins">
@@ -208,9 +212,11 @@ export function Inspector() {
   const wiring = useEditor((s) => s.sheet === 'wiring')
   const nets = useMemo(() => computeNets(doc), [doc])
   const sim = useSimulation()
+  const box = useRef<HTMLElement>(null)
+  useTurn(box, [...selection].join(), selection.size ? 1 : -1)
   if (selection.size === 0) {
     return sim ? <SimulationPanel sim={sim} />
-      : <aside className="inspector" aria-label="Sélection"><p className="note">Clique sur un composant ou un fil pour voir ses réglages.</p></aside>
+      : <aside ref={box} className="inspector" aria-label="Sélection"><p className="note">Clique sur un composant ou un fil pour voir ses réglages.</p></aside>
   }
   const only = selection.size === 1 ? [...selection][0]! : null
   const component = only ? doc.components[only] : undefined
@@ -228,7 +234,7 @@ export function Inspector() {
   const wireTitle = wires.length === 1 ? 'Fil' : group?.name ?? `${wires.length} fils`
   const layered = doc.layers.length ? movable(doc, selection) : []
   return (
-    <aside className="inspector" aria-label="Sélection">
+    <aside ref={box} className="inspector" aria-label="Sélection">
       {component ? <ComponentPanel doc={doc} c={component} nets={nets} sim={sim} />
         : allJumpers ? <JumperPanel doc={doc} ids={selection} title={wireTitle} sim={sim} />
         : board ? <><h2>{boardWords(doc, board.id)}</h2><p className="note">Les cinq trous d’une même colonne sont reliés.{BOARDS[board.kind].rails.length > 0 && ' Les rails + et − le sont sur toute la longueur.'}</p></>

@@ -6,9 +6,12 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>BreadLoom</title>
     <script>
-      // Before anything is drawn, so that a dark page never starts with a white flash. See src/ui/theme.ts.
+      // Before anything is drawn, so that a dark page never starts with a white flash. See src/ui/theme.ts and src/motion/motion.ts.
       let theme = null
       try { theme = localStorage.getItem('theme') } catch { /* storage is blocked */ }
+      let motion = null
+      try { motion = localStorage.getItem('motion') } catch { /* storage is blocked */ }
+      document.documentElement.dataset.motion = motion ?? (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'reduced' : 'full')
       document.documentElement.dataset.theme = theme ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
     </script>
   </head>

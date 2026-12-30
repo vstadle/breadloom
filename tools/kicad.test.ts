@@ -50,7 +50,7 @@ function ourNets(doc: SchematicDoc): string[] {
   return found.sort()
 }
 
-const KINDS = ['resistor', 'potentiometer', 'led', 'led_rgb_ca', 'diode', 'npn', 'nmos', 'switch', 'button', 'battery', 'capacitor', 'conn:5', 'bmp280', 'ads1015', 'yl69', 'rpi', 'uno'] as const
+const KINDS = ['resistor', 'potentiometer', 'led', 'led_rgb_ca', 'diode', 'npn', 'nmos', 'switch', 'button', 'battery', 'capacitor', 'conn:5', 'bmp280', 'ads1015', 'yl69', 'rpi', 'uno', 'esp32_30', 'esp32_38', 'pico', 'rc522', 'oled', 'mq', 'servo'] as const
 const NAMES = ['SDA', 'SCL', 'GND', '3V3', 'A/B', 'D[0..3]', '{A B}', '${VALUE}', '~{RST}', 'a"b\\c', 'fil n°1 é', 'N1', 'N2']
 /** Crowded sheet drawn at random, with the commands of the editor. */
 function randomSheet(seed: number): SchematicDoc {

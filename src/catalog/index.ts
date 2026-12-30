@@ -2,10 +2,11 @@ import type { Component, Dir, PinDef, Point, Rect, Rot, SchematicDoc, SymbolDef 
 import { dirToSheet, rectOf, rectToSheet, toSheet, union } from '../core/geometry.ts'
 import { formatQuantity, parseQuantity } from '../core/units.ts'
 import { moduleSymbol } from './module.ts'
+import { PARTS } from '../parts/index.ts'
 import { MODULES } from './modules.ts'
 import { connectorSymbol, SYMBOLS } from './symbols.ts'
 
-const byKind = new Map<string, SymbolDef>([...SYMBOLS, ...MODULES].map((d) => [d.kind, d]))
+const byKind = new Map<string, SymbolDef>([...SYMBOLS, ...MODULES, ...PARTS.map((p) => p.symbol)].map((d) => [d.kind, d]))
 const customCache = new WeakMap<object, SymbolDef>()
 
 export const MAX_CONNECTOR_PINS = 40
@@ -202,6 +203,7 @@ export const CATALOG: readonly CatalogGroup[] = [
       item('ads1015', 'ADS1015', 'ADS1015', 'ads1115 adc convertisseur analogique i2c'),
       item('yl69', 'YL-69', 'YL-69', 'humidite sol sonde moisture fc-28 capteur'),
       item('bh1750', 'BH1750', 'BH1750', 'lumiere lux gy-302 capteur i2c'),
+      ...PARTS.map(({ symbol, tile }) => item(symbol.kind, tile.label, tile.value, tile.keywords, { ...(tile.hidden && { hidden: true }) })),
     ],
   },
 ]

@@ -8,6 +8,7 @@ de sécurité `.json` qui se rouvre avec « Mes schémas », « Ouvrir un fichie
 « Simuler » calcule les tensions et les courants en continu et allume les LED : chaque GPIO se règle sur haut, bas ou entrée, et un clic
 actionne les boutons. Les valeurs sont typiques ; les composants sans modèle électrique sont listés. Pour une LED éteinte, le panneau dit pourquoi et propose de l'allumer.
 Des calques séparent un circuit en morceaux, à montrer seuls ou avec le reste en transparence. Des fils groupés se déplacent d'un bloc.
+Pendant la simulation, le courant circule dans les fils, dans son sens et selon sa force. Les animations suivent le réglage du système et se coupent dans l'aide.
 Tout se dessine aussi sans souris (touche `?` pour les raccourcis), et le thème, clair ou sombre, suit celui du système.
 
 ```bash
@@ -26,6 +27,8 @@ pnpm dev        # http://localhost:5173
 
 - `src/core/` : modèle et calculs, sans React. `nets.ts` est la seule définition de « relié ».
 - `src/catalog/` : composants, dessinés sous forme de données.
+- `src/parts/` : cartes et modules (ESP32, Pico, RC522…), chacun décrit au même endroit avec ses sources.
+- `src/motion/` : animations. Règles et rythmes dans `motion.ts` ; tout est immédiat quand elles sont coupées.
 - `src/editor/`, `src/ui/` : feuille de dessin et interface. `cursor.ts` gère la feuille au clavier.
 - `src/wiring/` : vue Câblage. `footprints.ts` (pattes des vrais composants), `nets.ts` (ce que la plaque et les fils
   relient), `sync.ts` (accord entre les deux vues), `art.tsx` (dessins).

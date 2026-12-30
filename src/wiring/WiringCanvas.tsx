@@ -4,14 +4,18 @@ import { closestOnPolyline, key, rectOf, same, snapPoint } from '../core/geometr
 import type { Id, Jumper, Point, Rect, SchematicDoc } from '../core/types.ts'
 import { withGroups } from '../layers/groups.ts'
 import { seenOf } from '../layers/seen.ts'
+import { useLeavingOne } from '../motion/lists.ts'
+import { useMotion } from '../motion/motion.ts'
+import { afterPointer, useSheetMotion } from '../motion/sheetMotion.ts'
 import { placeInWiring, pointer, reachOf, targetAt, toggleContact } from '../editor/actions.ts'
 import { showCursor, useSheetKeys } from '../editor/cursor.ts'
 import { KeyCursor } from '../editor/KeyCursor.tsx'
+import { useSheet } from '../editor/useSheet.ts'
 import { besidePoint, stayed, usePlacing, useViewport } from '../editor/useViewport.ts'
 import { commit, commitWiring, editInline, openQuickAdd, panBy, seenDoc, select, setDraft, setMode, toScreen, U, useEditor } from '../store/editor.ts'
 import { partWords, pinVolts, useSimulation } from '../simulation/readings.ts'
 import type { Simulation } from '../simulation/simulate.ts'
-import { Contacts, Glow, isContact } from '../simulation/SimulationLayer.tsx'
+import { Contacts, Current, Glow, isContact } from '../simulation/SimulationLayer.tsx'
 import { stripHoles } from './boards.ts'
 import { bendTogether, connectPoints, hitWiring, inWiringRect, jumperBetween, replug, type WiringHit } from './edit.ts'
 import { currentSeries, dragged, drop, type Series } from './moves.ts'
@@ -48,17 +52,27 @@ function readingOf(sim: Simulation, doc: SchematicDoc, hit: WiringHit): string {
 }
 
 export function WiringCanvas() {
-  const { doc, draft, ghost, selection, view, mode, quickAdd, marks, levels, faintness, size } = useEditor()
+  const { active, doc, draft, ghost, selection, view, mode, quickAdd, marks, levels, faintness, size } = useSheet('wiring')
   const shown = draft ?? doc
   const seen = useMemo(() => seenOf(shown, levels, ghost), [shown, levels, ghost])
   const svg = useRef<SVGSVGElement>(null)
+  const over = useRef<SVGGElement>(null), under = useRef<SVGGElement>(null)
   const gesture = useRef<Gesture | null>(null)
-  const { at, panning, setPanning, spaceHeld } = useViewport(svg)
+  const { at, panning, setPanning, spaceHeld } = useViewport(svg, active)
   const [hover, setHover] = useState<Hover | null>(null)
   const [band, setBand] = useState<Rect | null>(null)
   const [preview, setPreview] = useState<{ points: readonly Point[]; target: Point | null; at: Point } | null>(null)
+  // What the pointer had started ends with the view: this sheet comes back as new.
+  const [last, setLast] = useState(active)
+  if (last !== active) {
+    setLast(active)
+    setHover(null)
+    setBand(null)
+    setPreview(null)
+  }
+  useEffect(() => { if (!active) gesture.current = null }, [active])
   const nets = useMemo(() => wiringNets(shown), [shown])
-  const sim = useSimulation()
+  const sim = useSimulation(active)
 
   const showGhost = (p: Point) => {
     const s = useEditor.getState()
@@ -285,7 +299,11 @@ export function WiringCanvas() {
         else openQuickAdd({ at: p })
       }
     },
-  })
+  }, active)
+
+  useSheetMotion('wiring', seen, shown, over, under, active)
+  const lively = useMotion()
+  const frame = useLeavingOne(band)
 
   // During a gesture the document changes under the pointer: don't light up a net from the previous one.
   const hit = draft || mode.type !== 'idle' ? null : hover?.hit ?? null
@@ -344,6 +362,7 @@ export function WiringCanvas() {
       <>
         {order.back.filter(on).map(part)}
         {Object.values(seen.doc.wiring.wires).filter((w) => on(w.id)).map((w) => <JumperView key={w.id} wire={w} selected={selection.has(w.id)} lit={litNets.has(nets.ofWire.get(w.id)!)} />)}
+        {sim && <Current doc={seen.doc} sim={sim} wiring on={on} />}
         {order.front.filter(on).map(part)}
         {order.plugs.filter(({ wire }) => on(wire.id)).map(({ wire, at }, i) => <PlugView key={`${wire.id}/${i}`} wire={wire} at={at} />)}
         {sim && <><Contacts doc={seen.doc} wiring on={on} /><Glow doc={seen.doc} sim={sim} wiring on={on} /></>}
@@ -353,7 +372,7 @@ export function WiringCanvas() {
 
   return (
     <>
-      <svg ref={svg} className="canvas wiring" style={{ cursor }} tabIndex={0} role="application" aria-label="Feuille de câblage"
+      <svg ref={svg} className={`${active ? 'canvas' : 'waiting'} wiring${draft ? ' dragging' : ''}`} style={{ cursor }} tabIndex={active ? 0 : -1} aria-hidden={!active || undefined} role="application" aria-label="Feuille de câblage"
         onKeyUp={(e) => { if (e.key === 'Tab') showCursor() }}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onDoubleClick={onDoubleClick}
         onPointerCancel={() => { gesture.current = null; setBand(null); setDraft(null); setPanning(false) }}
@@ -366,20 +385,23 @@ export function WiringCanvas() {
         </defs>
         {view.zoom > 0.45 && <rect width="100%" height="100%" fill="url(#wiring-dots)" />}
         <g transform={`translate(${view.x} ${view.y}) scale(${view.zoom})`}>
+          <g ref={under} className="passing" />
           {seen.faint.size > 0 && <g className="faint" opacity={faintness}>{boards(true)}</g>}
           {boards(false)}
-          {litPoints.map((p) => <circle key={key(p)} className="hole-lit" cx={p.x * U} cy={p.y * U} r={6.4} />)}
+          {litPoints.map((p) => <circle key={key(p)} className="hole-lit" style={draft ? undefined : afterPointer(p, hover?.at)} cx={p.x * U} cy={p.y * U} r={6.4} />)}
           {seen.faint.size > 0 && <g className="faint" opacity={faintness}>{drawn(true)}</g>}
           {drawn(false)}
+          <g ref={over} className="passing" />
           {/* Pins that belong to the net under the pointer, above the boards that carry them. */}
-          {[...litNets].flatMap((n) => nets.pinsOf.get(n) ?? []).filter((l) => seen.doc.wiring.parts[l.component]).map((l, i) => <circle key={`${key(l.pos)}/${i}`} className="leg-lit" cx={l.pos.x * U} cy={l.pos.y * U} r={7.5} />)}
+          {[...litNets].flatMap((n) => nets.pinsOf.get(n) ?? []).filter((l) => seen.doc.wiring.parts[l.component]).map((l, i) => <circle key={`${key(l.pos)}/${i}`} className="leg-lit" style={afterPointer(l.pos, hover?.at)} cx={l.pos.x * U} cy={l.pos.y * U} r={7.5} />)}
           {!draft && marks.map((p, i) => <circle key={i} className="mark" cx={p.x * U} cy={p.y * U} r={13} />)}
+          {!draft && lively && marks.flatMap((p) => [0, 1].map((n) => <circle key={`${key(p)}/${n}`} className={`mark-ring r${n}`} cx={p.x * U} cy={p.y * U} r={13} />))}
           {previewPoints && previewPoints.length > 1 && <path className="jumper-preview" d={jumperPathData(previewPoints)} />}
-          {mode.type === 'wire' && preview?.target && <circle className="pin-target" cx={preview.target.x * U} cy={preview.target.y * U} r={9} />}
-          {(hit?.type === 'leg' || hit?.type === 'hole') && <circle className="pin-target" cx={hit.pos.x * U} cy={hit.pos.y * U} r={9} />}
+          {mode.type === 'wire' && preview?.target && <circle key={`to ${key(preview.target)}`} className="pin-target caught" cx={preview.target.x * U} cy={preview.target.y * U} r={9} />}
+          {(hit?.type === 'leg' || hit?.type === 'hole') && <circle key={`at ${key(hit.pos)}`} className="pin-target" cx={hit.pos.x * U} cy={hit.pos.y * U} r={9} />}
           {selectedWire && !band && [selectedWire.points[0]!, selectedWire.points.at(-1)!].map((p, i) => <circle key={i} className="handle" cx={p.x * U} cy={p.y * U} r={6} />)}
-          <KeyCursor />
-          {band && <rect className="band" x={band.x1 * U} y={band.y1 * U} width={(band.x2 - band.x1) * U} height={(band.y2 - band.y1) * U} />}
+          {active && <KeyCursor />}
+          {frame && <rect className={`band${frame.leaving ? ' leaving' : ''}`} x={frame.item.x1 * U} y={frame.item.y1 * U} width={(frame.item.x2 - frame.item.x1) * U} height={(frame.item.y2 - frame.item.y1) * U} rx={3 / view.zoom} />}
         </g>
       </svg>
       {hint && hintPos && <p className="pin-hint" style={besidePoint(hintPos, size.width)}>{hint}</p>}

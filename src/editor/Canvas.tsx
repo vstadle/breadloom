@@ -5,14 +5,18 @@ import { key, rectOf, same, snapPoint } from '../core/geometry.ts'
 import { computeNets, sameNets } from '../core/nets.ts'
 import { withGroups } from '../layers/groups.ts'
 import { seenOf } from '../layers/seen.ts'
+import { useLeavingOne } from '../motion/lists.ts'
+import { useMotion } from '../motion/motion.ts'
+import { afterPointer, useSheetMotion } from '../motion/sheetMotion.ts'
 import type { Id, Point, Rect, SchematicDoc } from '../core/types.ts'
 import { normalizeWires } from '../core/wires.ts'
 import { commit, commitMove, editInline, NO_ROOM, openQuickAdd, panBy, seenDoc, select, setDraft, setMode, toScreen, U, useEditor } from '../store/editor.ts'
 import { netVolts, partWords, useSimulation } from '../simulation/readings.ts'
-import { Contacts, Glow, isContact } from '../simulation/SimulationLayer.tsx'
+import { Contacts, Current, Glow, isContact } from '../simulation/SimulationLayer.tsx'
 import { pointer, reachOf, targetAt, toggleContact } from './actions.ts'
 import { showCursor, useSheetKeys } from './cursor.ts'
 import { KeyCursor } from './KeyCursor.tsx'
+import { useSheet } from './useSheet.ts'
 import { ComponentView } from './SymbolView.tsx'
 import { besidePoint, stayed, useViewport, usePlacing } from './useViewport.ts'
 import { LabelView, pathOf, WireView } from './WireView.tsx'
@@ -43,17 +47,27 @@ function movingSet(doc: SchematicDoc, clicked: Id, selection: ReadonlySet<Id>): 
 }
 
 export function Canvas() {
-  const { doc, draft, ghost, selection, view, mode, quickAdd, marks, levels, faintness, size } = useEditor()
+  const { active, doc, draft, ghost, selection, view, mode, quickAdd, marks, levels, faintness, size } = useSheet('schematic')
   const shown = draft ?? doc
   const nets = useMemo(() => computeNets(shown), [shown])
   const seen = useMemo(() => seenOf(shown, levels, ghost), [shown, levels, ghost])
-  const sim = useSimulation()
+  const sim = useSimulation(active)
   const svg = useRef<SVGSVGElement>(null)
+  const over = useRef<SVGGElement>(null), under = useRef<SVGGElement>(null)
   const gesture = useRef<Gesture | null>(null)
-  const { at, panning, setPanning, spaceHeld } = useViewport(svg)
+  const { at, panning, setPanning, spaceHeld } = useViewport(svg, active)
   const [hover, setHover] = useState<Hover>(NO_HOVER)
   const [band, setBand] = useState<Rect | null>(null)
   const [preview, setPreview] = useState<{ points: readonly Point[]; target: Point | null } | null>(null)
+  // What the pointer had started ends with the view: this sheet comes back as new.
+  const [last, setLast] = useState(active)
+  if (last !== active) {
+    setLast(active)
+    setHover(NO_HOVER)
+    setBand(null)
+    setPreview(null)
+  }
+  useEffect(() => { if (!active) gesture.current = null }, [active])
 
   const showGhost = (p: Point) => {
     const s = useEditor.getState()
@@ -314,10 +328,14 @@ export function Canvas() {
         else openQuickAdd({ at: p })
       }
     },
-  })
+  }, active)
 
   // The wire waits, visible, while its other end is being chosen in the search box.
   const pending = useMemo(() => (quickAdd?.wire ? wirePath(doc, quickAdd.wire.from, snapPoint(quickAdd.at), quickAdd.wire.via) : null), [doc, quickAdd])
+
+  useSheetMotion('schematic', seen, shown, over, under, active)
+  const lively = useMotion()
+  const frame = useLeavingOne(band)
 
   // During a gesture the document changes under the pointer: don't light up a net from the previous one.
   const lit = draft ? null : hover.net
@@ -337,6 +355,7 @@ export function Canvas() {
         {Object.values(seen.doc.wires).filter((w) => on(w.id)).map((w) => (
           <WireView key={w.id} wire={w} selected={selection.has(w.id)} lit={litNet !== undefined && nets.ofWire.get(w.id) === lit} />
         ))}
+        {sim && <Current doc={seen.doc} sim={sim} on={on} />}
         {computeNets(seen.doc).junctions.filter(at).map((p) => (
           <circle key={key(p)} className={`junction${lit !== null && nets.ofPoint.get(key(p)) === lit ? ' lit' : ''}`} cx={p.x * U} cy={p.y * U} r={3.4} />
         ))}
@@ -349,7 +368,7 @@ export function Canvas() {
         {/* From the whole circuit: a wire isn't loose because its neighbour is hidden. */}
         {nets.openWireEnds.filter((p) => seen.rankAt(p) > 0 && at(p)).map((p) => <rect key={key(p)} className="open-end" x={p.x * U - 3} y={p.y * U - 3} width={6} height={6} />)}
         {Object.entries(seen.doc.noConnects).filter(([id]) => on(id)).map(([id, p]) => (
-          <path key={id} className={`no-connect${selection.has(id) ? ' selected' : ''}`} d={`M${p.x * U - 5} ${p.y * U - 5}l10 10m0 -10l-10 10`} />
+          <path key={id} data-id={id} className={`no-connect${selection.has(id) ? ' selected' : ''}`} d={`M${p.x * U - 5} ${p.y * U - 5}l10 10m0 -10l-10 10`} />
         ))}
         {sim && <><Contacts doc={seen.doc} on={on} /><Glow doc={seen.doc} sim={sim} on={on} /></>}
       </>
@@ -358,7 +377,7 @@ export function Canvas() {
 
   return (
     <>
-      <svg ref={svg} className="canvas" style={{ cursor }} tabIndex={0} role="application" aria-label="Feuille du schéma"
+      <svg ref={svg} className={active ? 'canvas' : 'waiting'} style={{ cursor }} tabIndex={active ? 0 : -1} aria-hidden={!active || undefined} role="application" aria-label="Feuille du schéma"
         onKeyUp={(e) => { if (e.key === 'Tab') showCursor() }}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onDoubleClick={onDoubleClick}
         onPointerCancel={() => { gesture.current = null; setBand(null); setDraft(null); setPanning(false) }}
@@ -371,17 +390,20 @@ export function Canvas() {
         </defs>
         {view.zoom > 0.45 && <rect width="100%" height="100%" fill="url(#dots)" />}
         <g transform={`translate(${view.x} ${view.y}) scale(${view.zoom})`}>
+          <g ref={under} className="passing" />
           {seen.faint.size > 0 && <g className="faint" opacity={faintness}>{drawn(true)}</g>}
           {drawn(false)}
+          <g ref={over} className="passing" />
           {/* Pins of the net under the pointer, to see at a glance what is connected. */}
-          {litNet?.pins.filter((p) => seen.doc.components[p.component]).map((p) => <circle key={`${p.component}/${p.pin.id}`} className="pin-lit" cx={p.pos.x * U} cy={p.pos.y * U} r={4.5} />)}
+          {litNet?.pins.filter((p) => seen.doc.components[p.component]).map((p) => <circle key={`${p.component}/${p.pin.id}`} className="pin-lit" style={afterPointer(p.pos, hover.at)} cx={p.pos.x * U} cy={p.pos.y * U} r={4.5} />)}
           {!draft && marks.map((p, i) => <circle key={i} className="mark" cx={p.x * U} cy={p.y * U} r={11} />)}
-          {(hover.pin && !draft) && <circle className="pin-target" cx={hover.pin.x * U} cy={hover.pin.y * U} r={7} />}
+          {!draft && lively && marks.flatMap((p) => [0, 1].map((n) => <circle key={`${key(p)}/${n}`} className={`mark-ring r${n}`} cx={p.x * U} cy={p.y * U} r={11} />))}
+          {(hover.pin && !draft) && <circle key={`at ${key(hover.pin)}`} className="pin-target" cx={hover.pin.x * U} cy={hover.pin.y * U} r={7} />}
           {pending && pending.length > 1 && <path className="wire preview" d={pathOf(pending)} />}
           {mode.type === 'wire' && preview && preview.points.length > 1 && <path className="wire preview" d={pathOf(preview.points)} />}
-          {mode.type === 'wire' && preview?.target && <circle className="pin-target" cx={preview.target.x * U} cy={preview.target.y * U} r={7} />}
-          <KeyCursor />
-          {band && <rect className="band" x={band.x1 * U} y={band.y1 * U} width={(band.x2 - band.x1) * U} height={(band.y2 - band.y1) * U} />}
+          {mode.type === 'wire' && preview?.target && <circle key={`to ${key(preview.target)}`} className="pin-target caught" cx={preview.target.x * U} cy={preview.target.y * U} r={7} />}
+          {active && <KeyCursor />}
+          {frame && <rect className={`band${frame.leaving ? ' leaving' : ''}`} x={frame.item.x1 * U} y={frame.item.y1 * U} width={(frame.item.x2 - frame.item.x1) * U} height={(frame.item.y2 - frame.item.y1) * U} rx={3 / view.zoom} />}
         </g>
       </svg>
       {reading && <p className="pin-hint" style={besidePoint(toScreen(view, hover.at), size.width)}>{reading}</p>}

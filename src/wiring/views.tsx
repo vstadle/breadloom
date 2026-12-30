@@ -64,4 +64,4 @@ export const BoardView = memo(function BoardView({ board: b, selected = false, g
 
 /** End of a wire attached to a pin that is drawn above it. */
 export const PlugView = ({ wire, at }: { wire: Jumper; at: Point }) =>
-  <circle cx={at.x * U} cy={at.y * U} r={3.6} fill={WIRE_COLORS[wire.color]?.core} stroke={WIRE_COLORS[wire.color]?.edge} strokeWidth={1.4} pointerEvents="none" />
+  <circle data-plug={wire.id} cx={at.x * U} cy={at.y * U} r={3.6} fill={WIRE_COLORS[wire.color]?.core} stroke={WIRE_COLORS[wire.color]?.edge} strokeWidth={1.4} pointerEvents="none" />

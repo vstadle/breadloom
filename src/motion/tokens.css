@@ -1,0 +1,25 @@
+/* The rhythms of motion.ts, for the style sheets: "transition: scale var(--press)". A test keeps both the same. */
+:root {
+  --press: 233ms linear(0, 0.0282, 0.0983, 0.1925, 0.2979, 0.4052, 0.508, 0.6024, 0.6863, 0.7587, 0.8197, 0.8698, 0.91, 0.9415, 0.9656, 0.9835, 0.9963, 1.005, 1.0105, 1.0136, 1.015, 1.0151, 1.0144, 1.0131, 1.0116, 1.01, 1.0084, 1.0069, 1.0055, 1.0043, 1.0033, 1.0024, 1);
+  --quick: 350ms linear(0, 0.0261, 0.0904, 0.1765, 0.2724, 0.3701, 0.4642, 0.5514, 0.6298, 0.6987, 0.7581, 0.8085, 0.8505, 0.885, 0.9131, 0.9355, 0.9532, 0.967, 0.9775, 0.9855, 0.9913, 0.9955, 0.9985, 1.0005, 1.0018, 1.0025, 1.0029, 1.003, 1.0029, 1.0027, 1.0024, 1.0021, 1);
+  --base: 542ms linear(0, 0.0279, 0.0972, 0.19, 0.2937, 0.3989, 0.4998, 0.5926, 0.6751, 0.7465, 0.8069, 0.8568, 0.8973, 0.9293, 0.9542, 0.973, 0.9868, 0.9966, 1.0032, 1.0075, 1.0099, 1.0109, 1.0111, 1.0106, 1.0097, 1.0086, 1.0074, 1.0063, 1.0052, 1.0042, 1.0033, 1.0026, 1);
+  --lively: 708ms linear(0, 0.0418, 0.1457, 0.2837, 0.4342, 0.5812, 0.7145, 0.8277, 0.9185, 0.9868, 1.0344, 1.0641, 1.0794, 1.0835, 1.0798, 1.071, 1.0594, 1.0468, 1.0345, 1.0235, 1.0141, 1.0066, 1.0009, 0.997, 0.9946, 0.9933, 0.993, 0.9934, 0.9941, 0.9951, 0.9961, 0.9972, 1);
+  --scene: 808ms linear(0, 0.0294, 0.0991, 0.1888, 0.2854, 0.381, 0.4707, 0.5521, 0.6243, 0.6871, 0.741, 0.7868, 0.8252, 0.8573, 0.884, 0.9059, 0.9239, 0.9387, 0.9506, 0.9604, 0.9682, 0.9746, 0.9797, 0.9838, 0.9871, 0.9898, 0.9919, 0.9935, 0.9949, 0.9959, 0.9968, 0.9975, 1);
+  /* Leaving is quicker than arriving, and needs no spring: attention is already elsewhere. */
+  --leave: 130ms cubic-bezier(0.4, 0, 1, 1);
+  /* Colors and opacity. */
+  --fade: 180ms ease-out;
+}
+
+/* Reduced motion: things change by a short fade or at once, and nothing moves by itself. */
+:root[data-motion='reduced'] {
+  --press: 0s; --quick: 0s; --base: 0s; --lively: 0s; --scene: 0s;
+  --leave: 90ms linear;
+  --fade: 90ms linear;
+}
+:root[data-motion='reduced'] *, :root[data-motion='reduced'] *::before, :root[data-motion='reduced'] *::after, :root[data-motion='reduced'] ::backdrop {
+  animation-iteration-count: 1 !important;
+  animation-duration: 1ms !important;
+  animation-delay: 0s !important;
+  scroll-behavior: auto !important;
+}

@@ -1,0 +1,175 @@
+/* The two columns, the boxes over the sheet. Rhythms in tokens.css, rules in motion.ts. */
+
+/* What slides from one chosen item to the next (Pill, in ui/Moving.tsx). Behind the items, over the background of the box. */
+.pill { position: absolute; left: 0; top: 0; z-index: -1; margin: 0; padding: 0; border-radius: 6px; background: var(--accent-soft); opacity: 0; list-style: none; pointer-events: none; transition: translate var(--quick), width var(--quick), height var(--quick), opacity var(--fade); }
+.pill.on { opacity: 1; }
+
+/* What opens and closes by its height (Fold). A small panel only: the rest of the application never moves with it. */
+.fold { display: grid; grid-template-rows: 1fr; min-width: 0; transition: grid-template-rows var(--quick), opacity var(--fade); }
+.fold > div { min-width: 0; min-height: 0; overflow: visible clip; overflow-clip-margin: 3px; } /* room for a focus ring */
+.fold.closing { grid-template-rows: 0fr; opacity: 0; transition-duration: 300ms, 130ms; }
+@starting-style { .fold { grid-template-rows: 0fr; opacity: 0; } }
+
+/* Rows that were removed, on their way out (useGlide). */
+.ghosts { position: static; margin: 0; padding: 0; pointer-events: none; }
+.ghosts > * { transform-origin: 50% 0; }
+
+/* -------------------------------------------------------------------------------------------------------- palette */
+.palette-scroll { position: relative; }
+/* The shelf of the other view. It keeps the layout it was given once, so that it can be shown without any work; as long as
+   it is aside, nothing of it is drawn, reached or read out. Same width as in its place, or that layout would be lost. */
+.shelf.off { position: absolute; top: 0; left: 12px; right: 12px; height: 0; content-visibility: hidden; }
+.shelf.laid-out { content-visibility: visible; overflow: clip; }
+.shelf.in { animation: shelf-in 160ms ease-out; }
+@keyframes shelf-in { from { opacity: 0; } }
+.search { transition: border-color var(--fade), box-shadow var(--fade); }
+.search:focus-within { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.search .icon { transition: scale var(--lively), color var(--fade); }
+.search:focus-within .icon { scale: 1.12; color: var(--accent); }
+
+.tile { transition: background-color var(--fade), border-color var(--fade); }
+.tile .thumb { transition: translate var(--quick), scale var(--quick), filter var(--fade); }
+.tile > span { transition: translate var(--quick); }
+.tile:hover .thumb { translate: 0 -2px; scale: 1.08; }
+/* In hand: it stays off the shelf until it is put down. */
+.tile[aria-pressed='true'] .thumb { translate: 0 -4px; scale: 1.12; filter: drop-shadow(0 4px 4px light-dark(rgb(18 48 59 / 0.28), rgb(0 0 0 / 0.55))); }
+.tile:active .thumb { translate: 0 0; scale: 0.9; filter: none; transition: translate var(--press), scale var(--press), filter var(--fade); }
+
+.forget { opacity: 0; scale: 0.6; transition: opacity var(--fade), scale var(--press), color var(--fade); }
+.slot:hover .forget, .slot:focus-within .forget { opacity: 1; scale: 1; }
+.new-module, .more { transition: border-color var(--fade), color var(--fade), background-color var(--fade); }
+
+/* Where the results are about to be. Still: the wait is short, and nothing should blink. */
+.tile-wait { height: 74px; border-radius: 8px; background: var(--sheet); transition: opacity 300ms ease-out; }
+.tile-wait:nth-child(2n) { transition-delay: 40ms; }
+.tile-wait:nth-child(3n) { transition-delay: 80ms; }
+.tile-wait:nth-child(n + 4) { opacity: 0.6; }
+@starting-style { .tile-wait, .tile-wait:nth-child(n + 4) { opacity: 0; } }
+
+/* --------------------------------------------------------------------------------------------- boxes over the sheet */
+.quick-add { transform-origin: var(--from, 0 0); transition: scale var(--quick), opacity var(--fade); }
+.quick-add.closing { scale: 0.7; opacity: 0; transition: scale var(--leave), opacity var(--leave); }
+.quick-add ul { position: relative; isolation: isolate; }
+.quick-add li.pill { display: block; }
+.quick-add .thumb { transition: scale var(--press); }
+.quick-add li[aria-selected='true'] .thumb { scale: 1.12; }
+.quick-add li:active .thumb { scale: 0.92; }
+
+.inline-edit { transform-origin: 12px 50%; transition: scale var(--quick), opacity var(--fade); }
+.inline-edit.closing { opacity: 0; transition: opacity var(--leave); }
+.inline-edit.choices { isolation: isolate; }
+.inline-edit input { transition: border-color var(--fade); }
+.inline-edit p { transform-origin: 14px 0; transition: scale var(--lively), opacity var(--fade); }
+@starting-style {
+  .quick-add { scale: 0.55; opacity: 0; }
+  .inline-edit { scale: 0.7; opacity: 0; }
+  .inline-edit p { scale: 0.7; opacity: 0; }
+}
+:root[data-motion='reduced'] :is(.quick-add.closing, .inline-edit) { scale: none; }
+
+/* ------------------------------------------------------------------------------------------------ fields, inspector */
+/* What slides in from the side must not bring a scroll bar with it. */
+.inspector, .inspector table { overflow-x: hidden; }
+/* A ring that grows around the field, instead of an outline that is suddenly there. */
+.form-row :is(input, select, textarea), .control select { transition: border-color var(--fade), box-shadow var(--quick); }
+.form-row :is(input, select, textarea):focus-visible, .control select:focus-visible { border-color: var(--accent); outline: none; box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 38%, transparent); }
+.form-row input[aria-invalid='true']:focus-visible { border-color: var(--danger); box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 32%, transparent); }
+.form-row > span { transition: color var(--fade); }
+.form-row:focus-within > span { color: var(--accent); }
+.form-row em { transition: translate var(--quick), opacity var(--fade); }
+
+.swatches { position: relative; isolation: isolate; }
+.swatches button { transition: scale var(--press); }
+.swatches button:hover { scale: 1.12; }
+.swatches button:active { scale: 0.9; }
+/* The ring goes around the color, not behind it. */
+.pill.ring { z-index: 1; border-radius: 50%; background: none; outline: 2px solid var(--accent); outline-offset: 2px; transition: translate var(--lively), opacity var(--fade); }
+
+.live { border-radius: 3px; }
+.net-pins button { transition: translate var(--press); }
+.net-pins button:hover { translate: 2px 0; }
+.problem { transition: translate var(--quick), opacity var(--fade); }
+@starting-style {
+  .form-row em { translate: 0 -5px; opacity: 0; }
+  p.problem { translate: 0 -8px; opacity: 0; }
+}
+
+/* Lists that open under a title. Where the browser can't animate to the height of the content, they fade in. */
+.inspector { interpolate-size: allow-keywords; }
+.inspector details::details-content { height: 0; overflow: clip; opacity: 0; transition: height var(--quick), opacity var(--fade), content-visibility 300ms allow-discrete; }
+.inspector details[open]::details-content { height: auto; opacity: 1; }
+
+/* ----------------------------------------------------------------------------------------------------- simulation */
+/* Each warning brings its own space, so that the last pixel of a closing one doesn't jump. */
+.warnings { display: grid; margin-bottom: -10px; }
+.warnings .problem { width: 100%; margin-bottom: 10px; }
+.control button { transition: border-color var(--fade), background-color var(--fade), color var(--fade); }
+.drives { transition: opacity var(--fade); }
+.light p { transition: opacity var(--fade); }
+@starting-style { .drives, .light p { opacity: 0; } }
+
+.led i, .color i { position: relative; transition: background-color 220ms ease-out, box-shadow 320ms ease-out, scale var(--lively); }
+:is(.led, .color) i[data-lit] { scale: 1.1; }
+/* The light spreads once when it comes on. */
+:is(.led, .color) i::after { content: ''; position: absolute; inset: -2px; border-radius: 50%; background: currentColor; opacity: 0; pointer-events: none; }
+:is(.led, .color) i[data-lit]::after { animation: bloom 700ms cubic-bezier(0.2, 0.7, 0.3, 1); }
+@keyframes bloom { from { opacity: 0.75; scale: 0.6; } to { opacity: 0; scale: 3.4; } }
+:root[data-motion='reduced'] :is(.led, .color) i::after { content: none; }
+.color .fold { grid-column: 2 / -1; }
+.fix { transition: box-shadow var(--fade); }
+
+/* Sliders: a thumb that answers to the hand. */
+:is(.control, .layers-faint) input[type='range'] { appearance: none; height: 20px; margin: 0; background: none; cursor: pointer; }
+.control input[type='range']::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--accent) var(--fill, 50%), var(--line) 0); }
+.layers-faint input[type='range']::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--accent) var(--fill, 50%), var(--line) 0); }
+:is(.control, .layers-faint) input[type='range']::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -6px; border: 0; border-radius: 50%; background: var(--accent); box-shadow: 0 1px 3px rgb(0 0 0 / 0.35), 0 0 0 0 color-mix(in srgb, var(--accent) 24%, transparent); transition: scale var(--press), box-shadow var(--quick); }
+:is(.control, .layers-faint) input[type='range']:hover::-webkit-slider-thumb { scale: 1.1; }
+:is(.control, .layers-faint) input[type='range']:active::-webkit-slider-thumb { scale: 1.3; box-shadow: 0 2px 6px rgb(0 0 0 / 0.35), 0 0 0 7px color-mix(in srgb, var(--accent) 22%, transparent); }
+:is(.control, .layers-faint) input[type='range']:focus-visible { outline: none; }
+:is(.control, .layers-faint) input[type='range']:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px var(--panel), 0 0 0 5px var(--accent); }
+:is(.control, .layers-faint) input[type='range']::-moz-range-track { height: 4px; border-radius: 2px; background: var(--line); }
+:is(.control, .layers-faint) input[type='range']::-moz-range-progress { height: 4px; border-radius: 2px; background: var(--accent); }
+:is(.control, .layers-faint) input[type='range']::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--accent); box-shadow: 0 1px 3px rgb(0 0 0 / 0.35), 0 0 0 0 color-mix(in srgb, var(--accent) 24%, transparent); transition: scale var(--press), box-shadow var(--quick); }
+:is(.control, .layers-faint) input[type='range']:hover::-moz-range-thumb { scale: 1.1; }
+:is(.control, .layers-faint) input[type='range']:active::-moz-range-thumb { scale: 1.3; box-shadow: 0 2px 6px rgb(0 0 0 / 0.35), 0 0 0 7px color-mix(in srgb, var(--accent) 22%, transparent); }
+:is(.control, .layers-faint) input[type='range']:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px var(--panel), 0 0 0 5px var(--accent); }
+
+/* --------------------------------------------------------------------------------------------------------- layers */
+.layers-list { position: relative; isolation: isolate; }
+/* The view has just changed, and its wires are not listed yet: those of the other one are not shown, nor clicked (LayerTree.tsx). */
+.tree > .of-view { transition: opacity var(--fade); }
+.layers-list.stale .of-view { opacity: 0; transition: none; }
+/* Hundreds of rows, some with a whole board as icon: only those in sight are worked out. */
+.tree-row { content-visibility: auto; }
+.layer-row { position: relative; }
+/* Behind the current layer. It is one and the same for the eye: useGlide brings it from the last one. */
+.row-pill { position: absolute; inset: 0; z-index: -1; border-radius: 6px; background: var(--accent-soft); }
+.chevron .icon { transition: transform var(--quick); }
+.layer-tool { transition: color var(--fade); }
+.eye > span { display: grid; }
+.eye .icon { stroke-dasharray: 2.6 0; transition: stroke-dasharray var(--quick); }
+.layer-name, .tree-name { transition: color var(--fade); }
+.layers .thumb, .wire-dot { transition: opacity var(--fade), scale var(--press); }
+.tree-name:hover :is(.thumb, .wire-dot) { scale: 1.18; }
+.tree-row { transition: background-color var(--fade), opacity var(--fade); }
+.holds { transition: scale var(--lively); }
+.layers .name-field { transform-origin: 0 50%; transition: scale var(--quick), opacity var(--fade); }
+@starting-style {
+  .holds { scale: 0; }
+  .layers .name-field { scale: 0.82 0.9; opacity: 0; }
+}
+
+/* A row in the hand: its place stays marked, the label follows the pointer, and the layer below makes room. */
+.tree-row.lifted { opacity: 0.35; }
+.layers li { transition: background-color var(--fade), box-shadow var(--fade); }
+:root[data-motion='full'] .layers li:is([data-layer], [data-group])::after { content: ''; display: block; height: 0; margin: 0 6px; border-radius: 6px; background: color-mix(in srgb, var(--accent) 14%, transparent); opacity: 0; transition: height var(--quick), margin var(--quick), opacity var(--fade); }
+:root[data-motion='full'] .layers li.over::after { height: 22px; margin-bottom: 4px; opacity: 1; }
+.drag-label { rotate: -2.5deg; transform-origin: 0 0; box-shadow: 0 10px 24px light-dark(rgb(18 48 59 / 0.3), rgb(0 0 0 / 0.6)); transition: scale var(--lively), rotate var(--lively), opacity var(--fade), box-shadow var(--fade); }
+.drag-label.gone { opacity: 0; scale: 0.9; transition: opacity var(--leave), scale var(--leave); }
+/* Given up: it goes back to its row, and only then disappears. */
+.drag-label.gone.back { rotate: 0deg; scale: 1; box-shadow: none; transition: translate 240ms cubic-bezier(0.3, 0, 0.1, 1), rotate 200ms ease-out, opacity 90ms linear 170ms; }
+@starting-style { .drag-label { scale: 0.86; rotate: 0deg; opacity: 0.4; } }
+:root[data-motion='reduced'] .drag-label { rotate: none; }
+
+.layers-others > div { position: relative; isolation: isolate; }
+.layers-others button { transition: font-weight var(--fade); }

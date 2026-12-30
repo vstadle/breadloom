@@ -5,6 +5,9 @@ import { describePart } from '../catalog/index.ts'
 import { dropEmptyGroups } from '../layers/groups.ts'
 import { ALL_SHOWN, around, joinLayer, layerOf, levelOf, NO_LAYER, othersLevel, type Level, type Levels } from '../layers/layers.ts'
 import { seenOf } from '../layers/seen.ts'
+import { createCamera, NOTCH, zoomed, type View } from '../motion/camera.ts'
+import { beginPassage, fadeSheet, morphing } from '../motion/morph.ts'
+import { SPRINGS, type Spring } from '../motion/motion.ts'
 import { newContacts, selfShorts, wiringBounds } from '../wiring/edit.ts'
 import { syncViews, type Sheet } from '../wiring/sync.ts'
 
@@ -17,11 +20,7 @@ export const MAX_ZOOM = 5
 /** Strip at the bottom of the sheet covered by the hint line. */
 const HINT_HEIGHT = 52
 
-export interface View {
-  readonly x: number
-  readonly y: number
-  readonly zoom: number
-}
+export type { View }
 
 export interface PartToPlace {
   readonly kind: string
@@ -213,8 +212,10 @@ export function showSheet(sheet: Sheet): void {
   if (s.sheet === sheet) return
   // Wires don't exist in the other view; parts do, and stay selected.
   const selection = new Set([...s.selection].filter((id) => s.doc.components[id] && (sheet === 'schematic' || s.doc.wiring.parts[id])))
-  set({ sheet, view: s.otherView ?? s.view, otherView: s.view, selection, cursor: null, mode: IDLE, draft: null, ghost: null, quickAdd: null, inline: null, ...QUIET })
-  if (!s.otherView) fit()
+  beginPassage() // each part will leave from where it is now
+  const left = camera.aimed()
+  camera.stop()
+  set({ sheet, view: s.otherView ?? viewFor(sheet) ?? s.view, otherView: left, selection, cursor: null, mode: IDLE, draft: null, ghost: null, quickAdd: null, inline: null, ...QUIET })
 }
 
 export function undo(): void {
@@ -267,6 +268,7 @@ export function escape(): void {
 export function loadDoc(loaded: SchematicDoc): void {
   const doc = syncViews(null, loaded, 'schematic')
   set({ doc, layer: NO_LAYER, levels: ALL_SHOWN, otherView: null, draft: null, ghost: null, tuned: null, pressed: NONE, simulating: false, past: [], future: [], selection: NONE, cursor: null, mode: IDLE, quickAdd: null, inline: null, ...QUIET })
+  arriving = true
   fit()
 }
 
@@ -275,52 +277,78 @@ export function loadDoc(loaded: SchematicDoc): void {
 export const toWorld = (v: View, sx: number, sy: number): Point => ({ x: (sx - v.x) / (U * v.zoom), y: (sy - v.y) / (U * v.zoom) })
 export const toScreen = (v: View, p: Point): Point => ({ x: p.x * U * v.zoom + v.x, y: p.y * U * v.zoom + v.y })
 
-export const panBy = (dx: number, dy: number): void => set(({ view }) => ({ view: { ...view, x: view.x + dx, y: view.y + dy } }))
+/** Everything that moves the view goes through it. `view` always says what is on screen, even halfway. */
+export const camera = createCamera(() => get().view, (view) => set({ view }))
+/** While the parts go from one view to the other, they head for the final place: the sheet must not move under them. */
+const moveView = (to: View): void => (morphing() ? camera.jump : camera.glide)(to)
 
-/** Zooms while keeping the given screen point still. */
+/** Moves with the hand, or under the fingers. */
+export const panBy = (dx: number, dy: number): void => camera.pan(dx, dy)
+
+/** Zooms at once while keeping the given screen point still: under the fingers. */
 export function zoomAt(sx: number, sy: number, factor: number): void {
-  set(({ view }) => {
-    const zoom = Math.min(Math.max(view.zoom * factor, MIN_ZOOM), MAX_ZOOM)
-    const k = zoom / view.zoom
-    return { view: { zoom, x: sx - (sx - view.x) * k, y: sy - (sy - view.y) * k } }
-  })
+  const { view } = get()
+  camera.jump(zoomed(view, { x: sx, y: sy }, Math.min(Math.max(view.zoom * factor, MIN_ZOOM), MAX_ZOOM)))
+}
+
+/** The same, in one smooth move: for a notch of the wheel, a button or a key. */
+export function zoomToward(sx: number, sy: number, factor: number, spring: Spring = NOTCH): void {
+  camera.turn({ x: sx, y: sy }, factor, [MIN_ZOOM, MAX_ZOOM], spring)
 }
 
 /** Moves the view just enough to show a point. */
 export function reveal(p: Point): void {
-  const { view, size } = get()
+  const { size } = get()
+  const view = camera.aimed()
   const at = toScreen(view, p)
   const shift = (v: number, max: number) => {
     const margin = Math.min(140, max / 3)
     return v < margin ? margin - v : v > max - margin ? max - margin - v : 0
   }
   const dx = shift(at.x, size.width), dy = shift(at.y, size.height)
-  if (dx || dy) panBy(dx, dy)
+  if (dx || dy) moveView({ ...view, x: view.x + dx, y: view.y + dy })
 }
 
 export function zoomCenter(factor: number): void {
   const { size } = get()
-  zoomAt(size.width / 2, size.height / 2, factor)
+  zoomToward(size.width / 2, size.height / 2, factor, { ...SPRINGS.quick, bounce: 0 })
 }
 
-export function showRect(r: Rect, maxZoom = 1.6): void {
+/** View that shows a rectangle as large as it fits. Null as long as the sheet has no size. */
+function viewOn(r: Rect, maxZoom = 1.6): View | null {
   const { size } = get()
-  if (!size.width || !size.height) return
+  if (!size.width || !size.height) return null
   const w = (r.x2 - r.x1 + 6) * U, h = (r.y2 - r.y1 + 6) * U
   const height = size.height - HINT_HEIGHT
   const zoom = Math.min(Math.max(Math.min(size.width / w, height / h), MIN_ZOOM), maxZoom)
-  set({ view: {
-    zoom,
-    x: size.width / 2 - ((r.x1 + r.x2) / 2) * U * zoom,
-    y: height / 2 - ((r.y1 + r.y2) / 2) * U * zoom,
-  } })
+  return { zoom, x: size.width / 2 - ((r.x1 + r.x2) / 2) * U * zoom, y: height / 2 - ((r.y1 + r.y2) / 2) * U * zoom }
 }
 
-function contentRect(): Rect | null {
-  const bounds = get().sheet === 'wiring' ? wiringBounds : docBounds
-  return bounds(seenDoc()) ?? bounds(get().doc)
+export function showRect(r: Rect, maxZoom = 1.6): void {
+  const to = viewOn(r, maxZoom)
+  if (!to) return
+  if (arriving) {
+    arriving = false
+    easeIn(to)
+  } else moveView(to)
 }
+
+/** A schematic was just opened: the first view of it doesn't come from the last one, it comes in. */
+let arriving = true
+/** Comes in with a small zoom and a fade. */
+export function easeIn(to: View = get().view): void {
+  const { size } = get()
+  camera.enter(to, { x: size.width / 2, y: size.height / 2 })
+  fadeSheet()
+}
+
+function contentRect(sheet: Sheet): Rect {
+  const bounds = sheet === 'wiring' ? wiringBounds : docBounds
+  return bounds(seenDoc()) ?? bounds(get().doc) ?? { x1: -30, y1: -20, x2: 30, y2: 20 }
+}
+/** View that shows everything on a sheet, on screen or not. */
+export const viewFor = (sheet: Sheet): View | null => viewOn(contentRect(sheet))
 
 export function fit(): void {
-  showRect(contentRect() ?? { x1: -30, y1: -20, x2: 30, y2: 20 })
+  showRect(contentRect(get().sheet))
 }

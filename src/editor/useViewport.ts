@@ -1,6 +1,8 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { Point } from '../core/types.ts'
-import { panBy, toWorld, useEditor, zoomAt } from '../store/editor.ts'
+import { arriveOnSheet } from '../motion/morph.ts'
+import { camera, toWorld, useEditor, zoomAt, zoomToward } from '../store/editor.ts'
+import { pointer } from './actions.ts'
 
 const last = { x: NaN, y: NaN }
 /**
@@ -17,7 +19,7 @@ export function stayed(e: { clientX: number; clientY: number }): boolean {
 }
 
 /** Size, zoom and panning, shared by the two sheets. */
-export function useViewport(svg: RefObject<SVGSVGElement | null>) {
+export function useViewport(svg: RefObject<SVGSVGElement | null>, active: boolean) {
   const spaceHeld = useRef(false)
   const [panning, setPanning] = useState(false)
 
@@ -28,6 +30,7 @@ export function useViewport(svg: RefObject<SVGSVGElement | null>) {
 
   // Size of the sheet on screen. The first measure also centers the document.
   useEffect(() => {
+    if (!active) return
     const el = svg.current!
     const observer = new ResizeObserver(([entry]) => {
       const { width, height } = entry!.contentRect
@@ -35,7 +38,41 @@ export function useViewport(svg: RefObject<SVGSVGElement | null>) {
     })
     observer.observe(el)
     return () => observer.disconnect()
-  }, [svg])
+  }, [svg, active])
+
+  // The other view was on screen: its parts come to their place on this one.
+  useLayoutEffect(() => { if (active) arriveOnSheet(svg.current!) }, [svg, active])
+
+  // A hand on the sheet stops it where it is, and lets go of it with its speed. Before React hears of the press, so that
+  // the gesture starts from what is on screen.
+  useEffect(() => {
+    if (!active) return
+    const el = svg.current!
+    const release = () => camera.release()
+    el.addEventListener('pointerdown', camera.hold, true)
+    window.addEventListener('pointerup', release)
+    return () => {
+      el.removeEventListener('pointerdown', camera.hold, true)
+      window.removeEventListener('pointerup', release)
+    }
+  }, [svg, active])
+
+  // The sheet can move under a pointer that rests: the keys that act where the pointer is follow what is under it now.
+  useEffect(() => {
+    if (!active) return
+    let at: { x: number; y: number } | null = null
+    const el = svg.current!
+    const onMove = (e: PointerEvent) => {
+      const box = el.getBoundingClientRect()
+      at = { x: e.clientX - box.left, y: e.clientY - box.top }
+    }
+    el.addEventListener('pointermove', onMove)
+    const forget = useEditor.subscribe((s, before) => { if (at && s.view !== before.view && !s.cursor && pointer.world) pointer.world = toWorld(s.view, at.x, at.y) })
+    return () => {
+      el.removeEventListener('pointermove', onMove)
+      forget()
+    }
+  }, [svg, active])
 
   // The wheel listener must be able to cancel the browser zoom, which React's passive listener can't.
   useEffect(() => {
@@ -52,14 +89,18 @@ export function useViewport(svg: RefObject<SVGSVGElement | null>) {
       // A mouse wheel moves by large vertical steps, a touchpad by small ones in both directions.
       if (e.timeStamp - last > 200) kind = e.deltaMode !== 0 || (e.deltaX === 0 && Math.abs(e.deltaY) >= 50) ? 'zoom' : 'pan'
       last = e.timeStamp
-      if (kind === 'zoom') zoomAt(e.clientX - box.left, e.clientY - box.top, e.deltaY < 0 ? 1.15 : 1 / 1.15)
-      else panBy(-e.deltaX, -e.deltaY)
+      if (kind === 'zoom') zoomToward(e.clientX - box.left, e.clientY - box.top, e.deltaY < 0 ? 1.15 : 1 / 1.15)
+      else { // stuck to the fingers: the touchpad has its own way to slow down
+        const { view } = useEditor.getState()
+        camera.jump({ ...view, x: view.x - e.deltaX, y: view.y - e.deltaY })
+      }
     }
     el.addEventListener('wheel', onWheel, { passive: false })
     return () => el.removeEventListener('wheel', onWheel)
   }, [svg])
 
   useEffect(() => {
+    if (!active) return
     const onKey = (e: KeyboardEvent) => {
       if (e.code === 'Space' && !(e.target as HTMLElement).closest?.('input, textarea, select, button, dialog')) {
         spaceHeld.current = e.type === 'keydown'
@@ -72,8 +113,10 @@ export function useViewport(svg: RefObject<SVGSVGElement | null>) {
     return () => {
       window.removeEventListener('keydown', onKey)
       window.removeEventListener('keyup', onKey)
+      spaceHeld.current = false
+      setPanning(false)
     }
-  }, [])
+  }, [active])
 
   return { at, panning, setPanning, spaceHeld }
 }

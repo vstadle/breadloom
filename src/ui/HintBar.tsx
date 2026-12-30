@@ -1,7 +1,10 @@
+import { useLayoutEffect, useRef } from 'react'
 import type { Id, SchematicDoc } from '../core/types.ts'
 import { onlyWires } from '../editor/actions.ts'
 import { underCursor } from '../editor/cursor.ts'
 import { withGroups, wireOf } from '../layers/groups.ts'
+import { SHAKE } from '../motion/acts.ts'
+import { motionOn, play } from '../motion/motion.ts'
 import { seenDoc, useEditor, type Mode } from '../store/editor.ts'
 
 function keyboardHint(mode: Mode, selected: boolean, under: string): string {
@@ -32,6 +35,38 @@ function wiringHint(mode: Mode, selected: boolean, empty: boolean): string {
   return 'Glisse d’un trou à un autre : poser un fil · Double-clic : ajouter un composant · V : revenir au schéma'
 }
 
+/** Below this time between two texts, in milliseconds, they just follow each other: what changes fast must stay readable. */
+const CALM = 220
+
+/**
+ * The new words slide in while the bar that held the old ones fades over them. Nothing is measured: the browser would lay out
+ * the whole page at each change. An error shakes, a piece of news rises.
+ */
+function useWords(text: string, kind: 'notice' | 'info' | 'hint') {
+  const bar = useRef<HTMLParagraphElement>(null), words = useRef<HTMLSpanElement>(null), past = useRef<HTMLParagraphElement>(null)
+  const last = useRef({ text, kind, at: -Infinity })
+  useLayoutEffect(() => {
+    const el = bar.current!, before = last.current
+    if (before.text === text) return
+    const now = performance.now()
+    last.current = { text, kind, at: now }
+    if (!motionOn()) return
+    if (kind === 'notice') play(el, 'arrive', SHAKE, 'base', { easing: 'ease-out' })
+    if (now - before.at < CALM) {
+      past.current!.textContent = ''
+      return
+    }
+    if (kind === 'info') play(el, 'arrive', { translate: '0 12px' }, 'lively')
+    past.current!.textContent = before.text
+    past.current!.classList.toggle('notice', before.kind === 'notice')
+    const leaving = play(past.current!, 'leave', [{ opacity: 1 }, { opacity: 0 }], 'press', { duration: 130, easing: 'ease-in', fill: 'forwards' })
+    if (leaving) leaving.onfinish = () => { past.current!.textContent = '' }
+    play(el, 'appear', { opacity: 0 }, 'press', { duration: 90, easing: 'ease-out' })
+    play(words.current!, 'enter', { opacity: 0, translate: '0 9px' }, 'quick', { delay: 60, fill: 'backwards' }) // once the old ones have faded
+  }, [text, kind])
+  return { bar, words, past }
+}
+
 /** One line that always says what can be done now. */
 export function HintBar() {
   const mode = useEditor((s) => s.mode)
@@ -49,5 +84,11 @@ export function HintBar() {
     : selected ? 'Glisse pour déplacer, les fils suivent · R tourner · M miroir · Suppr effacer'
     : empty ? 'Double-clique sur la feuille pour ajouter ton premier composant'
     : 'Double-clic : ajouter un composant · Glisse depuis une broche : tracer un fil')
-  return <p className={`hint-bar${notice ? ' notice' : ''}`} role="status">{hint}</p>
+  const { bar, words, past } = useWords(hint, notice ? 'notice' : info ? 'info' : 'hint')
+  return (
+    <>
+      <p ref={bar} className={`hint-bar${notice ? ' notice' : ''}`} role="status"><span ref={words}>{hint}</span></p>
+      <p ref={past} className="hint-past" aria-hidden="true" />
+    </>
+  )
 }

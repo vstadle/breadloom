@@ -2,14 +2,23 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { moduleSymbol, pinsFromText } from '../catalog/module.ts'
 import { addModule } from '../core/commands.ts'
 import { Thumb } from '../editor/Thumb.tsx'
+import { setMotion, useMotion } from '../motion/motion.ts'
 import { commit, startPlacing, useEditor } from '../store/editor.ts'
 
-function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+/** `open` turns false while the dialog is on its way out: closed for the keyboard and the reader, still fading on screen. */
+interface Shown { readonly open: boolean }
+
+function Dialog({ title, open, onClose, children }: Shown & { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const d = ref.current!
-    if (!d.open) d.showModal()
-  }, [])
+    if (open && !d.open) d.showModal()
+    else if (!open && d.open) {
+      d.close()
+      // Closed by one of its buttons: the keyboard goes on with the sheet, not with what had opened the dialog.
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    }
+  }, [open])
   return (
     <dialog ref={ref} onClose={onClose} onKeyDown={(e) => e.stopPropagation()} onPointerDown={(e) => { if (e.target === ref.current) ref.current?.close() }}>
       <div className="dialog-body"><h2>{title}</h2>{children}</div>
@@ -17,7 +26,7 @@ function Dialog({ title, onClose, children }: { title: string; onClose: () => vo
   )
 }
 
-export function ModuleDialog() {
+export function ModuleDialog({ open }: Shown) {
   const [name, setName] = useState('')
   const [text, setText] = useState('')
   const pins = useMemo(() => pinsFromText(text), [text])
@@ -33,7 +42,7 @@ export function ModuleDialog() {
     startPlacing({ kind, value: name.trim() })
   }
   return (
-    <Dialog title="Nouveau module" onClose={close}>
+    <Dialog title="Nouveau module" open={open} onClose={close}>
       <form className="module-form" onSubmit={(e) => { e.preventDefault(); create() }}>
         <div>
           <label className="form-row"><span>Nom</span><input autoFocus value={name} maxLength={60} placeholder="ex. SHT31" onChange={(e) => setName(e.target.value)} /></label>
@@ -62,9 +71,20 @@ const SHORTCUTS: readonly (readonly [string, readonly (readonly [string, string]
   ['Sans souris', [['Flèches', 'Bouger le curseur'], ['N', 'Composant suivant'], ['P', 'Broche suivante'], ['Entrée', 'Choisir, tracer un fil, poser'], ['Maj + N ou P', 'Revenir au précédent']]],
 ]
 
-export function HelpDialog() {
+/** What moves can be turned off, for good or until the next visit when nothing can be stored. */
+function MotionSwitch() {
+  const on = useMotion()
   return (
-    <Dialog title="Aide" onClose={() => useEditor.setState({ helpDialog: false })}>
+    <label className="switch-row">
+      <span><strong>Animations</strong><small>Par défaut, elles suivent le réglage de ton système.</small></span>
+      <input type="checkbox" role="switch" checked={on} onChange={(e) => setMotion(e.target.checked)} />
+    </label>
+  )
+}
+
+export function HelpDialog({ open }: Shown) {
+  return (
+    <Dialog title="Aide" open={open} onClose={() => useEditor.setState({ helpDialog: false })}>
       <div className="shortcuts">
         {SHORTCUTS.map(([title, rows]) => (
           <section key={title}><h3>{title}</h3>
@@ -72,6 +92,7 @@ export function HelpDialog() {
           </section>
         ))}
       </div>
+      <MotionSwitch />
       <p className="note credit">
         Les composants de la bibliothèque viennent de <a href="https://github.com/fritzing/fritzing-parts" target="_blank" rel="noreferrer">Fritzing</a> et
         d’<a href="https://github.com/adafruit/Fritzing-Library" target="_blank" rel="noreferrer">Adafruit</a>, sous licence{' '}

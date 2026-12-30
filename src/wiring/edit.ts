@@ -87,7 +87,9 @@ function plugSpot(doc: SchematicDoc, id: Id): WiringPart | null {
         if (covered) continue
         // Tall boards hang over the top edge, so that the holes below them stay free. The rest fills the lower half.
         const wanted = tall ? 'j' : footprint.body.y1 < -2 ? 'c' : 'b'
-        const score = Math.abs(def.rows.findIndex((r) => r.letter === wanted) - def.rows.indexOf(row)) * 30 + Math.abs(column - 2)
+        // A wide board lets few holes out: keep two of them for the wires on each side when there is a way.
+        const room = Math.min(...strips.map((s) => stripHoles(doc.wiring, s!.strip).filter((h) => !contains(body, h.pos)).length))
+        const score = Math.max(0, 2 - room) * 1000 + Math.abs(def.rows.findIndex((r) => r.letter === wanted) - def.rows.indexOf(row)) * 30 + Math.abs(column - 2)
         if (!best || score < best.score) best = { at, score }
       }
     }

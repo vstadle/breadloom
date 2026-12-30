@@ -5,7 +5,12 @@ import '@fontsource/barlow/latin-500.css'
 import '@fontsource/barlow/latin-600.css'
 import '@fontsource/barlow-semi-condensed/latin-500.css'
 import '@fontsource/barlow-semi-condensed/latin-600.css'
+import './motion/tokens.css'
 import './styles.css'
+import './motion/chrome.css'
+import './motion/panels.css'
+import './motion/sheet.css'
+import './motion/current.css'
 import { App } from './App.tsx'
 
 createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)

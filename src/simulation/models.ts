@@ -1,4 +1,5 @@
 import type { Component, PropValue } from '../core/types.ts'
+import { fieldOf } from '../parts/index.ts'
 import { VT } from './solver.ts'
 
 /** Electrical behaviour of the parts. Typical values: two real LEDs of the same color already differ by 10 %. */
@@ -48,6 +49,7 @@ export const GPIO: Readonly<Record<string, GpioModel>> = {
   // Raspberry Pi publishes no output resistance: 40 Ω is a common estimate.
   rpi: { volts: 3.3, out: 40, pull: 50_000, pulldown: true, fixed: { 3: 1800, 5: 1800 }, max: 0.016 },
   uno: { volts: 5, out: 25, pull: 35_000, pulldown: false, fixed: {}, max: 0.02 },
+  ...fieldOf('gpio'),
 }
 
 export type PinState = 'input' | 'pullup' | 'pulldown' | 'high' | 'low'

@@ -1,4 +1,4 @@
-import { useId, type MouseEvent } from 'react'
+import { useId, useRef, type MouseEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { describePart } from '../catalog/index.ts'
 import { updateComponent } from '../core/commands.ts'
@@ -12,7 +12,9 @@ import { GPIO, isClosed, PIN_STATES, wiper, type PinState } from '../simulation/
 import { actionWords, COLORS, colorWords, driveWords, lightWords, measureOf, settingWords, useExplanation } from '../simulation/readings.ts'
 import type { GpioPin, Simulation } from '../simulation/simulate.ts'
 import { lightOf } from '../simulation/SimulationLayer.tsx'
+import { useLeaving } from '../motion/lists.ts'
 import { commit, select, useEditor } from '../store/editor.ts'
+import { fill, Fold, Live, useTurn } from './Moving.tsx'
 
 const READS: Readonly<Record<NonNullable<GpioPin['reads']>, readonly [string, string]>> = {
   0: ['lit 0', 'Tension basse'], 1: ['lit 1', 'Tension haute'],
@@ -58,7 +60,7 @@ function Slider({ c }: { c: Component }) {
   }
   return (
     <div className="control slider"><label htmlFor={id}>{c.ref}<small>{at} %</small></label>
-      <input id={id} type="range" min={0} max={100} value={at} onPointerUp={apply} onKeyUp={apply} onBlur={apply}
+      <input id={id} type="range" min={0} max={100} value={at} style={fill(at / 100)} onPointerUp={apply} onKeyUp={apply} onBlur={apply}
         onChange={(e) => useEditor.setState({ tuned: updateComponent(useEditor.getState().doc, c.id, { props: { position: e.target.valueAsNumber / 100 } }) })} />
     </div>
   )
@@ -88,8 +90,9 @@ function Fix({ doc, sim, actions }: { doc: SchematicDoc; sim: Simulation; action
   const press = (e: MouseEvent<HTMLButtonElement>) => {
     const button = e.currentTarget, block = button.closest<HTMLElement>('.light')!, row = button.closest('li')
     flushSync(() => lightUp(actions))
-    if (button.isConnected) return
-    const next = block.isConnected ? block.querySelector<HTMLElement>('.fix') ?? block : row?.querySelector('button')
+    const there = (el: Element) => el.isConnected && !el.closest('[inert]') // not on its way out
+    if (there(button)) return
+    const next = there(block) ? [...block.querySelectorAll<HTMLElement>('.fix')].find(there) ?? block : row?.querySelector('button')
     if (next) next.focus()
     else focusSheet() // the LED is the selected one: back to it
   }
@@ -103,10 +106,11 @@ function ColorRow({ doc, sim, c, color, advice }: { doc: SchematicDoc; sim: Simu
   const actions = !lit && advice ? advice.actions : []
   return (
     <div className="color">
-      <i style={{ borderColor: paint, ...(lit && { background: paint, boxShadow: `0 0 8px ${paint}` }) }} />
+      <i data-lit={lit || undefined} style={{ color: paint, borderColor: paint, ...(lit && { background: paint, boxShadow: `0 0 8px ${paint}` }) }} />
       <span>{COLORS[color]}</span>
-      <span className="value" title={actions.length ? advice!.reason : undefined}>{lit ? colorWords(sim, c.id, color) : actions.length ? settingWords(doc, sim, actions) : 'éteint'}</span>
-      {actions.length > 0 ? <Fix doc={doc} sim={sim} actions={actions} /> : !lit && advice && <p>{advice.reason}</p>}
+      <span className="value" title={actions.length ? advice!.reason : undefined}><Live>{lit ? colorWords(sim, c.id, color) : actions.length ? settingWords(doc, sim, actions) : 'éteint'}</Live></span>
+      <Fold open={actions.length > 0}><Fix doc={doc} sim={sim} actions={actions} /></Fold>
+      {!actions.length && !lit && advice && <p>{advice.reason}</p>}
     </div>
   )
 }
@@ -122,7 +126,7 @@ function LightHelp({ doc, sim, c, why }: { doc: SchematicDoc; sim: Simulation; c
   const common = COMMON[c.kind]
   if (!common) {
     const [a] = advice
-    return a && <div className="light" tabIndex={-1}><p>{a.reason}</p>{a.actions.length > 0 && <Fix doc={doc} sim={sim} actions={a.actions} />}</div>
+    return <Fold open={a !== undefined}>{a && <div className="light" tabIndex={-1}><p>{a.reason}</p>{a.actions.length > 0 && <Fix doc={doc} sim={sim} actions={a.actions} />}</div>}</Fold>
   }
   const colors = Object.keys(sim.lights.get(c.id) ?? {})
   // The same reason for the three colors, and no setting for it: once is enough.
@@ -149,7 +153,7 @@ export function Measures({ doc, sim, c }: { doc: SchematicDoc; sim: Simulation; 
     : []
   return (
     <>
-      {rows.length > 0 && <dl className="measures">{rows.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>}
+      {rows.length > 0 && <dl className="measures">{rows.map(([name, value]) => <div key={`${c.id}/${name}`}><dt>{name}</dt><dd><Live>{value}</Live></dd></div>)}</dl>}
       {sim.lights.has(c.id) && <LightHelp doc={doc} sim={sim} c={c} why={why} />}
     </>
   )
@@ -161,17 +165,25 @@ export function SimulationPanel({ sim }: { sim: Simulation }) {
   const why = useExplanation(sim)
   const lights = [...sim.lights].flatMap(([id, levels]) => (doc.components[id] ? [{ c: doc.components[id], ...lightOf(doc.components[id], levels) }] : []))
   const skipped = sim.skipped.filter((id) => doc.components[id])
+  const box = useRef<HTMLElement>(null)
+  useTurn(box, 'simulation', 1)
+  // The same warning with another current is not a new one.
+  const warnings = useLeaving(sim.warnings, (w) => `${w.component} ${w.text.replace(/[\d.,]+/g, '')}`, 300)
   return (
-    <aside className="inspector simulation" aria-label="Simulation">
+    <aside ref={box} className="inspector simulation" aria-label="Simulation">
       <h2>Simulation</h2>
       {sim.problem && <p className="problem" role="alert">{sim.problem}</p>}
-      {sim.warnings.map((w) => <button key={w.text} type="button" className="problem" onClick={() => select([w.component])}>{w.text}</button>)}
+      {warnings.length > 0 && (
+        <div className="warnings">
+          {warnings.map(({ item: w, key, leaving }) => <Fold key={key} open={!leaving}><button type="button" className="problem" onClick={() => select([w.component])}>{w.text}</button></Fold>)}
+        </div>
+      )}
       <Controls doc={doc} sim={sim} />
       {lights.length > 0 && (
         <ul className="lights">
           {lights.map(({ c, color, level }) => (
             <li key={c.id}>
-              <div className="led"><i style={level ? { background: color, boxShadow: `0 0 8px ${color}` } : undefined} />
+              <div className="led"><i data-lit={level > 0 || undefined} style={level ? { color, background: color, boxShadow: `0 0 8px ${color}` } : undefined} />
                 <button type="button" onClick={() => select([c.id])}>{c.ref}</button><span>{level && COMMON[c.kind] ? 'allumée' : lightWords(sim, c.id)}</span></div>
               <LightHelp doc={doc} sim={sim} c={c} why={why} />
             </li>

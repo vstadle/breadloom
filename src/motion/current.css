@@ -1,0 +1,51 @@
+/* The simulation: the current in the wires, the light, the contacts. Rhythms in tokens.css, rules in motion.ts. */
+
+/* The charges have their own canvas, see current.ts. */
+.charges-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+/* Motion reduced: a still arrow on each wire. */
+.charges path { fill: none; stroke: light-dark(#009469, #c9fff0); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }
+.canvas.wiring .charges path { stroke: #fff; stroke-width: 1.8; }
+.canvas.wiring .charges .white, .canvas.wiring .charges .yellow { stroke: #4a3a00; }
+.left-behind { pointer-events: none; }
+
+/* Light. It blooms a little beyond its size, then stays still. A LED that goes out fades like the filament of the eye. */
+.glow, .contact .contact-cap, .contact .contact-spark, .overload { transform-box: fill-box; transform-origin: center; }
+.glow { transition: opacity 260ms ease-out, scale var(--lively); }
+.glow stop { transition: stop-color var(--fade); }
+@starting-style { .glow { opacity: 0; scale: 0.35; } }
+:root[data-motion='reduced'] .glow { transition: opacity var(--fade); }
+:root[data-motion='full'] .glow.leaving { opacity: 0; scale: 0.9; transition: opacity 300ms cubic-bezier(0.2, 0.6, 0.4, 1), scale 300ms ease-out; }
+
+/* The cap goes down at once under the finger and springs back up. */
+.contact .contact-well { fill: #14171a; stroke: none; }
+.contact .contact-cap { transition: scale var(--lively); }
+.contact.shut .contact-cap { scale: 0.84; transition: scale var(--press); }
+.contact .contact-ring { transition: opacity var(--fade); }
+.contact .contact-lever { transition: translate var(--base), stroke var(--fade), stroke-width var(--fade); }
+:root[data-motion='full'] .canvas.wiring .contact:not(.shut) .contact-ring { opacity: 0; }
+:root[data-motion='full'] .canvas.wiring .contact:not(.shut) .contact-lever { translate: -16px 0; stroke: #111; stroke-width: 1; }
+
+/* On the schematic, the lever of a switch comes down on its contact, the plate of a button is pushed onto both. */
+.contact .contact-bar { transition: rotate var(--base), translate var(--base), opacity var(--fade); }
+.contact.switch .contact-bar { transform-box: view-box; transform-origin: -15px 0; }
+@starting-style {
+  .contact.switch .contact-bar { rotate: -25deg; opacity: 0; }
+  .contact.button .contact-bar { translate: 0 -9px; opacity: 0; }
+}
+:root[data-motion='full'] .contact.switch:not(.shut) .contact-bar { rotate: -25deg; opacity: 0; }
+:root[data-motion='full'] .contact.button:not(.shut) .contact-bar { translate: 0 -9px; opacity: 0; }
+
+/* The contact closes: a small spark, once. */
+.contact .contact-spark { stroke-width: 2.4; opacity: 0; animation: contact-spark 420ms ease-out 40ms; }
+@keyframes contact-spark {
+  0% { opacity: 0.9; scale: 0.4; }
+  100% { opacity: 0; scale: 1.9; }
+}
+
+/* A part that suffers: one soft pulse. The words are in the panel. */
+.overload { fill: color-mix(in srgb, var(--warning) 12%, transparent); stroke: var(--warning); stroke-width: 2.4; opacity: 0; pointer-events: none; animation: overload 900ms ease-out; }
+@keyframes overload {
+  0% { opacity: 0; scale: 0.94; }
+  30% { opacity: 1; scale: 1.01; }
+  100% { opacity: 0; scale: 1.05; }
+}

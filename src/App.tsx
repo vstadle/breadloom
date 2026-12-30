@@ -3,6 +3,8 @@ import { Canvas } from './editor/Canvas.tsx'
 import { focusSheet } from './editor/cursor.ts'
 import { WiringCanvas } from './wiring/WiringCanvas.tsx'
 import { readImports } from './library/imports.ts'
+import { followButtons } from './motion/acts.ts'
+import { useLeaving, useLeavingOne } from './motion/lists.ts'
 import { fit, useEditor } from './store/editor.ts'
 import { startAutosave } from './store/storage.ts'
 import { HelpDialog, ModuleDialog } from './ui/Dialogs.tsx'
@@ -15,11 +17,23 @@ import { QuickAddBox } from './ui/QuickAddBox.tsx'
 import { onShortcut } from './ui/shortcuts.ts'
 import { TopBar } from './ui/TopBar.tsx'
 
+/** As long as the way out of a dialog, in milliseconds: see chrome.css. */
+const DIALOG_LEAVES = 170
+
+const serials = new WeakMap<object, string>()
+let opened = 0
+/** Each box that opens is another one, even at the same place: what was typed in the last one is not for it. */
+function serialOf(box: object): string {
+  let serial = serials.get(box)
+  if (!serial) serials.set(box, (serial = String(++opened)))
+  return serial
+}
+
 export function App() {
   const quickAdd = useEditor((s) => s.quickAdd)
   const inline = useEditor((s) => s.inline)
-  const moduleDialog = useEditor((s) => s.moduleDialog)
-  const helpDialog = useEditor((s) => s.helpDialog)
+  const modules = useLeavingOne(useEditor((s) => s.moduleDialog || null), DIALOG_LEAVES)
+  const help = useLeavingOne(useEditor((s) => s.helpDialog || null), DIALOG_LEAVES)
   const sheet = useEditor((s) => s.sheet)
   const measured = useEditor((s) => s.size.width > 0)
   const [ready, setReady] = useState(false)
@@ -32,10 +46,12 @@ export function App() {
     return () => window.removeEventListener('keydown', onShortcut)
   }, [])
   useEffect(() => { if (ready && measured) fit() }, [ready, measured])
+  useEffect(followButtons, [])
   // A box that closes leaves the keyboard nowhere: back to the sheet.
+  const boxes = useLeaving(quickAdd ? [quickAdd] : [], serialOf), edits = useLeaving(inline ? [inline] : [], serialOf)
   const typing = Boolean(quickAdd || inline)
   useEffect(() => {
-    if (typing) return () => { if (document.activeElement === document.body) focusSheet() }
+    if (typing) return () => { if (document.activeElement === document.body || document.activeElement?.closest('[inert]')) focusSheet() }
   }, [typing])
 
   return (
@@ -43,17 +59,20 @@ export function App() {
       <TopBar storageFailed={storageFailed} />
       <Palette />
       <main className="sheet">
-        {sheet === 'wiring' ? <WiringCanvas /> : <Canvas />}
-        {quickAdd && <QuickAddBox key={`${quickAdd.at.x},${quickAdd.at.y}`} />}
-        {inline && <InlineEditor />}
+        <div className="stages">
+          <div className={`stage${sheet === 'schematic' ? ' front' : ''}`}><Canvas /></div>
+          <div className={`stage${sheet === 'wiring' ? ' front' : ''}`}><WiringCanvas /></div>
+        </div>
+        {boxes.map(({ item, key, leaving }) => <QuickAddBox key={key} box={item} leaving={leaving} />)}
+        {edits.map(({ item, key, leaving }) => <InlineEditor key={key} edit={item} leaving={leaving} />)}
         <HintBar />
       </main>
       <div className="side">
         <Inspector />
         <LayerPanel />
       </div>
-      {moduleDialog && <ModuleDialog />}
-      {helpDialog && <HelpDialog />}
+      {modules && <ModuleDialog open={!modules.leaving} />}
+      {help && <HelpDialog open={!help.leaving} />}
     </div>
   )
 }

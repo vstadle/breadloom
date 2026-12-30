@@ -14,8 +14,14 @@ async function fill(this: Locator, text: string): Promise<void> {
   }, text)
 }
 
-export const test = base.extend({
-  page: async ({ page, browserName }, run) => {
+/**
+ * The tests check what the application does, so nothing moves, by its own setting: the installed Firefox doesn't pass on the
+ * one of the system. motion.spec.ts turns motion on.
+ */
+export const test = base.extend<{ motion: boolean }>({
+  motion: [false, { option: true }],
+  page: async ({ page, browserName, motion }, run) => {
+    if (!motion) await page.addInitScript(() => { try { localStorage.setItem('motion', 'reduced') } catch { /* a page without storage */ } })
     if (browserName === 'firefox') (Object.getPrototypeOf(page.locator('body')) as Locator).fill = fill
     await run(page)
   },

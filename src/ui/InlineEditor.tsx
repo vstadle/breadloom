@@ -1,33 +1,35 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { defOf } from '../catalog/index.ts'
 import { labelAt, renameNet, setRef, setValue } from '../editor/actions.ts'
+import { play } from '../motion/motion.ts'
 import { toScreen, useEditor, type InlineEdit } from '../store/editor.ts'
+import { Pill } from './Moving.tsx'
 
 const close = () => useEditor.setState({ inline: null })
 
-/** Small box over the sheet to change a value, a reference or a net name on the spot. */
-export function InlineEditor() {
-  const edit = useEditor((s) => s.inline)!
-  return <Box key={JSON.stringify(edit)} edit={edit} />
-}
-
-function Box({ edit }: { edit: InlineEdit }) {
+/** Small box over the sheet to change a value, a reference or a net name on the spot. `leaving`: closed, still fading. */
+export function InlineEditor({ edit, leaving }: { edit: InlineEdit; leaving: boolean }) {
   const doc = useEditor((s) => s.doc)
   const view = useEditor((s) => s.view)
   const component = edit.type === 'label' ? undefined : doc.components[edit.id]
   const [text, setText] = useState(edit.type === 'label' ? labelAt(edit.at) : (edit.type === 'ref' ? component?.ref : component?.value) ?? '')
   const [error, setError] = useState<string | null>(null)
+  const box = useRef<HTMLDivElement>(null)
+  // It says no, once.
+  useLayoutEffect(() => { if (error) play(box.current!, 'no', [0, -7, 6, -4, 2, 0].map((x) => ({ translate: `${x}px 0` })), 'quick', { duration: 320, easing: 'ease-out' }) }, [error])
   const p = toScreen(view, edit.at)
-  const style = { left: p.x, top: p.y }
+  const out = { inert: leaving, 'aria-hidden': leaving || undefined, style: { left: p.x, top: p.y } }
+  const gone = leaving ? ' closing' : ''
   const field = component && defOf(doc, component.kind).value
 
   if (edit.type === 'value' && field?.type === 'choice') {
     return (
-      <div className="inline-edit choices" style={style} role="group" aria-label="Couleur">
+      <div className={`inline-edit choices${gone}`} {...out} role="group" aria-label="Couleur">
         {field.options.map((o, i) => (
           <button key={o.value} type="button" autoFocus={i === 0} aria-pressed={o.value === component!.value}
             onClick={() => { setValue(edit.id, o.value); close() }}>{o.label}</button>
         ))}
+        <Pill at="[aria-pressed='true']" when={component!.value} />
       </div>
     )
   }
@@ -42,7 +44,7 @@ function Box({ edit }: { edit: InlineEdit }) {
   }
   const names = edit.type === 'label' ? [...new Set(Object.values(doc.labels).map((l) => l.name))].sort() : []
   return (
-    <div className="inline-edit" style={style}>
+    <div ref={box} className={`inline-edit${gone}`} {...out}>
       <input autoFocus list={names.length ? 'net-names' : undefined} value={text} aria-invalid={error !== null}
         aria-label={edit.type === 'label' ? 'Nom du fil' : edit.type === 'ref' ? 'Repère' : 'Valeur'}
         placeholder={edit.type === 'label' ? 'Nom du fil, ex. SDA' : ''} size={Math.max(text.length + 2, edit.type === 'label' ? 18 : 8)}
