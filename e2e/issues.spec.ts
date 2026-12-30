@@ -9,7 +9,7 @@ const message = (page: Page) => page.locator('.hint-bar')
 
 async function start(page: Page) {
   await page.goto('/')
-  await page.locator('.component').first().waitFor()
+  await page.locator('.canvas .component').first().waitFor()
   await expect(alerts(page)).toHaveText('Aucune alerte')
 }
 
@@ -61,7 +61,7 @@ test('ignores an alert for good, and brings it back', async ({ page }) => {
 
   await page.waitForTimeout(700) // saved a moment after the last change
   await page.reload()
-  await page.locator('.component').first().waitFor()
+  await page.locator('.canvas .component').first().waitFor()
   await expect(alerts(page)).toHaveText('Aucune alerte')
   await alerts(page).click()
   await page.getByText('1 alerte ignorée').click()

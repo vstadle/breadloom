@@ -9,7 +9,7 @@ async function start(page: Page) {
   page.on('pageerror', (e) => problems.push(e.message))
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text()) })
   await page.goto('/')
-  await page.locator('.component').first().waitFor()
+  await page.locator('.canvas .component').first().waitFor()
   return problems
 }
 const wiring = (page: Page) => page.getByRole('button', { name: 'Câblage', exact: true }).click()
@@ -73,11 +73,12 @@ test('gives both views back from a backup file', async ({ page }) => {
   expect(copy.id).not.toBe(before.id)
   expect({ ...copy, id: before.id, name: before.name }).toEqual(before)
   await page.getByRole('button', { name: 'Mes schémas' }).click()
-  await expect(page.getByRole('button', { name: 'Changé depuis' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Changé depuis/ })).toBeVisible()
   expect(problems).toEqual([])
 })
 
 test('opens a backup in a browser that never saw it', async ({ page, browser }) => {
+  test.setTimeout(30_000) // two pages to open from nothing
   await start(page)
   const file = await download(page, 'Fichier .json')
   const other = await (await browser.newContext()).newPage()

@@ -63,13 +63,24 @@ h2, h3, p, dl, dd, ul { margin: 0; padding: 0; }
 .zoom { min-width: 48px; text-align: center; font-size: 13px; font-variant-numeric: tabular-nums; }
 
 .menu { position: fixed; inset: 52px auto auto 48px; width: 320px; margin: 0; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); box-shadow: var(--shadow); }
-.menu button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 0; border-radius: 6px; background: none; text-align: left; }
-.menu button:hover, .menu button:focus-visible { background: var(--accent-soft); }
+.menu button:where(:not(.dialog-actions *)) { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; border: 0; border-radius: 6px; background: none; text-align: left; }
+.menu button:where(:not(.dialog-actions *)):hover, .menu button:where(:not(.dialog-actions *)):focus-visible { background: var(--accent-soft); }
 .menu button[aria-current='true'] { font-weight: 600; }
 .menu.right { inset: 52px 12px auto auto; width: 300px; }
 .menu small { font-size: 13px; color: var(--muted); }
 .menu-title { margin: 8px 10px 4px; font-size: 13px; color: var(--muted); }
 .menu-list { max-height: 50vh; overflow: auto; }
+/* A saved schematic, and the bin that shows on its row */
+.docs { list-style: none; }
+.docs li { display: flex; align-items: center; border-radius: 6px; }
+.docs li > button:first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.docs .delete { flex: none; width: auto; color: var(--muted); opacity: 0; }
+.docs li:hover .delete, .docs li:focus-within .delete { opacity: 1; }
+.docs .delete:hover { color: var(--danger); }
+@media (hover: none) { .docs .delete { opacity: 1; } }
+.removed { display: flex; align-items: center; gap: 4px; margin-top: 4px; padding: 4px 4px 0 10px; border-top: 1px solid var(--line); font-size: 13px; color: var(--muted); white-space: nowrap; }
+.removed .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.removed button { flex: none; width: auto; font-weight: 600; color: var(--accent); }
 .menu time { font-size: 13px; font-weight: 400; color: var(--muted); }
 
 /* Palette */
@@ -184,6 +195,9 @@ h2, h3, p, dl, dd, ul { margin: 0; padding: 0; }
 /* Dialogs */
 dialog { width: min(680px, calc(100vw - 32px)); padding: 0; border: 0; border-radius: 12px; background: var(--panel); color: var(--ink); box-shadow: var(--shadow); }
 dialog::backdrop { background: light-dark(rgb(18 48 59 / 0.4), rgb(0 0 0 / 0.6)); }
+dialog.question { width: min(420px, calc(100vw - 32px)); }
+.question h2 { overflow-wrap: anywhere; }
+.question .dialog-actions { margin-top: 20px; }
 .dialog-body { padding: 22px 24px; }
 .dialog-body h2 { margin-bottom: 16px; font-size: 20px; }
 .module-form { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 24px; }
@@ -193,6 +207,10 @@ dialog::backdrop { background: light-dark(rgb(18 48 59 / 0.4), rgb(0 0 0 / 0.6))
 .dialog-actions { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 8px; }
 .dialog-actions button { padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; background: none; }
 .dialog-actions .primary { border-color: var(--accent); background: var(--accent); color: var(--on-strong); }
+.dialog-actions .destroy { border-color: var(--danger); background: var(--danger); font-weight: 600; color: var(--panel); }
+.dialog-actions button:not(.primary, .destroy):hover { background: var(--accent-soft); }
+.dialog-actions .primary:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 18%, var(--accent)); }
+.dialog-actions .destroy:hover { background: color-mix(in srgb, var(--ink) 18%, var(--danger)); }
 .dialog-actions .primary:disabled { opacity: 0.45; cursor: default; }
 .shortcuts { display: grid; grid-template-columns: 1fr 1fr; gap: 20px 32px; }
 .shortcuts h3 { margin-bottom: 6px; font-size: 14px; font-weight: 600; color: var(--muted); }

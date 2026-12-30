@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import { moduleSymbol, pinsFromText } from '../catalog/module.ts'
 import { addModule } from '../core/commands.ts'
 import { Thumb } from '../editor/Thumb.tsx'
@@ -8,8 +8,9 @@ import { commit, startPlacing, useEditor } from '../store/editor.ts'
 /** `open` turns false while the dialog is on its way out: closed for the keyboard and the reader, still fading on screen. */
 interface Shown { readonly open: boolean }
 
-function Dialog({ title, open, onClose, children }: Shown & { title: string; onClose: () => void; children: ReactNode }) {
+function Dialog({ title, open, onClose, question, children }: Shown & { title: string; onClose: () => void; /** What the user has to know before answering. */ question?: string; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
+  const id = useId()
   useEffect(() => {
     const d = ref.current!
     if (open && !d.open) d.showModal()
@@ -20,9 +21,22 @@ function Dialog({ title, open, onClose, children }: Shown & { title: string; onC
     }
   }, [open])
   return (
-    <dialog ref={ref} onClose={onClose} onKeyDown={(e) => e.stopPropagation()} onPointerDown={(e) => { if (e.target === ref.current) ref.current?.close() }}>
-      <div className="dialog-body"><h2>{title}</h2>{children}</div>
+    <dialog ref={ref} className={question ? 'question' : undefined} role={question ? 'alertdialog' : undefined} aria-label={title} aria-describedby={question ? id : undefined} onClose={onClose} onKeyDown={(e) => e.stopPropagation()} onPointerDown={(e) => { if (e.target === ref.current) ref.current?.close() }}>
+      <div className="dialog-body"><h2>{title}</h2>{question && <p id={id}>{question}</p>}{children}</div>
     </dialog>
+  )
+}
+
+/** Asked before a schematic is deleted. « Annuler » comes first, so that Enter alone deletes nothing. */
+export function DeleteDialog({ open, name, onClose, onDelete }: Shown & { name: string; onClose: () => void; onDelete: () => void }) {
+  return (
+    <Dialog title={`Supprimer « ${name} » ?`} open={open} onClose={onClose}
+      question="Le schéma et son câblage seront effacés de ce navigateur. Tu pourras encore annuler tant que cette page reste ouverte.">
+      <form method="dialog" className="dialog-actions">
+        <button>Annuler</button>
+        <button type="button" className="destroy" onClick={onDelete}>Supprimer</button>
+      </form>
+    </Dialog>
   )
 }
 

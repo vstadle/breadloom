@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { findIssues, ignoreIssue, restoreIssue, type Issue, type Level } from '../checks/issues.ts'
 import { showIssue } from '../editor/actions.ts'
 import { SHAKE } from '../motion/acts.ts'
@@ -6,7 +6,7 @@ import { useLeaving } from '../motion/lists.ts'
 import { play } from '../motion/motion.ts'
 import { commit, useEditor } from '../store/editor.ts'
 import { Icon } from './Icon.tsx'
-import { growFromButton } from './menu.ts'
+import { growFromButton, useClosingGap } from './menu.ts'
 
 const LEVELS: readonly (readonly [Level, string])[] = [['error', 'À corriger'], ['warning', 'À vérifier'], ['info', 'Bon à savoir']]
 
@@ -28,18 +28,10 @@ export function IssueMenu() {
     known.current = { doc: doc.id, ids }
   })
 
-  // An ignored alert fades, then the others close the gap. Where they were is read at the click: the menu grows and scrolls.
+  // An ignored alert fades, then the others close the gap.
   const list = useRef<HTMLDivElement>(null)
-  const places = useRef<ReadonlyMap<Element, number> | null>(null)
   const listed = useLeaving(issues, (i) => i.id)
-  const rowTops = () => new Map([...list.current!.querySelectorAll('li, .menu-title, details')].map((r) => [r, r.getBoundingClientRect().top] as const))
-  useLayoutEffect(() => {
-    if (places.current) for (const [r, top] of rowTops()) {
-      const before = places.current.get(r)
-      if (before !== undefined && before !== top) play(r, 'glide', { translate: `0 ${before - top}px` }, 'quick')
-    }
-    places.current = null
-  }, [listed.length])
+  const holdPlaces = useClosingGap(list, 'li, .menu-title, details', listed.length)
 
   const row = (issue: Issue, action: string, change: typeof ignoreIssue, leaving = false) => (
     <li key={issue.id} className={`${issue.level}${leaving ? ' leaving' : ''}`} inert={leaving}>
@@ -47,7 +39,7 @@ export function IssueMenu() {
         <strong>{issue.title}</strong><small>{issue.detail}</small>
       </button>
       <button type="button" className="aside" aria-label={`${action} : ${issue.title}`} onClick={() => {
-        places.current = rowTops()
+        holdPlaces()
         commit(change(useEditor.getState().doc, issue.id))
       }}>{action}</button>
     </li>

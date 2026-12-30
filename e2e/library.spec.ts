@@ -5,7 +5,7 @@ async function open(page: Page, view: 'Schéma' | 'Câblage') {
   page.on('pageerror', (e) => problems.push(e.message))
   page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()) })
   await page.goto('/')
-  await page.locator('.component').first().waitFor()
+  await page.locator('.canvas .component').first().waitFor()
   await page.getByRole('button', { name: 'Mes schémas' }).click()
   await page.getByRole('button', { name: 'Nouveau schéma' }).click()
   await expect(page.locator('.canvas .component')).toHaveCount(0)

@@ -2,7 +2,7 @@ import { openDB, type DBSchema } from 'idb'
 import type { Id, ModuleDef, SchematicDoc } from '../core/types.ts'
 import { newId } from '../core/wires.ts'
 import { plantGptNode } from '../examples/plantgpt.ts'
-import { loadDoc, showSheet, useEditor } from './editor.ts'
+import { loadDoc, useEditor } from './editor.ts'
 import { parseDoc, parseModule } from './schema.ts'
 
 interface Schema extends DBSchema {
@@ -41,9 +41,15 @@ export async function listDocs(): Promise<SavedDoc[]> {
   return all.map(({ id, name, savedAt }) => ({ id, name, savedAt })).sort((a, b) => b.savedAt - a.savedAt)
 }
 
+/** Each schematic as this page last read or wrote it. Another tab may have stored newer work since: only a change is written. */
+const kept = new Map<Id, SchematicDoc>()
+
 export async function saveDoc(doc: SchematicDoc): Promise<void> {
   const d = await open()
-  await d.put('docs', { id: doc.id, name: doc.name, savedAt: Date.now(), doc })
+  if (kept.get(doc.id) !== doc) {
+    await d.put('docs', { id: doc.id, name: doc.name, savedAt: Date.now(), doc })
+    kept.set(doc.id, doc)
+  }
   await d.put('settings', doc.id, 'current')
 }
 
@@ -51,7 +57,27 @@ export async function openDoc(id: Id): Promise<boolean> {
   const doc = parseDoc((await (await open()).get('docs', id))?.doc)
   if (!doc) return false
   loadDoc(doc)
+  kept.set(id, useEditor.getState().doc)
   await (await open()).put('settings', id, 'current')
+  return true
+}
+
+/** What is stored of a schematic, enough to put it back. */
+export type StoredDoc = Schema['docs']['value']
+
+/** Deletes a schematic. The one on screen must be left first: its next change would store it again. */
+export async function deleteDoc(id: Id): Promise<StoredDoc | null> {
+  const d = await open()
+  const stored = await d.get('docs', id)
+  await d.delete('docs', id)
+  kept.delete(id)
+  return stored ?? null
+}
+/** False when it is there again, stored by another tab or read from a file: that one is newer. */
+export async function restoreDoc(stored: StoredDoc): Promise<boolean> {
+  const d = await open()
+  if (await d.get('docs', stored.id)) return false
+  await d.put('docs', stored)
   return true
 }
 
@@ -82,9 +108,10 @@ export const deleteImport = async (id: Id): Promise<void> => (await open()).dele
 
 /** Reopens the last schematic, or the example on the first visit. */
 async function restore(): Promise<void> {
-  const current = await (await open()).get('settings', 'current')
+  const d = await open()
+  const [current, sheet] = await Promise.all([d.get('settings', 'current'), d.get('settings', 'sheet')])
+  if (sheet === 'wiring') useEditor.setState({ sheet }) // first, or the other view would show for a moment
   if (!current || !(await openDoc(current))) loadDoc(plantGptNode())
-  if ((await (await open()).get('settings', 'sheet')) === 'wiring') showSheet('wiring')
 }
 
 let started: Promise<void> | null = null

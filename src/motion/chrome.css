@@ -85,10 +85,10 @@ button:hover > .icon .lid { rotate: -14deg; translate: -0.4px -1.4px; }
 @starting-style { .menu:popover-open { opacity: 0; scale: 0.9; translate: 0 -6px; } }
 
 /* Its lines follow, a few milliseconds apart. */
-.menu > button, .menu-list > button, .menu-title, .menu li, .menu .empty, .menu > .note {
+.menu > button, .menu-title, .menu li, .menu .empty, .menu .removed, .menu > .note {
   transition: opacity 160ms ease-out var(--step, 0ms), translate var(--quick) var(--step, 0ms), scale var(--press), background-color 60ms;
 }
-@starting-style { .menu > button, .menu-list > button, .menu-title, .menu li, .menu .empty, .menu > .note { opacity: 0; translate: 0 -7px; } }
+@starting-style { .menu > button, .menu-title, .menu li, .menu .empty, .menu .removed, .menu > .note { opacity: 0; translate: 0 -7px; } }
 .menu :nth-child(2) { --step: 14ms; } .menu :nth-child(3) { --step: 28ms; } .menu :nth-child(4) { --step: 42ms; }
 .menu :nth-child(5) { --step: 56ms; } .menu :nth-child(6) { --step: 70ms; } .menu :nth-child(n + 7) { --step: 84ms; }
 .menu li.leaving { opacity: 0; translate: 14px 0; transition: opacity var(--leave), translate var(--leave); }

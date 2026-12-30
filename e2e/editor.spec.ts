@@ -30,7 +30,7 @@ async function blank(page: Page) {
   page.on('pageerror', (e) => problems.push(e.message))
   page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()) })
   await page.goto('/')
-  await page.locator('.component').first().waitFor()
+  await page.locator('.canvas .component').first().waitFor()
   await page.getByRole('button', { name: 'Mes schémas' }).click()
   await page.getByRole('button', { name: 'Nouveau schéma' }).click()
   await expect(page.locator('.canvas .component')).toHaveCount(0)
@@ -162,8 +162,111 @@ test('copies, pastes and opens another schematic without losing the first', asyn
   await page.getByRole('button', { name: 'Nouveau schéma' }).first().click()
   await expect(page.locator('.canvas .component')).toHaveCount(0)
   await page.getByRole('button', { name: 'Mes schémas' }).click()
-  await page.getByRole('button', { name: 'Mon essai' }).click()
+  await page.getByRole('button', { name: /^Mon essai/ }).click()
   await expect(page.locator('.canvas .component')).toHaveCount(2)
+})
+
+test('deletes a schematic, and brings it back', async ({ page }) => {
+  const problems = await blank(page) // next to the example, which is saved too
+  const name = page.getByLabel('Nom du schéma')
+  const menu = page.locator('#doc-menu')
+  const row = (text: string) => menu.getByRole('button', { name: new RegExp(`^${text}`) })
+  const openMenu = async () => { if (!(await menu.isVisible())) await page.getByRole('button', { name: 'Mes schémas' }).click() }
+  const undo = menu.getByRole('button', { name: 'Annuler la suppression' })
+  const ask = page.getByRole('alertdialog')
+  const remove = async (text: string) => {
+    await menu.getByRole('button', { name: `Supprimer ${text}` }).click()
+    await ask.getByRole('button', { name: 'Supprimer' }).click()
+    await expect(ask).toHaveCount(0)
+  }
+
+  // Nothing goes without a yes: neither by Enter alone, nor by Escape, nor by a click beside the question.
+  await openMenu()
+  for (const no of [() => page.keyboard.press('Enter'), () => page.keyboard.press('Escape'), () => page.mouse.click(5, 600)]) {
+    await menu.getByRole('button', { name: 'Supprimer Nœud Plant-GPT' }).click()
+    await expect(ask).toContainText('Supprimer « Nœud Plant-GPT » ?')
+    await expect(ask.getByRole('button', { name: 'Annuler' })).toBeFocused()
+    await no()
+    await expect(ask).toHaveCount(0)
+    await expect(row('Nœud Plant-GPT')).toHaveCount(1)
+  }
+
+  // One that isn't open.
+  await remove('Nœud Plant-GPT')
+  await expect(menu).toContainText('« Nœud Plant-GPT » supprimé')
+  await expect(row('Nœud Plant-GPT')).toHaveCount(0)
+  await expect(name).toHaveValue('Nouveau schéma')
+  await expect(undo).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(row('Nœud Plant-GPT')).toBeFocused()
+  await expect(menu).not.toContainText('supprimé')
+  await page.keyboard.press('Escape')
+
+  // The one on screen, right after a change that isn't stored yet: another one takes its place.
+  await quickAdd(page, 0, 0, 'res 1k')
+  await openMenu()
+  await remove('Nouveau schéma')
+  await expect(name).toHaveValue('Nœud Plant-GPT')
+  await expect(row('Nouveau schéma')).toHaveCount(1) // the command, not a saved one
+  await undo.click()
+  await expect(name).toHaveValue('Nouveau schéma')
+  await expect(page.locator('.canvas .component')).toHaveCount(1)
+  await expect(page.locator('.canvas')).toContainText('1 kΩ')
+
+  // All of them: an empty sheet is left. They come back one by one, the last one first.
+  await remove('Nœud Plant-GPT')
+  await expect(menu).toContainText('« Nœud Plant-GPT » supprimé')
+  await remove('Nouveau schéma')
+  await expect(menu).toContainText('« Nouveau schéma » supprimé')
+  await expect(page.locator('.canvas .component')).toHaveCount(0)
+  await undo.click()
+  await expect(page.locator('.canvas .component')).toHaveCount(1)
+  await expect(menu).toContainText('« Nœud Plant-GPT » supprimé')
+
+  // Deleted for good once the page is left.
+  await page.waitForTimeout(400)
+  await page.reload()
+  await expect(page.locator('.canvas .component')).toHaveCount(1)
+  await openMenu()
+  await expect(menu.getByRole('button', { name: 'Supprimer Nouveau schéma' }).first()).toBeAttached()
+  await expect(menu.getByRole('button', { name: 'Supprimer Nœud Plant-GPT' })).toHaveCount(0)
+  await expect(menu).not.toContainText('supprimé')
+  expect(problems).toEqual([])
+})
+
+test('never puts older work over newer one, with the same schematic in two tabs', async ({ page }) => {
+  test.setTimeout(40_000)
+  await blank(page)
+  await quickAdd(page, 0, 0, 'res 1k')
+  await page.waitForTimeout(400)
+  const other = await page.context().newPage()
+  await other.goto('/')
+  await expect(other.locator('.canvas .component')).toHaveCount(1)
+  await quickAdd(other, 0, 14, 'res 2k')
+  await other.waitForTimeout(400)
+
+  // The first tab still shows the old state. Leaving it stores nothing: nothing was changed there.
+  const menu = page.locator('#doc-menu')
+  await page.bringToFront() // the browser slows down a tab that is behind
+  await page.getByRole('button', { name: 'Mes schémas' }).click()
+  await menu.getByRole('button', { name: /^Nœud Plant-GPT/ }).click()
+  await expect(page.getByLabel('Nom du schéma')).toHaveValue('Nœud Plant-GPT')
+  await page.getByRole('button', { name: 'Mes schémas' }).click()
+  await menu.locator('li').getByRole('button', { name: /^Nouveau schéma/ }).click()
+  await expect(page.locator('.canvas .component')).toHaveCount(2)
+
+  // Deleted here, changed there: the undo leaves what is there.
+  await page.getByRole('button', { name: 'Mes schémas' }).click()
+  await menu.getByRole('button', { name: 'Supprimer Nouveau schéma' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click()
+  await expect(menu).toContainText('supprimé')
+  await other.bringToFront()
+  await quickAdd(other, 0, 28, 'res 3k')
+  await other.waitForTimeout(400)
+  await page.bringToFront()
+  await menu.getByRole('button', { name: 'Annuler la suppression' }).click()
+  await expect(page.locator('.canvas .component')).toHaveCount(3)
+  await expect(page.locator('.hint-bar')).toContainText('la version la plus récente')
 })
 
 test('creates a module from a list of pins', async ({ page }) => {

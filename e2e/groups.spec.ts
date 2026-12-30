@@ -8,7 +8,7 @@ async function open(page: Page) {
   page.on('pageerror', (e) => problems.push(e.message))
   page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text()) })
   await page.goto('/')
-  await page.locator('.component').first().waitFor()
+  await page.locator('.canvas .component').first().waitFor()
   await page.getByRole('button', { name: 'Câblage', exact: true }).click()
   return problems
 }
