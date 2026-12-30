@@ -238,9 +238,9 @@ function references(b: Bench): { ground: Set<number>; held: (node: number) => bo
 
 const NOTHING = { volts: new Map(), amps: new Map(), lights: new Map(), gpios: [], warnings: [], skipped: [] } as const
 
-function run(doc: SchematicDoc, pressed: ReadonlySet<Id>): Simulation {
-  const x = new Circuit(doc)
-  const used = x.parts.filter((c) => x.inUse(c.id))
+/** With the circuit `x` of the same drawing under other settings, the nets needn't be found again: see explain.ts. Not kept. */
+export function run(doc: SchematicDoc, pressed: ReadonlySet<Id>, x = new Circuit(doc)): Simulation {
+  const used = x.parts.filter((c) => x.inUse(c.id)).map((c) => doc.components[c.id]!)
   const skipped: Id[] = []
   let gpios: Omit<GpioPin, 'reads'>[] = []
   const refuse = (problem: string): Simulation => ({ ...NOTHING, problem, skipped, gpios: gpios.map((g) => ({ ...g, reads: null })) })

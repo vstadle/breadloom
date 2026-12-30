@@ -6,7 +6,7 @@ sont enregistrés dans le navigateur. Le bouton « Exporter » donne un PDF A4, 
 de sécurité `.json` qui se rouvre avec « Mes schémas », « Ouvrir un fichier ». Il donne aussi un schéma `.kicad_sch` pour KiCad 8 ou plus récent, symboles inclus. Le circuit est contrôlé en continu : courts-circuits,
 5 V sur une broche 3,3 V, adresses I2C identiques, modules non alimentés… Un clic sur une alerte montre l'endroit, « Ignorer » la fait taire.
 « Simuler » calcule les tensions et les courants en continu et allume les LED : chaque GPIO se règle sur haut, bas ou entrée, et un clic
-actionne les boutons. Les valeurs sont typiques ; les composants sans modèle électrique sont listés.
+actionne les boutons. Les valeurs sont typiques ; les composants sans modèle électrique sont listés. Pour une LED éteinte, le panneau dit pourquoi et propose de l'allumer.
 Des calques séparent un circuit en morceaux, à montrer seuls ou avec le reste en transparence. Des fils groupés se déplacent d'un bloc.
 Tout se dessine aussi sans souris (touche `?` pour les raccourcis), et le thème, clair ou sombre, suit celui du système.
 

@@ -66,7 +66,8 @@ test('lights the RGB LED of the example color by color, in both views', async ({
   await expect(glow(page)).toHaveCount(0)
   await panel(page).getByLabel('GPIO27').selectOption('Bas')
   await expect(glow(page)).toHaveCount(1)
-  await expect(panel(page)).toContainText('R 5,4 · G 0,0 · B 0,0 mA')
+  await expect(panel(page)).toContainText(/D1\s*allumée/)
+  await expect(panel(page)).toContainText(/Rouge\s*5,4 mA/)
   await expect(panel(page)).toContainText('3 composants non simulés')
   await page.keyboard.press('v')
   await expect(page.locator('.canvas.wiring .glow')).toHaveCount(1)
@@ -76,6 +77,51 @@ test('lights the RGB LED of the example color by color, in both views', async ({
   await page.keyboard.press('s')
   await expect(panel(page)).toBeHidden()
   await expect(simulateButton(page)).toBeVisible()
+})
+
+test('says why a LED is off, and lights it', async ({ page }) => {
+  await start(page)
+  await simulateButton(page).click()
+  const fix = (name: string) => panel(page).locator('.fix', { hasText: name })
+  await expect(panel(page)).toContainText('Rouge de D1, allumé sur Bas')
+  await expect(panel(page)).toContainText('Anode commune : une couleur s’allume quand sa broche est sur Bas.')
+  await expect(panel(page)).toContainText(/Rouge\s*GPIO27 en entrée/)
+  await panel(page).getByLabel('GPIO27').selectOption('Haut')
+  await expect(panel(page)).toContainText(/Rouge\s*GPIO27 sur Haut/)
+  await fix('Mettre GPIO27 sur Bas').click()
+  await expect(glow(page)).toHaveCount(1)
+  await expect(panel(page)).toContainText(/Rouge\s*5,4 mA/)
+  await expect(fix('Mettre GPIO27 sur Bas')).toHaveCount(0)
+  await expect(panel(page).getByLabel('GPIO27')).toHaveValue('low')
+  await page.keyboard.press('Enter') // the next one has the focus
+  await expect(panel(page)).toContainText(/Vert\s*\d,\d mA/)
+  await page.keyboard.press('Control+z')
+  await expect(panel(page)).toContainText(/Vert\s*GPIO22 en entrée/)
+
+  // The same help when the LED is selected.
+  await panel(page).getByRole('button', { name: 'D1', exact: true }).click()
+  const selected = page.getByRole('complementary', { name: 'Sélection' })
+  await selected.locator('.fix', { hasText: 'Mettre GPIO23 sur Bas' }).click()
+  await expect(selected).toContainText(/Bleu\s*\d,\d mA/)
+})
+
+test('says what is missing when no setting can light a LED', async ({ page }) => {
+  await drawLoop(page)
+  await page.keyboard.press('s')
+  await expect(panel(page)).toContainText('S1 n’est pas appuyé.')
+  await panel(page).locator('.fix', { hasText: 'Appuyer sur S1' }).click()
+  await expect(glow(page)).toHaveCount(1)
+  await expect(panel(page).locator('.fix')).toHaveCount(0)
+  // The LED the wrong way round: no setting helps, so there is no button, only the reason.
+  await page.evaluate(() => {
+    const { useEditor } = window.testHook
+    const { doc } = useEditor.getState()
+    const led = Object.values(doc.components).find((c) => c.ref === 'D1')!
+    useEditor.setState({ doc: { ...doc, components: { ...doc.components, [led.id]: { ...led, rot: ((led.rot + 180) % 360) as typeof led.rot } } } })
+  })
+  await expect(glow(page)).toHaveCount(0)
+  await expect(panel(page)).toContainText('à l’envers')
+  await expect(panel(page).locator('.fix')).toHaveCount(0)
 })
 
 test('presses a button on the sheet and reads the values under the pointer', async ({ page }) => {

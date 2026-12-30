@@ -7,6 +7,7 @@ import type { Issue } from '../checks/issues.ts'
 import { key, rectOf, same, snapPoint } from '../core/geometry.ts'
 import { parseQuantity } from '../core/units.ts'
 import type { Id, ModuleDef, Point, Rot, SchematicDoc } from '../core/types.ts'
+import { withActions, type Action } from '../simulation/explain.ts'
 import { isClosed } from '../simulation/models.ts'
 import { loadPart } from '../library/library.ts'
 import { commit, commitMove, commitWiring, editInline, NO_ROOM, openQuickAdd, seenDoc, select, setMode, showRect, showSheet, startPlacing, useEditor, type QuickAdd } from '../store/editor.ts'
@@ -258,6 +259,14 @@ export function toggleContact(id: Id): boolean {
     useEditor.setState({ pressed: next })
   } else return false
   return true
+}
+
+/** Changes the settings that light a LED, as one undo step. The push buttons held down aren't part of the document. */
+export function lightUp(actions: readonly Action[]): void {
+  const { doc, pressed } = get()
+  const next = withActions(doc, pressed, actions)
+  if (Object.values(next.doc.components).some((c) => c !== doc.components[c.id])) commit(next.doc)
+  if (next.pressed.size !== pressed.size) useEditor.setState({ pressed: next.pressed })
 }
 
 /** Groups the selected wires: from then on, a click takes them all. */

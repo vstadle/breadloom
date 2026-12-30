@@ -1,11 +1,15 @@
-import { useId } from 'react'
+import { useId, type MouseEvent } from 'react'
+import { flushSync } from 'react-dom'
 import { describePart } from '../catalog/index.ts'
 import { updateComponent } from '../core/commands.ts'
+import { pinKey } from '../core/nets.ts'
 import { formatAmps, formatQuantity, formatVolts } from '../core/units.ts'
 import type { Component, Id, SchematicDoc } from '../core/types.ts'
-import { toggleContact } from '../editor/actions.ts'
+import { lightUp, toggleContact } from '../editor/actions.ts'
+import { focusSheet } from '../editor/cursor.ts'
+import type { Action, Advice, Drive, Explanation } from '../simulation/explain.ts'
 import { GPIO, isClosed, PIN_STATES, wiper, type PinState } from '../simulation/models.ts'
-import { lightWords, measureOf } from '../simulation/readings.ts'
+import { actionWords, COLORS, colorWords, driveWords, lightWords, measureOf, settingWords, useExplanation } from '../simulation/readings.ts'
 import type { GpioPin, Simulation } from '../simulation/simulate.ts'
 import { lightOf } from '../simulation/SimulationLayer.tsx'
 import { commit, select, useEditor } from '../store/editor.ts'
@@ -16,15 +20,20 @@ const READS: Readonly<Record<NonNullable<GpioPin['reads']>, readonly [string, st
   floating: ['en l’air', 'Rien ne fixe la tension : la lecture change au hasard. Ajoute une résistance pull-up ou pull-down.'],
 }
 
-function Gpio({ doc, gpio: g, label }: { doc: SchematicDoc; gpio: GpioPin; label: string }) {
+function Gpio({ doc, gpio: g, label, drives }: { doc: SchematicDoc; gpio: GpioPin; label: string; drives: readonly Drive[] | undefined }) {
+  const id = useId()
   const states = Object.entries(PIN_STATES).filter(([s]) => s !== 'pulldown' || GPIO[doc.components[g.component]!.kind]!.pulldown)
   const reads = g.reads && READS[g.reads]
+  const role = drives?.length ? driveWords(doc, drives) : ''
   return (
-    <label className="control"><span>{label}{reads && <small title={reads[1]}>{reads[0]}</small>}</span>
-      <select value={g.state} onChange={(e) => commit(updateComponent(doc, g.component, { props: { [`pin:${g.pin}`]: e.target.value as PinState } }))}>
-        {states.map(([state, name]) => <option key={state} value={state}>{name}</option>)}
-      </select>
-    </label>
+    <div>
+      <label className="control"><span>{label}{reads && <small title={reads[1]}>{reads[0]}</small>}</span>
+        <select value={g.state} aria-describedby={role ? id : undefined} onChange={(e) => commit(updateComponent(doc, g.component, { props: { [`pin:${g.pin}`]: e.target.value as PinState } }))}>
+          {states.map(([state, name]) => <option key={state} value={state}>{name}</option>)}
+        </select>
+      </label>
+      {role && <small id={id} className="drives">{role}</small>}
+    </div>
   )
 }
 
@@ -57,6 +66,7 @@ function Slider({ c }: { c: Component }) {
 
 /** What the user acts on: GPIO, switches, potentiometers. Those of one part, or all of them. */
 export function Controls({ doc, sim, only }: { doc: SchematicDoc; sim: Simulation; only?: Id }) {
+  const { drives } = useExplanation(sim)
   const mine = (id: Id) => only === undefined || id === only
   const parts = Object.values(doc.components).filter((c) => mine(c.id))
   const gpios = sim.gpios.filter((g) => mine(g.component))
@@ -66,28 +76,89 @@ export function Controls({ doc, sim, only }: { doc: SchematicDoc; sim: Simulatio
   if (!gpios.length && !contacts.length && !pots.length) return null
   return (
     <div className="controls">
-      {gpios.map((g) => <Gpio key={`${g.component}/${g.pin}`} doc={doc} gpio={g} label={boards > 1 ? `${doc.components[g.component]!.ref} ${g.name}` : g.name} />)}
+      {gpios.map((g) => <Gpio key={`${g.component}/${g.pin}`} doc={doc} gpio={g} drives={drives.get(pinKey(g.component, g.pin))} label={boards > 1 ? `${doc.components[g.component]!.ref} ${g.name}` : g.name} />)}
       {contacts.map((c) => <Contact key={c.id} c={c} />)}
       {pots.map((c) => <Slider key={c.id} c={c} />)}
     </div>
   )
 }
 
+/** Changes the settings that light a LED. The button goes away with the reason: the keyboard stays with this LED. */
+function Fix({ doc, sim, actions }: { doc: SchematicDoc; sim: Simulation; actions: readonly Action[] }) {
+  const press = (e: MouseEvent<HTMLButtonElement>) => {
+    const button = e.currentTarget, block = button.closest<HTMLElement>('.light')!, row = button.closest('li')
+    flushSync(() => lightUp(actions))
+    if (button.isConnected) return
+    const next = block.isConnected ? block.querySelector<HTMLElement>('.fix') ?? block : row?.querySelector('button')
+    if (next) next.focus()
+    else focusSheet() // the LED is the selected one: back to it
+  }
+  return <button type="button" className="fix" onClick={press}>{actionWords(doc, sim, actions)}</button>
+}
+
+/** One color of a RGB LED: its current, or the setting that keeps it off and the way to light it. */
+function ColorRow({ doc, sim, c, color, advice }: { doc: SchematicDoc; sim: Simulation; c: Component; color: string; advice: Advice | undefined }) {
+  const lit = (sim.lights.get(c.id)?.[color] ?? 0) > 0
+  const paint = lightOf(c, { [color]: 1 }).color
+  const actions = !lit && advice ? advice.actions : []
+  return (
+    <div className="color">
+      <i style={{ borderColor: paint, ...(lit && { background: paint, boxShadow: `0 0 8px ${paint}` }) }} />
+      <span>{COLORS[color]}</span>
+      <span className="value" title={actions.length ? advice!.reason : undefined}>{lit ? colorWords(sim, c.id, color) : actions.length ? settingWords(doc, sim, actions) : 'éteint'}</span>
+      {actions.length > 0 ? <Fix doc={doc} sim={sim} actions={actions} /> : !lit && advice && <p>{advice.reason}</p>}
+    </div>
+  )
+}
+
+const COMMON: Readonly<Record<string, readonly [Drive['on'], string]>> = {
+  led_rgb_ca: ['low', 'Anode commune : une couleur s’allume quand sa broche est sur Bas.'],
+  led_rgb_cc: ['high', 'Cathode commune : une couleur s’allume quand sa broche est sur Haut.'],
+}
+
+/** What keeps a LED off and what lights it, color by color for a RGB one. */
+function LightHelp({ doc, sim, c, why }: { doc: SchematicDoc; sim: Simulation; c: Component; why: Explanation }) {
+  const advice = why.dark.filter((a) => a.component === c.id)
+  const common = COMMON[c.kind]
+  if (!common) {
+    const [a] = advice
+    return a && <div className="light" tabIndex={-1}><p>{a.reason}</p>{a.actions.length > 0 && <Fix doc={doc} sim={sim} actions={a.actions} />}</div>
+  }
+  const colors = Object.keys(sim.lights.get(c.id) ?? {})
+  // The same reason for the three colors, and no setting for it: once is enough.
+  const shared = advice.length === colors.length && advice.every((a) => !a.actions.length && a.reason === advice[0]!.reason) ? advice[0]!.reason : ''
+  const drives = [...why.drives.values()].flat().filter((d) => d.component === c.id)
+  return (
+    <div className="light" tabIndex={-1}>
+      {shared && <p>{shared}</p>}
+      {colors.map((color) => <ColorRow key={color} doc={doc} sim={sim} c={c} color={color} advice={shared ? undefined : advice.find((a) => a.color === color)} />)}
+      {drives.length > 0 && drives.every((d) => d.on === common[0]) && <p className="note">{common[1]}</p>}
+    </div>
+  )
+}
+
 /** Voltage, current and power of the selected part. */
 export function Measures({ doc, sim, c }: { doc: SchematicDoc; sim: Simulation; c: Component }) {
+  const why = useExplanation(sim)
   if (sim.problem) return <p className="note">{sim.problem}</p>
   if (sim.skipped.includes(c.id)) return <p className="note">Pas de modèle électrique : ce composant est ignoré par la simulation.</p>
   const m = measureOf(sim, doc, c)
   const rows: [string, string][] = m
     ? [['Tension', m.volts === null ? 'en l’air' : formatVolts(Math.abs(m.volts))], ['Courant', formatAmps(m.amps)],
       ...(m.volts === null ? [] : [['Puissance', formatQuantity(Math.round(Math.abs(m.volts * m.amps) * 1e6) / 1e6, 'W')] as [string, string]])]
-    : sim.lights.has(c.id) ? [['Courant', lightWords(sim, c.id)]] : []
-  return rows.length > 0 && <dl className="measures">{rows.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>
+    : []
+  return (
+    <>
+      {rows.length > 0 && <dl className="measures">{rows.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>}
+      {sim.lights.has(c.id) && <LightHelp doc={doc} sim={sim} c={c} why={why} />}
+    </>
+  )
 }
 
 /** Shown in place of the selection when nothing is selected. */
 export function SimulationPanel({ sim }: { sim: Simulation }) {
   const doc = useEditor((s) => s.doc)
+  const why = useExplanation(sim)
   const lights = [...sim.lights].flatMap(([id, levels]) => (doc.components[id] ? [{ c: doc.components[id], ...lightOf(doc.components[id], levels) }] : []))
   const skipped = sim.skipped.filter((id) => doc.components[id])
   return (
@@ -99,8 +170,11 @@ export function SimulationPanel({ sim }: { sim: Simulation }) {
       {lights.length > 0 && (
         <ul className="lights">
           {lights.map(({ c, color, level }) => (
-            <li key={c.id}><i style={level ? { background: color, boxShadow: `0 0 8px ${color}` } : undefined} />
-              <button type="button" onClick={() => select([c.id])}>{c.ref}</button><span>{lightWords(sim, c.id)}</span></li>
+            <li key={c.id}>
+              <div className="led"><i style={level ? { background: color, boxShadow: `0 0 8px ${color}` } : undefined} />
+                <button type="button" onClick={() => select([c.id])}>{c.ref}</button><span>{level && COMMON[c.kind] ? 'allumée' : lightWords(sim, c.id)}</span></div>
+              <LightHelp doc={doc} sim={sim} c={c} why={why} />
+            </li>
           ))}
         </ul>
       )}
