@@ -1,7 +1,7 @@
 import { memo } from 'react'
 import { LABEL_CHAR } from '../core/labels.ts'
 import type { NetLabel, Point, Wire } from '../core/types.ts'
-import { U } from '../store/editor.ts'
+import { U } from '../core/geometry.ts'
 
 export const pathOf = (points: readonly Point[]): string => `M${points.map((p) => `${p.x * U} ${p.y * U}`).join('L')}`
 

@@ -85,8 +85,12 @@ export function holeAt(wiring: Wiring, p: Point): PlacedHole | null {
   return found
 }
 
+/** A node is a strip, "board/strip", or a point that touches no breadboard, "@x,y" (see contactsOf). */
+export const isStrip = (node: string): boolean => !node.startsWith('@')
+/** Breadboard that a strip belongs to. */
+export const boardOf = (strip: string): Id => strip.slice(0, strip.lastIndexOf('/'))
+
 export function stripHoles(wiring: Wiring, strip: string): readonly PlacedHole[] {
-  const board: Id = strip.slice(0, strip.lastIndexOf('/'))
-  const b = wiring.boards[board]
+  const b = wiring.boards[boardOf(strip)]
   return b ? placed(b).strips.get(strip) ?? [] : []
 }

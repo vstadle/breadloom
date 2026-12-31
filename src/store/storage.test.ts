@@ -23,7 +23,7 @@ const edit = async (change: (d: Awaited<ReturnType<typeof raw>>) => Promise<unkn
 async function page() {
   vi.unstubAllGlobals()
   vi.resetModules()
-  const storage = await import('./storage.ts'), editor = await import('./editor.ts'), { emptyDoc } = await import('../core/commands.ts')
+  const storage = await import('./storage.ts'), editor = await import('./editor.ts'), { emptyDoc } = await import('../core/doc.ts')
   const window = new EventTarget(), persist = vi.fn(() => Promise.resolve(false))
   // Only now: the modules must not take this for a page with something to draw on.
   vi.stubGlobal('window', window)
@@ -153,7 +153,7 @@ it('keeps a change that could not be stored, asks before closing, and stores it 
   expect(a.states.at(-1)).toBe(true)
   expect(a.asks()).toBe(true)
   // Another one is opened meanwhile: the change is still there, in the list and when it is opened again.
-  a.loadDoc((await import('../core/commands.ts')).emptyDoc('Vide'))
+  a.loadDoc((await import('../core/doc.ts')).emptyDoc('Vide'))
   await settle()
   expect((await a.listDocs()).map((d) => d.name).sort()).toEqual(['Plein, changé', 'Vide'])
   expect(await a.openDoc(id)).toBe(true)

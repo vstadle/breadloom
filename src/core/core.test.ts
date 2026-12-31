@@ -7,11 +7,12 @@ import { addLayer, renameLayer } from '../layers/layers.ts'
 import { parseDoc } from '../store/schema.ts'
 import { deleteFromWiring } from '../wiring/edit.ts'
 import { syncSchematic, syncViews } from '../wiring/sync.ts'
-import {
-  addModule, addPart, clearOf, connect, connectToNewPart, copySelection, deleteSelection, emptyDoc, isTangled, mirrorSelection, moveSegment, moveSelection, paste,
-  rotateSelection, setLabel, settle, snapPart, stretch, toggleNoConnect, updateComponent,
-} from './commands.ts'
-import { contains, key, onPolyline, overlaps, simplify } from './geometry.ts'
+import { addPart, connect, connectToNewPart, deleteSelection, mirrorSelection, moveSelection, rotateSelection, setLabel, settle, snapPart, toggleNoConnect, updateComponent } from './commands.ts'
+import { addModule, emptyDoc } from './doc.ts'
+import { clearOf, copySelection, paste } from './clipboard.ts'
+import { isTangled } from './untangle.ts'
+import { moveSegment } from './slide.ts'
+import { contains, key, onPolyline, overlaps, simplify, stretch } from './geometry.ts'
 import { labelRect } from './labels.ts'
 import { computeNets, pinKey, sameNets } from './nets.ts'
 import { MAX_TEXT } from './text.ts'

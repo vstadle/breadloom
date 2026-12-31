@@ -1,12 +1,11 @@
 import type { Component, Dir, PinDef, Point, Rect, Rot, SchematicDoc, SymbolDef } from '../core/types.ts'
 import { dirToSheet, rectOf, rectToSheet, toSheet, union } from '../core/geometry.ts'
 import { formatQuantity, parseQuantity } from '../core/units.ts'
-import { moduleSymbol } from './module.ts'
 import { PARTS } from '../parts/index.ts'
-import { MODULES } from './modules.ts'
+import { moduleSymbol } from './module.ts'
 import { connectorSymbol, SYMBOLS } from './symbols.ts'
 
-const byKind = new Map<string, SymbolDef>([...SYMBOLS, ...MODULES, ...PARTS.map((p) => p.symbol)].map((d) => [d.kind, d]))
+const byKind = new Map<string, SymbolDef>([...SYMBOLS, ...PARTS.map((p) => p.symbol)].map((d) => [d.kind, d]))
 const customCache = new WeakMap<object, SymbolDef>()
 
 export const MAX_CONNECTOR_PINS = 40
@@ -67,6 +66,15 @@ export function displayValue(def: SymbolDef, value: string): string {
   }
   if (def.value.type === 'choice') return def.value.options.find((o) => o.value === value)?.label ?? value
   return value
+}
+
+/** Power symbols only exist on the schematic: they name a net, they aren't parts to buy. */
+export const isReal = (doc: Pick<SchematicDoc, 'customModules'>, c: Component): boolean => !defOf(doc, c.kind).netName
+
+/** Name that a power symbol gives to its net. */
+export function netNameOf(doc: Pick<SchematicDoc, 'customModules'>, c: Component): string | undefined {
+  const { netName } = defOf(doc, c.kind)
+  return netName === 'value' ? c.value : netName
 }
 
 /** Short name of a component in a sentence: "R1 (220 Ω)". */
@@ -195,16 +203,7 @@ export const CATALOG: readonly CatalogGroup[] = [
   },
   {
     name: 'Modules',
-    items: [
-      item('rpi', 'Raspberry Pi', 'Raspberry Pi 5', 'raspberry pi rpi gpio 40 broches carte'),
-      item('uno', 'Arduino Uno', 'Arduino Uno', 'arduino uno r3 atmega carte microcontroleur'),
-      item('bmp280', 'BMP280 4 broches', 'BMP280', 'bme280 temperature pression humidite capteur i2c'),
-      item('bmp280_6', 'BMP280 6 broches', 'GY-BMP280', 'gy-bmp280 bme280 temperature pression humidite capteur i2c csb sdo'),
-      item('ads1015', 'ADS1015', 'ADS1015', 'ads1115 adc convertisseur analogique i2c'),
-      item('yl69', 'YL-69', 'YL-69', 'humidite sol sonde moisture fc-28 capteur'),
-      item('bh1750', 'BH1750', 'BH1750', 'lumiere lux gy-302 capteur i2c'),
-      ...PARTS.map(({ symbol, tile }) => item(symbol.kind, tile.label, tile.value, tile.keywords, { ...(tile.hidden && { hidden: true }) })),
-    ],
+    items: PARTS.map(({ symbol, tile }) => item(symbol.kind, tile.label, tile.value, tile.keywords, { ...(tile.hidden && { hidden: true }) })),
   },
 ]
 

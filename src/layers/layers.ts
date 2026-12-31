@@ -1,4 +1,4 @@
-import { defOf } from '../catalog/index.ts'
+import { isReal } from '../catalog/index.ts'
 import { cleanText } from '../core/text.ts'
 import type { Breadboard, Component, Id, SchematicDoc, Wire } from '../core/types.ts'
 import { newId } from '../core/wires.ts'
@@ -19,9 +19,6 @@ export const levelOf = (levels: Levels, layer: string): Level => levels.get(laye
 
 /** Stands for the parts that belong to no layer, wherever a layer id is expected. */
 export const NO_LAYER = ''
-
-/** Power symbols only exist on the schematic: they name a net, they aren't parts to buy. */
-export const isReal = (doc: SchematicDoc, c: Component): boolean => !defOf(doc, c.kind).netName
 
 const exists = (doc: SchematicDoc, layer: string): boolean => layer === NO_LAYER || doc.layers.some((l) => l.id === layer)
 

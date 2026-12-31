@@ -1,21 +1,17 @@
 import { moduleSymbol } from '../catalog/module.ts'
-import type { ModulePin, Rect } from '../core/types.ts'
-import type { Footprint } from '../wiring/footprints.ts'
+import type { Footprint, Rect } from '../core/types.ts'
 import type { BuiltPart } from './part.ts'
+import { gnd, row, scl, sda, vcc } from './pins.ts'
 
 /** Small modules. The order of the pins is the one seen from above, the side that is drawn. */
 
-/** Sold for 3.3 to 5 V, unless said otherwise. */
-const vcc = (name = 'VCC', maxVolts = 5.5): ModulePin => ({ name, side: 'top', type: 'power_in', maxVolts })
-const gnd: ModulePin = { name: 'GND', side: 'bottom', type: 'ground' }
-
-/** One row of pins, the first one at the left. `body` is given in millimeters, around the middle of the row. */
+/** One row of pins. `mm` is the board, in millimeters around the middle of the row. */
 function rowOf(pins: readonly string[], mm: Rect, plugs = true): Footprint {
-  const first = -2 * Math.floor((pins.length - 1) / 2)
-  const middle = first + pins.length - 1
+  const legs = row(pins)
+  const middle = (legs[0]!.x + legs.at(-1)!.x) / 2
   const units = (v: number) => v / 1.27
   return {
-    legs: pins.map((pin, i) => ({ pin, x: first + 2 * i, y: 0 })), plugs,
+    legs, plugs,
     body: { x1: middle + units(mm.x1), y1: units(mm.y1), x2: middle + units(mm.x2), y2: units(mm.y2) },
   }
 }
@@ -29,7 +25,7 @@ const RC522_IN = { side: 'left', type: 'input', maxVolts: 3.3 } as const
  * a soldered jumper: it is written in the value.
  */
 const oled = (kind: string, name: string, order: readonly string[], tile: BuiltPart['tile']): BuiltPart => ({
-  symbol: moduleSymbol(kind, { name, pins: [vcc(), gnd, { name: 'SCL', side: 'right', type: 'bidi', role: 'scl' }, { name: 'SDA', side: 'right', type: 'bidi', role: 'sda' }] }),
+  symbol: moduleSymbol(kind, { name, pins: [vcc(), gnd, scl, sda] }),
   tile, address: { low: 0x3c },
   footprint: rowOf(order, { x1: -13.5, y1: -1.7, x2: 13.5, y2: 25.3 }),
 })

@@ -1,11 +1,13 @@
-import { boundsOf, defOf, findDef, pinsOf } from '../catalog/index.ts'
-import { connect, crosses, without } from '../core/commands.ts'
-import { add, key, onPolyline, overlaps, same, sub, toSheet } from '../core/geometry.ts'
-import { tiedPins } from '../core/nets.ts'
-import { normalizeWires } from '../core/wires.ts'
+import { boundsOf, defOf, findDef, isReal, pinsOf } from '../catalog/index.ts'
+import { connect, dropLoneSymbols } from '../core/commands.ts'
+import { without } from '../core/doc.ts'
+import { add, crosses, key, onPolyline, overlaps, same, sub, toSheet } from '../core/geometry.ts'
+import { sameGroups, tiedPins } from '../core/nets.ts'
+import { endsOf, normalizeWires } from '../core/wires.ts'
 import type { Component, Id, Point, SchematicDoc, Wire } from '../core/types.ts'
 import { holeAt } from './boards.ts'
-import { dropLoneSymbols, moveInWiring, withWiring } from './edit.ts'
+import { moveInWiring } from './edit.ts'
+import { withWiring } from './place.ts'
 import { footprintOf, legsOf, partRect } from './footprints.ts'
 import { contactsOf, wiringNets } from './nets.ts'
 import { sameCircuit, syncSchematic, syncWiring } from './sync.ts'
@@ -46,14 +48,7 @@ function twin(doc: SchematicDoc, pin: string, old: ReadonlyMap<string, string>):
 /** True when the pins of `after` are joined as they were, and the new ones to nothing. */
 function sameNets(before: SchematicDoc, after: SchematicDoc): boolean {
   const old = wiringNets(before).ofPin
-  const forward = new Map<string, string>(), backward = new Map<string, string>()
-  for (const [pin, now] of wiringNets(after).ofPin) {
-    const was = old.get(pin) ?? twin(after, pin, old) ?? `new:${pin}`
-    if ((forward.get(was) ?? now) !== now || (backward.get(now) ?? was) !== was) return false
-    forward.set(was, now)
-    backward.set(now, was)
-  }
-  return true
+  return sameGroups([...wiringNets(after).ofPin].map(([pin, now]) => [old.get(pin) ?? twin(after, pin, old) ?? `new:${pin}`, now]))
 }
 
 /** The symbol grows or shrinks around the pins that can stay. The wires of the others follow them, or go with them. */
@@ -72,21 +67,21 @@ function changeSymbol(doc: SchematicDoc, id: Id, kind: string): SchematicDoc {
 
   const area = boundsOf(next, changed)
   const inTheWay = (w: Wire): boolean => {
-    const ends = [key(w.points[0]!), key(w.points.at(-1)!)]
+    const ends = endsOf(w).map(key)
     if (ends.some((e) => left.has(e))) return true
     return (!ends.some((e) => stay.has(e)) && crosses(w.points, area)) || fresh.some((p) => onPolyline(p, w.points))
   }
-  const again = Object.values(next.wires).filter(inTheWay).map((w) => ({ wire: w, ends: [w.points[0]!, w.points.at(-1)!] as const }))
+  const again = Object.values(next.wires).filter(inTheWay).map((w) => ({ wire: w, ends: endsOf(w) }))
   // A ground or supply symbol keeps its place beside the pin.
   const symbols = { ...next.components }
   for (const s of Object.values(symbols)) { // put right on the pin, without a wire
-    const to = defOf(next, s.kind).netName && left.get(key(s.pos))
+    const to = !isReal(next, s) && left.get(key(s.pos))
     if (to) symbols[s.id] = { ...s, pos: to }
   }
   for (const { ends } of again) {
     for (const [near, far] of [ends, [ends[1], ends[0]]] as const) {
       const to = left.get(key(near))
-      const symbol = Object.values(symbols).find((s) => defOf(next, s.kind).netName && same(s.pos, far))
+      const symbol = Object.values(symbols).find((s) => !isReal(next, s) && same(s.pos, far))
       if (!to || !symbol || Object.values(next.wires).filter((w) => onPolyline(far, w.points)).length > 1) continue
       const moved = { ...symbol, pos: add(symbol.pos, sub(to, near)) }
       if (Object.values(symbols).some((o) => o.id !== symbol.id && overlaps(boundsOf(next, moved), boundsOf(next, o)))) continue
@@ -116,10 +111,10 @@ function dropHangingWires(before: SchematicDoc, doc: SchematicDoc, id: Id): Sche
   for (const p of waiting) {
     const node = nodeAt(p)
     if (legsAtNode.has(node) || holeAt(doc.wiring, p)?.sign) continue
-    const here = Object.values(wires).filter((w) => [w.points[0]!, w.points.at(-1)!].some((e) => nodeAt(e) === node))
+    const here = Object.values(wires).filter((w) => endsOf(w).some((e) => nodeAt(e) === node))
     if (here.length !== 1) continue // none, or several that are joined there
     delete wires[here[0]!.id]
-    waiting.push(...[here[0]!.points[0]!, here[0]!.points.at(-1)!].filter((e) => nodeAt(e) !== node))
+    waiting.push(...endsOf(here[0]!).filter((e) => nodeAt(e) !== node))
   }
   return withWiring(doc, { wires })
 }

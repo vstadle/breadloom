@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
-import { U } from '../store/editor.ts'
-import type { Footprint, Leg } from './footprints.ts'
+import { U } from '../core/geometry.ts'
+import type { Footprint, Leg } from '../core/types.ts'
 
 /** What the drawings of the real parts are made of. Colors are written in the shapes: an exported drawing stands on its own. */
 

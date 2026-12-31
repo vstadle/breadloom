@@ -1,10 +1,9 @@
-import { defOf, pinsOf } from '../catalog/index.ts'
+import { defOf, isReal, netNameOf, pinsOf } from '../catalog/index.ts'
 import { isGroundName, isSupplyName } from '../catalog/module.ts'
 import { isBoard, voltsOf } from '../checks/issues.ts'
-import { key, onSegment } from '../core/geometry.ts'
+import { key, onSegment, pointAt } from '../core/geometry.ts'
 import { pinKey, tiedPins, UnionFind } from '../core/nets.ts'
 import type { Id, PinDef, Point, SchematicDoc } from '../core/types.ts'
-import { isReal } from '../layers/layers.ts'
 import { drawnLinks } from '../layers/seen.ts'
 import { contactsOf } from '../wiring/nets.ts'
 import { GPIO } from './models.ts'
@@ -52,7 +51,7 @@ const lengthOf = (points: readonly Point[]): number => points.slice(1).reduce((s
 
 /** Cuts a path at points that lie on it, both ends included. */
 function cutAt(points: readonly Point[], at: readonly string[]): Point[][] {
-  const wanted = new Map(at.map((k) => { const [x, y] = k.split(',').map(Number) as [number, number]; return [k, { x, y }] }))
+  const wanted = new Map(at.map((k) => [k, pointAt(k)]))
   const pieces: Point[][] = [[points[0]!]]
   wanted.delete(key(points[0]!))
   for (let i = 1; i < points.length; i++) {
@@ -82,7 +81,7 @@ function drawnGrid(doc: SchematicDoc): Grid {
   for (const c of Object.values(doc.components)) {
     const def = defOf(doc, c.kind), placed = pinsOf(doc, c)
     if (!isReal(doc, c)) {
-      name(def.netName === 'value' ? c.value : def.netName!, placed[0]!.pos)
+      name(netNameOf(doc, c)!, placed[0]!.pos)
       continue
     }
     for (const p of placed) pins.push({ component: c.id, def: p.def, at: key(p.pos) })

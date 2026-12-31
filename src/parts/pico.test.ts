@@ -1,14 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { defOf, searchCatalog } from '../catalog/index.ts'
 import { circuit } from '../checks/testCircuit.ts'
-import { emptyDoc, updateComponent } from '../core/commands.ts'
+import { updateComponent } from '../core/commands.ts'
+import { emptyDoc } from '../core/doc.ts'
 import { computeNets, pinKey } from '../core/nets.ts'
 import type { SchematicDoc } from '../core/types.ts'
 import { explain } from '../simulation/explain.ts'
 import { simulate } from '../simulation/simulate.ts'
-import { addBoard, addToWiring, newContacts, placePart, selfShorts } from '../wiring/edit.ts'
+import { addBoard, addToWiring, placePart } from '../wiring/place.ts'
 import { footprintOf, legsOf } from '../wiring/footprints.ts'
-import { contactsOf, isPlugged } from '../wiring/nets.ts'
+import { contactsOf, isPlugged, newContacts, selfShorts } from '../wiring/nets.ts'
 import { sameCircuit, syncViews } from '../wiring/sync.ts'
 
 /** Figure 2 of the datasheet, pin 1 first. */

@@ -1,6 +1,6 @@
-import { U, useEditor } from '../store/editor.ts'
+import { useEditor } from '../store/editor.ts'
 import type { Point, Rect } from '../core/types.ts'
-import { rectOf } from '../core/geometry.ts'
+import { rectOf, U } from '../core/geometry.ts'
 import { motionOn } from './motion.ts'
 
 /**

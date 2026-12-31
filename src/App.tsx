@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Canvas } from './editor/Canvas.tsx'
 import { focusSheet } from './editor/cursor.ts'
-import { WiringCanvas } from './wiring/WiringCanvas.tsx'
+import { WiringCanvas } from './editor/WiringCanvas.tsx'
 import { readImports } from './library/imports.ts'
 import { followButtons } from './motion/acts.ts'
 import { useLeaving, useLeavingOne } from './motion/lists.ts'

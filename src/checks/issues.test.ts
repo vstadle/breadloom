@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { pinsFromText } from '../catalog/module.ts'
-import { addModule, addPart, connect, toggleNoConnect, updateComponent } from '../core/commands.ts'
+import { addPart, connect, toggleNoConnect, updateComponent } from '../core/commands.ts'
+import { addModule } from '../core/doc.ts'
 import { plantGptNode } from '../examples/plantgpt.ts'
 import { syncViews } from '../wiring/sync.ts'
 import { findIssues, ignoreIssue, restoreIssue, voltsOf } from './issues.ts'

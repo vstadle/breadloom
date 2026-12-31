@@ -85,6 +85,23 @@ export interface ModuleDef {
   readonly real?: RealPart
 }
 
+export interface Leg {
+  /** Pin of the symbol. Empty for a leg that is connected to nothing. */
+  readonly pin: string
+  readonly x: number
+  readonly y: number
+  /** Reached by a wire only: a side connector, a header that faces up. */
+  readonly socket?: boolean
+}
+
+/** The real part: where its legs are (1 unit = 1.27 mm) and the room its body takes. */
+export interface Footprint {
+  readonly legs: readonly Leg[]
+  readonly body: Rect
+  /** False for boards and batteries, which are wired from a distance and never pushed into a breadboard. */
+  readonly plugs: boolean
+}
+
 /** Place of a component in the wiring view. The component itself (kind, value, reference) is shared by both views. */
 export interface WiringPart {
   readonly pos: Point

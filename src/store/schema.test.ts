@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest'
-import { addPart, emptyDoc, setLabel } from '../core/commands.ts'
+import { addPart, setLabel } from '../core/commands.ts'
+import { emptyDoc } from '../core/doc.ts'
 import { MAX_TEXT } from '../core/text.ts'
 import type { SchematicDoc } from '../core/types.ts'
 import { isNewer, parseDoc } from './schema.ts'

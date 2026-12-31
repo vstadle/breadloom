@@ -1,6 +1,8 @@
 import type { Id, SchematicDoc, WireGroup } from '../core/types.ts'
 import type { Sheet } from '../wiring/sync.ts'
-import { chosenLayer, isReal, layerIds, layerOf, NO_LAYER } from './layers.ts'
+import { isReal } from '../catalog/index.ts'
+import { boardOf, isStrip } from '../wiring/boards.ts'
+import { chosenLayer, layerIds, layerOf, NO_LAYER } from './layers.ts'
 import { drawnLinks, wiredLinks, type Links } from './seen.ts'
 
 /** What the panel lists under a layer. */
@@ -47,8 +49,8 @@ function list(doc: SchematicDoc, sheet: Sheet): ReadonlyMap<string, LayerContent
     // One that follows its parts is listed with them when they agree. It usually carries the whole circuit: no layer.
     const held = new Map<Id, Set<string>>()
     for (const [node, ids] of links.partsAt) {
-      if (node.startsWith('@')) continue
-      const board = node.slice(0, node.lastIndexOf('/'))
+      if (!isStrip(node)) continue
+      const board = boardOf(node)
       held.set(board, new Set([...(held.get(board) ?? []), ...ids.map((id) => layerOf(doc, id))]))
     }
     for (const b of Object.values(doc.wiring.boards)) {

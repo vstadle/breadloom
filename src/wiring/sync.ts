@@ -1,17 +1,48 @@
-import { boundsOf, defOf, pinsOf, type PlacedPin } from '../catalog/index.ts'
-import { addPart, connect, setLabel, without } from '../core/commands.ts'
+import { boundsOf, defOf, isReal, netNameOf, pinsOf, type PlacedPin } from '../catalog/index.ts'
+import { addPart, connect, dropLoneSymbols, setLabel } from '../core/commands.ts'
+import { without } from '../core/doc.ts'
 import { DX, DY, inflate, key, onPolyline, overlaps, rectOf, same, union } from '../core/geometry.ts'
 import { labelRect } from '../core/labels.ts'
-import { computeNets, pinKey, tiedPins, UnionFind } from '../core/nets.ts'
-import { normalizeWires } from '../core/wires.ts'
+import { computeNets, pinKey, sameGroups, tiedPins, UnionFind } from '../core/nets.ts'
+import { endsOf, handOver, normalizeWires } from '../core/wires.ts'
 import type { Component, Id, Point, Rect, SchematicDoc } from '../core/types.ts'
-import { isReal } from '../layers/layers.ts'
 import { supplyOf, type PinRef } from './colors.ts'
-import { addBoard, dropLoneSymbols, freeSpot, handOver, joinPins, pinsPlugged, placePart, withWiring } from './edit.ts'
+import { joinPins } from './connect.ts'
 import { footprintOf } from './footprints.ts'
-import { contactsOf, wiringNets } from './nets.ts'
+import { contactsOf, pinsPlugged, wiringNets } from './nets.ts'
+import { addBoard, freeSpot, placePart, withWiring } from './place.ts'
 
-const refOf = (k: string): PinRef => ({ component: k.slice(0, k.indexOf('/')), pin: k.slice(k.indexOf('/') + 1) })
+export type Sheet = 'schematic' | 'wiring'
+
+/**
+ * Both views show the same circuit: the same pins are connected together in each. The view that was changed wins, and stays
+ * as it is. The other one is brought in line, touching only what differs and what is in the way: a part that has to move is
+ * wired again, and wires make room for a new symbol or label. Without `before`, when a document is opened, the schematic wins.
+ *
+ * `sameCircuit` must be true at the end. The steps come in the same order in both directions, and stop after the first one
+ * when it is enough:
+ * 1. place what is new;
+ * 2. separate what touches but must not be joined: one of the parts moves away;
+ * 3. cut what must no longer be connected;
+ * 4. connect what is missing.
+ * Last, the wires drawn again for a part that moved, or is gone, get the layer and the group of the old ones.
+ *
+ * Only syncWiring has something to do before that: take out the parts that the schematic no longer has. A part deleted in the
+ * wiring view is already gone from both.
+ */
+export function syncViews(before: SchematicDoc | null, doc: SchematicDoc, changed: Sheet): SchematicDoc {
+  if (before && before.components === doc.components && before.wiring === doc.wiring && before.wires === doc.wires && before.labels === doc.labels) return doc
+  const next = before && changed === 'wiring' ? syncSchematic(before, doc) : syncWiring(before, doc)
+  // Never expected. The next change would undo in one view what the other one shows, without a word: say it while developing.
+  if (import.meta.env?.DEV && !sameCircuit(next)) console.error(`The two views disagree after a change of the ${changed} view.`)
+  return next
+}
+
+/** True when both views connect the same pins together. */
+export function sameCircuit(doc: SchematicDoc): boolean {
+  const drawn = schematicNets(doc), wired = wiringNets(doc).ofPin
+  return drawn.size === wired.size && [...drawn.keys()].every((pin) => wired.has(pin)) && sameGroups([...drawn].map(([pin, net]) => [net, wired.get(pin)!]))
+}
 
 /** Net of each pin of the real parts, as drawn on the schematic. */
 function schematicNets(doc: SchematicDoc): Map<string, string> {
@@ -20,18 +51,12 @@ function schematicNets(doc: SchematicDoc): Map<string, string> {
   return nets
 }
 
-/** True when both views connect the same pins together. */
-export function sameCircuit(doc: SchematicDoc): boolean {
-  const drawn = schematicNets(doc), wired = wiringNets(doc).ofPin
-  if (drawn.size !== wired.size) return false
-  const forward = new Map<string, string>(), backward = new Map<string, string>()
-  for (const [pin, a] of drawn) {
-    const b = wired.get(pin)
-    if (b === undefined || (forward.get(a) ?? b) !== b || (backward.get(b) ?? a) !== a) return false
-    forward.set(a, b)
-    backward.set(b, a)
-  }
-  return true
+const refOf = (k: string): PinRef => ({ component: k.slice(0, k.indexOf('/')), pin: k.slice(k.indexOf('/') + 1) })
+
+function groupsOf(nets: ReadonlyMap<string, string>): Map<string, string[]> {
+  const groups = new Map<string, string[]>()
+  for (const [pin, net] of nets) groups.set(net, [...(groups.get(net) ?? []), pin])
+  return groups
 }
 
 interface Link<T> {
@@ -69,12 +94,6 @@ function linksToCut<T>(pins: readonly { readonly node: string; readonly group: s
     if (group !== undefined) groupOf.set(uf.find(a), group)
   }
   return cut
-}
-
-function groupsOf(nets: ReadonlyMap<string, string>): Map<string, string[]> {
-  const groups = new Map<string, string[]>()
-  for (const [pin, net] of nets) groups.set(net, [...(groups.get(net) ?? []), pin])
-  return groups
 }
 
 // ------------------------------------------------------------------------------------- the schematic was changed
@@ -123,7 +142,7 @@ function wireAgain(before: SchematicDoc | null, doc: SchematicDoc): SchematicDoc
 function dropFreedWires(before: SchematicDoc, doc: SchematicDoc): SchematicDoc {
   const old = contactsOf(before), now = contactsOf(doc)
   const freed = (p: Point) => old.legsAtNode.has(old.nodeAt(p)) && !now.legsAtNode.has(now.nodeAt(p))
-  const wires = without(doc.wiring.wires, (id, w) => before.wiring.wires[id] === w && (freed(w.points[0]!) || freed(w.points.at(-1)!)))
+  const wires = without(doc.wiring.wires, (id, w) => before.wiring.wires[id] === w && endsOf(w).some(freed))
   return wires === doc.wiring.wires ? doc : withWiring(doc, { wires })
 }
 
@@ -165,14 +184,6 @@ export function syncSchematic(before: SchematicDoc, doc: SchematicDoc): Schemati
   return { ...next, wires: handOver(before.wires, next.wires, at(before), at(next), moved) }
 }
 
-function sheetRects(doc: SchematicDoc, except?: Id): Rect[] {
-  return [
-    ...Object.values(doc.components).filter((c) => c.id !== except).map((c) => boundsOf(doc, c)),
-    ...Object.values(doc.labels).map(labelRect),
-    ...Object.values(doc.wires).flatMap((w) => w.points.slice(1).map((p, i) => rectOf([w.points[i]!, p]))),
-  ]
-}
-
 /** Gives a component added in the wiring view a free place on the schematic. */
 function placeOnSheet(doc: SchematicDoc, id: Id): SchematicDoc {
   const c: Component = { ...doc.components[id]!, pos: { x: 0, y: 0 } }
@@ -181,6 +192,14 @@ function placeOnSheet(doc: SchematicDoc, id: Id): SchematicDoc {
   const near = all ? { x: (all.x1 + all.x2) / 2, y: (all.y1 + all.y2) / 2 } : { x: 0, y: 0 }
   const pos = freeSpot(others, boundsOf(doc, c), near, 4)
   return { ...doc, components: { ...doc.components, [id]: { ...c, pos } } }
+}
+
+function sheetRects(doc: SchematicDoc, except?: Id): Rect[] {
+  return [
+    ...Object.values(doc.components).filter((c) => c.id !== except).map((c) => boundsOf(doc, c)),
+    ...Object.values(doc.labels).map(labelRect),
+    ...Object.values(doc.wires).flatMap((w) => w.points.slice(1).map((p, i) => rectOf([w.points[i]!, p]))),
+  ]
 }
 
 /** Two pins placed on top of each other on the schematic, that are no longer connected: one part moves away. */
@@ -213,7 +232,7 @@ function cutOnSheet(doc: SchematicDoc, wired: ReadonlyMap<string, string>): Sche
     const def = defOf(doc, c.kind)
     const placed = pinsOf(doc, c)
     if (def.netName) {
-      links.push({ item: c.id, a: key(placed[0]!.pos), b: `name:${def.netName === 'value' ? c.value : def.netName}` })
+      links.push({ item: c.id, a: key(placed[0]!.pos), b: `name:${netNameOf(doc, c)}` })
       continue
     }
     for (const p of placed) pins.push({ node: key(p.pos), group: wired.get(pinKey(c.id, p.def.id))! })
@@ -239,26 +258,13 @@ function tidy(before: SchematicDoc, doc: SchematicDoc): SchematicDoc {
   for (;;) {
     const last = next
     const open = new Set(computeNets(next).openWireEnds.map(key).filter((k) => !hanging.has(k)))
-    if (open.size) next = normalizeWires({ ...next, wires: without(next.wires, (_, w) => open.has(key(w.points[0]!)) || open.has(key(w.points.at(-1)!))) })
+    if (open.size) next = normalizeWires({ ...next, wires: without(next.wires, (_, w) => endsOf(w).some((p) => open.has(key(p)))) })
     next = dropLoneSymbols(before, next)
     const attached = (p: Point) => Object.values(next.wires).some((w) => onPolyline(p, w.points)) || Object.values(next.components).some((c) => pinsOf(next, c).some((q) => same(q.pos, p)))
     const labels = without(next.labels, (_, l) => !attached(l.pos))
     if (labels !== next.labels) next = { ...next, labels }
     if (next === last) return next
   }
-}
-
-/** True when a change joined the nets of the given pins and nothing else. */
-function joinedOnly(before: SchematicDoc, after: SchematicDoc, pins: ReadonlySet<string>): boolean {
-  const old = schematicNets(before), now = schematicNets(after)
-  const wanted = new Set([...pins].map((p) => old.get(p)))
-  const seen = new Map<string, string>()
-  for (const [pin, net] of now) {
-    const from = wanted.has(old.get(pin)) ? 'joined' : old.get(pin)!
-    if ((seen.get(net) ?? from) !== from) return false
-    seen.set(net, from)
-  }
-  return true
 }
 
 const LONG_WIRE = 110
@@ -326,25 +332,17 @@ function joinOnSheet(doc: SchematicDoc, keys: readonly string[]): SchematicDoc {
   return next
 }
 
-const symbolOf = (doc: SchematicDoc, name: string): Component | undefined => Object.values(doc.components).find((c) => {
-  const { netName } = defOf(doc, c.kind)
-  return netName !== undefined && (netName === 'value' ? c.value : netName) === name
-})
-
-/**
- * Gives a name to a net. The one it had on labels changes everywhere: on a single pin, it would leave the others behind. A
- * power symbol keeps its own, and takes the new one beside it.
- */
-function nameNet(doc: SchematicDoc, old: string | undefined, name: string, anchor: () => Point): SchematicDoc {
-  const symbol = old === undefined ? undefined : symbolOf(doc, old)
-  if (old === undefined || symbol) return setLabel(doc, symbol?.pos ?? anchor(), name)
-  return { ...doc, labels: Object.fromEntries(Object.entries(doc.labels).map(([id, l]) => [id, l.name === old ? { ...l, name } : l])) }
-}
-
-/** Pin of a group that carries no label yet: a second name at the same place would replace the first one. */
-function freeAnchor(doc: SchematicDoc, group: readonly string[], placed: (k: string) => PlacedPin): Point {
-  const labelled = new Set(Object.values(doc.labels).map((l) => key(l.pos)))
-  return placed(group.find((k) => !labelled.has(key(placed(k).pos))) ?? group[0]!).pos
+/** True when a change joined the nets of the given pins and nothing else. */
+function joinedOnly(before: SchematicDoc, after: SchematicDoc, pins: ReadonlySet<string>): boolean {
+  const old = schematicNets(before), now = schematicNets(after)
+  const wanted = new Set([...pins].map((p) => old.get(p)))
+  const seen = new Map<string, string>()
+  for (const [pin, net] of now) {
+    const from = wanted.has(old.get(pin)) ? 'joined' : old.get(pin)!
+    if ((seen.get(net) ?? from) !== from) return false
+    seen.set(net, from)
+  }
+  return true
 }
 
 function supplyName(doc: SchematicDoc, pins: readonly PinRef[]): string | null {
@@ -378,6 +376,8 @@ function attachSymbol(doc: SchematicDoc, group: readonly string[], placed: (k: s
   return joinedOnly(doc, named, all) ? named : doc
 }
 
+const symbolOf = (doc: SchematicDoc, name: string): Component | undefined => Object.values(doc.components).find((c) => netNameOf(doc, c) === name)
+
 /** Short name for a new net, after one of its pins. */
 function freeName(doc: SchematicDoc, ...pins: readonly string[]): string {
   const used = new Set(computeNets(doc).nets.flatMap((n) => n.names))
@@ -392,13 +392,18 @@ function freeName(doc: SchematicDoc, ...pins: readonly string[]): string {
   return name
 }
 
-export type Sheet = 'schematic' | 'wiring'
+/**
+ * Gives a name to a net. The one it had on labels changes everywhere: on a single pin, it would leave the others behind. A
+ * power symbol keeps its own, and takes the new one beside it.
+ */
+function nameNet(doc: SchematicDoc, old: string | undefined, name: string, anchor: () => Point): SchematicDoc {
+  const symbol = old === undefined ? undefined : symbolOf(doc, old)
+  if (old === undefined || symbol) return setLabel(doc, symbol?.pos ?? anchor(), name)
+  return { ...doc, labels: Object.fromEntries(Object.entries(doc.labels).map(([id, l]) => [id, l.name === old ? { ...l, name } : l])) }
+}
 
-/** Both views show the same circuit: a change made in one is carried over to the other. */
-export function syncViews(before: SchematicDoc | null, doc: SchematicDoc, changed: Sheet): SchematicDoc {
-  if (before && before.components === doc.components && before.wiring === doc.wiring && before.wires === doc.wires && before.labels === doc.labels) return doc
-  const next = before && changed === 'wiring' ? syncSchematic(before, doc) : syncWiring(before, doc)
-  // Never expected. The next change would undo in one view what the other one shows, without a word: say it while developing.
-  if (import.meta.env?.DEV && !sameCircuit(next)) console.error(`The two views disagree after a change of the ${changed} view.`)
-  return next
+/** Pin of a group that carries no label yet: a second name at the same place would replace the first one. */
+function freeAnchor(doc: SchematicDoc, group: readonly string[], placed: (k: string) => PlacedPin): Point {
+  const labelled = new Set(Object.values(doc.labels).map((l) => key(l.pos)))
+  return placed(group.find((k) => !labelled.has(key(placed(k).pos))) ?? group[0]!).pos
 }

@@ -1,6 +1,4 @@
-import type { SymbolDef } from '../core/types.ts'
-import type { GpioModel } from '../simulation/models.ts'
-import type { Footprint } from '../wiring/footprints.ts'
+import type { Footprint, SymbolDef } from '../core/types.ts'
 
 /** I2C address of a board, from where its address pin goes. Left free, the pin is held low by the board. */
 export interface I2cAddress {
@@ -9,6 +7,20 @@ export interface I2cAddress {
   readonly high?: number
   readonly sda?: number
   readonly scl?: number
+}
+
+export interface GpioModel {
+  readonly volts: number
+  /** Resistance of an output, from the voltage it loses under load. */
+  readonly out: number
+  readonly pull: number
+  readonly pulldown: boolean
+  /** Pull-up resistors soldered on the board, by pin. */
+  readonly fixed: Readonly<Record<string, number>>
+  /** Current to stay below, in amperes. */
+  readonly max: number
+  /** Current that a pin may take from a voltage above its supply, when the maker gives one: a large resistor is then enough. */
+  readonly inject?: number
 }
 
 /** A board of this project, all in one place. Its drawing is in art.tsx: only what is shown needs React. */

@@ -2,7 +2,7 @@ import { inflate, overlaps, rectOf, same, simplify, union } from '../core/geomet
 import { direct, Grid, markRuns, search } from '../core/router.ts'
 import type { Id, Point, SchematicDoc } from '../core/types.ts'
 import { boardRect, holesOf } from './boards.ts'
-import { coverRect } from './footprints.ts'
+import { coverRect, placedParts } from './footprints.ts'
 import { contactsOf } from './nets.ts'
 
 const OVER_HOLE = 30
@@ -18,10 +18,7 @@ export function jumperPath(doc: SchematicDoc, from: Point, to: Point, ignore: Re
   if (same(from, to)) return [from]
   const span = rectOf([from, to])
   let area = inflate(span, MARGIN)
-  const parts = Object.entries(doc.wiring.parts).flatMap(([id, at]) => {
-    const c = doc.components[id]
-    return c ? [coverRect(doc, c, at)] : []
-  })
+  const parts = placedParts(doc).map(([c, at]) => coverRect(doc, c, at))
   for (const r of parts) {
     if (overlaps(r, span)) area = union(area, inflate({ x1: Math.floor(r.x1), y1: Math.floor(r.y1), x2: Math.ceil(r.x2), y2: Math.ceil(r.y2) }, 4))
   }

@@ -1,5 +1,5 @@
 import { bodyOf, fieldsOf, pinsOf, textRect } from '../catalog/index.ts'
-import { DX, DY, inflate, isHorizontal, opposite, overlaps, rectOf, simplify, union } from './geometry.ts'
+import { DX, DY, inflate, isHorizontal, opposite, overlaps, rectOf, same, simplify, union } from './geometry.ts'
 import { labelRect } from './labels.ts'
 import type { Dir, Id, Point, Rect, SchematicDoc, Wire } from './types.ts'
 
@@ -7,6 +7,14 @@ export interface RouteEnd {
   readonly pos: Point
   /** Outward direction of the pin, when the end is a pin. */
   readonly dir?: Dir
+}
+
+/** End of a wire at a point: takes the outward direction of the pin that sits there. */
+export function endAt(doc: SchematicDoc, pos: Point): RouteEnd {
+  for (const c of Object.values(doc.components)) {
+    for (const p of pinsOf(doc, c)) if (same(p.pos, pos)) return { pos, dir: p.dir }
+  }
+  return { pos }
 }
 
 export const STEP = 10

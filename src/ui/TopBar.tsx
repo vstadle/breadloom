@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
-import { emptyDoc } from '../core/commands.ts'
+import { emptyDoc } from '../core/doc.ts'
 import { cleanText, MAX_TEXT } from '../core/text.ts'
 import type { Id, SchematicDoc } from '../core/types.ts'
 import { plantGptNode } from '../examples/plantgpt.ts'

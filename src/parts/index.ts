@@ -1,9 +1,13 @@
+import { ARDUINO_UNO } from './arduinoUno.ts'
 import { BREAKOUTS } from './breakouts.ts'
 import { ESP32, ESP32_MODELS } from './esp32.ts'
 import type { BuiltPart, Model } from './part.ts'
 import { PICO } from './pico.ts'
+import { RASPBERRY_PI } from './raspberryPi.ts'
+import { SENSORS } from './sensors.ts'
 
-export const PARTS: readonly BuiltPart[] = [...ESP32, ...PICO, ...BREAKOUTS]
+/** In the order of their tiles. */
+export const PARTS: readonly BuiltPart[] = [...RASPBERRY_PI, ...ARDUINO_UNO, ...SENSORS, ...ESP32, ...PICO, ...BREAKOUTS]
 
 const byKind = new Map(PARTS.map((p) => [p.symbol.kind, p]))
 export const partOf = (kind: string): BuiltPart | undefined => byKind.get(kind)

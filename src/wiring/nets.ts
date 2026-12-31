@@ -2,8 +2,9 @@ import { defOf } from '../catalog/index.ts'
 import { key } from '../core/geometry.ts'
 import { pinKey, tiedPins, UnionFind } from '../core/nets.ts'
 import type { Id, Jumper, Point, SchematicDoc } from '../core/types.ts'
-import { holeAt } from './boards.ts'
-import { footprintOf, legsOf, type PlacedLeg } from './footprints.ts'
+import { endsOf, type PinsAt } from '../core/wires.ts'
+import { holeAt, isStrip } from './boards.ts'
+import { footprintOf, legsOf, placedParts, type PlacedLeg } from './footprints.ts'
 
 /** What touches what before any wire is added: legs in the same strip, and pins joined inside a part. */
 export interface Contacts {
@@ -30,9 +31,8 @@ export function contactsOf(doc: SchematicDoc): Contacts {
     if (node === undefined) nodes.set(k, (node = rigid.has(k) ? `@${k}` : holeAt(doc.wiring, p)?.strip ?? `@${k}`))
     return node
   }
-  for (const [id, at] of Object.entries(doc.wiring.parts)) {
-    const c = doc.components[id]
-    if (!c) continue
+  const parts = placedParts(doc)
+  for (const [c, at] of parts) {
     const placed = legsOf(doc, c, at)
     legs.push(...placed)
     const { plugs } = footprintOf(doc, c.kind)
@@ -52,11 +52,9 @@ export function contactsOf(doc: SchematicDoc): Contacts {
     if (twin !== undefined) inner.push([twin, node])
     else nodeOfPin.set(k, node)
   }
-  for (const id of Object.keys(doc.wiring.parts)) {
-    const c = doc.components[id]
-    if (!c) continue
+  for (const [c] of parts) {
     for (const tie of tiedPins(defOf(doc, c.kind))) {
-      for (const pin of tie.slice(1)) inner.push([nodeOfPin.get(pinKey(id, tie[0]!))!, nodeOfPin.get(pinKey(id, pin))!])
+      for (const pin of tie.slice(1)) inner.push([nodeOfPin.get(pinKey(c.id, tie[0]!))!, nodeOfPin.get(pinKey(c.id, pin))!])
     }
   }
   const contacts = { legs, nodeAt, legsAtNode, inner }
@@ -75,7 +73,7 @@ export function isFront(doc: SchematicDoc, id: Id): boolean {
 
 export function isPlugged(doc: SchematicDoc, id: Id): boolean {
   const { legs, nodeAt } = contactsOf(doc)
-  return legs.some((l) => l.component === id && !nodeAt(l.pos).startsWith('@'))
+  return legs.some((l) => l.component === id && isStrip(nodeAt(l.pos)))
 }
 
 export interface DrawingOrder {
@@ -87,11 +85,11 @@ export interface DrawingOrder {
 
 /** Drawing order: parts behind the wires, the wires, parts in front, then the wire ends attached to the pins of the latter. */
 export function drawingOrder(doc: SchematicDoc, ghost: Id | null = null): DrawingOrder {
-  const ids = Object.keys(doc.wiring.parts).filter((id) => doc.components[id])
+  const ids = placedParts(doc).map(([c]) => c.id)
   const front = ids.filter((id) => id === ghost || isFront(doc, id))
   const wiredByPins = new Set(front.filter((id) => !isPlugged(doc, id)))
   const pins = new Set(contactsOf(doc).legs.filter((l) => wiredByPins.has(l.component)).map((l) => key(l.pos)))
-  const plugs = pins.size ? Object.values(doc.wiring.wires).flatMap((wire) => [wire.points[0]!, wire.points.at(-1)!].filter((p) => pins.has(key(p))).map((at) => ({ wire, at }))) : []
+  const plugs = pins.size ? Object.values(doc.wiring.wires).flatMap((wire) => endsOf(wire).filter((p) => pins.has(key(p))).map((at) => ({ wire, at }))) : []
   return { back: ids.filter((id) => !front.includes(id)), front, plugs }
 }
 
@@ -140,7 +138,7 @@ export function wiringNets(doc: SchematicDoc): WiringNets {
     mark(net, node)
   }
   for (const w of wires) {
-    const ends = [w.points[0]!, w.points.at(-1)!]
+    const ends = endsOf(w)
     const net = uf.find(nodeAt(ends[0]!))
     ofWire.set(w.id, net)
     for (const e of ends) {
@@ -151,4 +149,42 @@ export function wiringNets(doc: SchematicDoc): WiringNets {
   const nets = { ofPin, ofWire, netAt: (p: Point) => uf.find(nodeAt(p)), pinsOf, nodesOf, taken }
   netCache.set(doc, nets)
   return nets
+}
+
+/** Pins, given as pinKey, that a wire plugged at a point leads to. */
+export function pinsPlugged(doc: SchematicDoc): PinsAt {
+  const { nodeAt, legsAtNode } = contactsOf(doc)
+  return (p) => (legsAtNode.get(nodeAt(p)) ?? []).map((l) => pinKey(l.component, l.pin))
+}
+
+/** Parts whose own pins a change puts in the same strip: a module with a row of pins in one rail, a LED along a column. */
+export function selfShorts(before: SchematicDoc, after: SchematicDoc): Id[] {
+  const pinched = (doc: SchematicDoc) => {
+    const found = new Set<Id>()
+    for (const legs of contactsOf(doc).legsAtNode.values()) {
+      const first = new Map<Id, string>()
+      for (const { component, pin } of legs) {
+        const other = first.get(component)
+        if (other === undefined) first.set(component, pin)
+        else if (other !== pin && !tiedPins(defOf(doc, doc.components[component]!.kind)).some((t) => t.includes(pin) && t.includes(other))) found.add(component)
+      }
+    }
+    return found
+  }
+  const known = pinched(before)
+  return [...pinched(after)].filter((id) => !known.has(id))
+}
+
+/** Parts of other nets that a change has just connected, to tell the user. What it brings already connected is no news. */
+export function newContacts(before: SchematicDoc, after: SchematicDoc): [Id, Id][] {
+  const old = wiringNets(before).ofPin
+  const pairs = new Map<string, [Id, Id]>()
+  for (const legs of wiringNets(after).pinsOf.values()) {
+    for (const l of legs.slice(1)) {
+      const a = legs[0]!
+      if (a.component === l.component || old.get(pinKey(a.component, a.pin)) === old.get(pinKey(l.component, l.pin))) continue
+      pairs.set(`${a.component}/${l.component}`, [a.component, l.component])
+    }
+  }
+  return [...pairs.values()]
 }

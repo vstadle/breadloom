@@ -1,6 +1,5 @@
 import { moduleSymbol } from '../catalog/module.ts'
-import type { ModulePin } from '../core/types.ts'
-import type { Leg } from '../wiring/footprints.ts'
+import type { Leg, ModulePin } from '../core/types.ts'
 import type { BuiltPart, Model } from './part.ts'
 
 /**

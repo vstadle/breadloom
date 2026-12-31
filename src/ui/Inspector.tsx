@@ -18,6 +18,7 @@ import { isFront, wiringNets } from '../wiring/nets.ts'
 import { boardWords } from '../wiring/words.ts'
 import { netVolts, pinVolts, useSimulation } from '../simulation/readings.ts'
 import type { Simulation } from '../simulation/simulate.ts'
+import { endsOf } from '../core/wires.ts'
 import { Icon } from './Icon.tsx'
 import { Live, Pill, useTurn } from './Moving.tsx'
 import { Controls, Measures, SimulationPanel } from './SimulationPanel.tsx'
@@ -147,7 +148,7 @@ const Volts = ({ sim, net, of }: { sim: Simulation | null; net: number | undefin
 
 function WirePanel({ wire, nets, sim }: { wire: Wire; nets: Netlist; sim: Simulation | null }) {
   const net = nets.nets[nets.ofWire.get(wire.id)!]!
-  const ends = [wire.points[0]!, wire.points.at(-1)!]
+  const ends = endsOf(wire)
   const labelled = ends.find((p) => labelAt(p))
   const at = labelled ?? ends[0]!
   return (

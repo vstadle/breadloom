@@ -1,9 +1,9 @@
-import { defOf, describePart, pinsOf } from '../catalog/index.ts'
+import { defOf, describePart, isReal, pinsOf } from '../catalog/index.ts'
 import { key } from '../core/geometry.ts'
 import { computeNets } from '../core/nets.ts'
 import type { Id, Point, SchematicDoc } from '../core/types.ts'
 import { BOARDS, holeAt } from './boards.ts'
-import type { WiringHit } from './edit.ts'
+import type { WiringHit } from './hit.ts'
 import { contactsOf, wiringNets } from './nets.ts'
 import type { Sheet } from './sync.ts'
 
@@ -60,7 +60,7 @@ function endsOnSheet(doc: SchematicDoc): ReadonlyMap<string, End> {
     const parts = Object.values(doc.components)
     for (const symbol of [true, false]) { // a part comes last: it is worth more than the name written on its pin
       for (const c of parts) {
-        if (Boolean(defOf(doc, c.kind).netName) !== symbol) continue
+        if (isReal(doc, c) === symbol) continue
         for (const p of pinsOf(doc, c)) found.set(key(p.pos), symbol ? { words: describePart(doc, c.id), pin: false } : pinWords(doc, c.id, p.def.id))
       }
     }

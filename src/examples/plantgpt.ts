@@ -1,5 +1,6 @@
 import { pinsOf } from '../catalog/index.ts'
-import { addPart, connect, emptyDoc, setLabel, updateComponent } from '../core/commands.ts'
+import { addPart, connect, setLabel, updateComponent } from '../core/commands.ts'
+import { emptyDoc } from '../core/doc.ts'
 import type { Id, Point, Rot, SchematicDoc } from '../core/types.ts'
 import { addLayer } from '../layers/layers.ts'
 

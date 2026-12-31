@@ -1,6 +1,7 @@
-import { defOf, pinsOf } from '../catalog/index.ts'
+import { defOf, netNameOf, pinsOf } from '../catalog/index.ts'
 import { key } from './geometry.ts'
 import type { Id, PinDef, Point, SchematicDoc, SymbolDef, Wire } from './types.ts'
+import { endsOf } from './wires.ts'
 
 export interface NetPin {
   readonly component: Id
@@ -142,7 +143,7 @@ function compute(doc: SchematicDoc, byName = true, byPart = true): Netlist {
       pins.push({ component: c.id, pin: p.def, pos: p.pos })
       anchors.set(key(p.pos), p.pos)
       pinCount.set(key(p.pos), (pinCount.get(key(p.pos)) ?? 0) + 1)
-      const name = def.netName === 'value' ? c.value : def.netName
+      const name = netNameOf(doc, c)
       if (name && byName) uf.union(nameNode(name), pointNode(p.pos))
     }
     for (const tie of byPart ? tiedPins(def) : []) {
@@ -152,7 +153,7 @@ function compute(doc: SchematicDoc, byName = true, byPart = true): Netlist {
   }
   const endCount = new Map<string, number>()
   for (const w of wires) {
-    for (const end of [w.points[0]!, w.points[w.points.length - 1]!]) {
+    for (const end of endsOf(w)) {
       anchors.set(key(end), end)
       endCount.set(key(end), (endCount.get(key(end)) ?? 0) + 1)
     }
@@ -173,9 +174,7 @@ function compute(doc: SchematicDoc, byName = true, byPart = true): Netlist {
     // A wire that ends here counts for one branch, a wire that passes through counts for two.
     let passing = 0
     for (const id of through) {
-      const w = doc.wires[id]!
-      const first = key(w.points[0]!), last = key(w.points[w.points.length - 1]!)
-      if (first !== k && last !== k) passing++
+      if (endsOf(doc.wires[id]!).every((p) => key(p) !== k)) passing++
     }
     const pinsHere = pinCount.get(k) ?? 0
     const branches = ends + 2 * passing + pinsHere
@@ -203,9 +202,7 @@ function compute(doc: SchematicDoc, byName = true, byPart = true): Netlist {
     const n = netAt(pointNode(p.pos))
     draft[n]!.pins.push(p)
     ofPin.set(pinKey(p.component, p.pin.id), n)
-    const c = doc.components[p.component]!
-    const def = defOf(doc, c.kind)
-    const name = def.netName === 'value' ? c.value : def.netName
+    const name = netNameOf(doc, doc.components[p.component]!)
     if (name) draft[n]!.names.add(name)
   }
   for (const w of wires) {
@@ -224,16 +221,19 @@ function compute(doc: SchematicDoc, byName = true, byPart = true): Netlist {
   return { nets, ofWire, ofPin, ofPoint, junctions, openWireEnds }
 }
 
-/** True when the same pins are connected together in both documents. Pins present in only one of them are ignored. */
-export function sameNets(a: SchematicDoc, b: SchematicDoc): boolean {
-  const inA = computeNets(a).ofPin, inB = computeNets(b).ofPin
-  const forward = new Map<number, number>(), backward = new Map<number, number>()
-  for (const [pin, na] of inA) {
-    const nb = inB.get(pin)
-    if (nb === undefined) continue
-    if ((forward.get(na) ?? nb) !== nb || (backward.get(nb) ?? na) !== na) return false
-    forward.set(na, nb)
-    backward.set(nb, na)
+/** Given the net of each pin in two circuits, tells whether the same pins are together in both, whatever the nets are called. */
+export function sameGroups<A extends string | number, B extends string | number>(pins: Iterable<readonly [A, B]>): boolean {
+  const forward = new Map<A, B>(), backward = new Map<B, A>()
+  for (const [a, b] of pins) {
+    if ((forward.get(a) ?? b) !== b || (backward.get(b) ?? a) !== a) return false
+    forward.set(a, b)
+    backward.set(b, a)
   }
   return true
+}
+
+/** True when the same pins are connected together in both documents. Pins present in only one of them are ignored. */
+export function sameNets(a: SchematicDoc, b: SchematicDoc): boolean {
+  const inB = computeNets(b).ofPin
+  return sameGroups([...computeNets(a).ofPin].filter(([pin]) => inB.has(pin)).map(([pin, net]) => [net, inB.get(pin)!]))
 }

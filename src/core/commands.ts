@@ -1,52 +1,17 @@
-import { bodyOf, boundsOf, defOf, findDef, pinsOf, type PlacedPin } from '../catalog/index.ts'
-import {
-  add, closestOnPolyline, dirBetween, dirToSheet, key, onPolyline, onSegment, opposite, overlaps, rectOf, same, simplify, snapPoint, sub, toSheet, union,
-} from './geometry.ts'
-import { computeNets, drawnNets, pinKey, tiedPins, UnionFind, WireIndex, type Net } from './nets.ts'
-import { route, routeVia, type RouteEnd } from './router.ts'
-import type { Component, Dir, Id, ModuleDef, NetLabel, Point, PropValue, Rect, Rot, SchematicDoc, Wire, WireGroup, Wiring } from './types.ts'
+import { boundsOf, defOf, findDef, isReal, netNameOf, pinsOf } from '../catalog/index.ts'
+import { makeComponent, withComponent, without, withWire, type NewPart } from './doc.ts'
+import { add, dirBetween, dirToSheet, key, onPolyline, onSegment, opposite, pointAt, same, simplify, snapPoint, stretch, sub, toSheet, union } from './geometry.ts'
+import { pinNear } from './hit.ts'
 import { labelRect } from './labels.ts'
+import { computeNets, drawnNets, tiedPins, UnionFind, type Net } from './nets.ts'
+import { endAt, route, routeVia } from './router.ts'
 import { cleanText, MAX_TEXT } from './text.ts'
-import { fixedPoints, isTagged, newId, normalizeWires, overlappingWires } from './wires.ts'
+import type { Component, Dir, Id, NetLabel, Point, PropValue, Rot, SchematicDoc, Wire } from './types.ts'
+import { clear, rerouteAround, untangle } from './untangle.ts'
+import { contactPoints, endsOf, newId, normalizeWires } from './wires.ts'
 
 /** Parts snap to the pin pitch so that their pins line up; wires may use the positions in between. */
 export const PART_GRID = 2
-
-export function emptyDoc(name = 'Sans titre'): SchematicDoc {
-  return { version: 1, id: newId('d'), name, components: {}, wires: {}, labels: {}, noConnects: {}, customModules: [], ignoredIssues: [], layers: [], groups: [], wiring: EMPTY_WIRING }
-}
-
-export const EMPTY_WIRING: Wiring = { parts: {}, boards: {}, wires: {} }
-
-export function nextRef(doc: SchematicDoc, prefix: string): string {
-  const used = new Set(Object.values(doc.components).map((c) => c.ref))
-  let n = 1
-  while (used.has(`${prefix}${n}`)) n++
-  return `${prefix}${n}`
-}
-
-export interface NewPart {
-  readonly kind: string
-  readonly value: string
-  readonly pos: Point
-  readonly rot?: Rot
-  readonly mirror?: boolean
-}
-
-export function makeComponent(doc: SchematicDoc, part: NewPart): Component {
-  return {
-    id: newId('c'), kind: part.kind, value: cleanText(part.value), ref: nextRef(doc, defOf(doc, part.kind).refPrefix),
-    pos: part.pos, rot: part.rot ?? 0, mirror: part.mirror ?? false, props: {},
-  }
-}
-
-const withComponent = (doc: SchematicDoc, c: Component): SchematicDoc => ({ ...doc, components: { ...doc.components, [c.id]: c } })
-const withWire = (doc: SchematicDoc, w: Wire): SchematicDoc => ({ ...doc, wires: { ...doc.wires, [w.id]: w } })
-
-export function without<T>(record: Readonly<Record<Id, T>>, drop: (id: Id, value: T) => boolean): Readonly<Record<Id, T>> {
-  const kept = Object.entries(record).filter(([id, v]) => !drop(id, v))
-  return kept.length === Object.keys(record).length ? record : Object.fromEntries(kept)
-}
 
 // ------------------------------------------------------------------------------------------------------- placement
 
@@ -113,14 +78,6 @@ export function addPart(doc: SchematicDoc, part: NewPart): { doc: SchematicDoc; 
 
 // ---------------------------------------------------------------------------------------------------------- wiring
 
-/** End of a wire at a point: takes the outward direction of the pin that sits there. */
-export function endAt(doc: SchematicDoc, pos: Point): RouteEnd {
-  for (const c of Object.values(doc.components)) {
-    for (const p of pinsOf(doc, c)) if (same(p.pos, pos)) return { pos, dir: p.dir }
-  }
-  return { pos }
-}
-
 export function wirePath(doc: SchematicDoc, from: Point, to: Point, via: readonly Point[] = []): Point[] {
   const a = endAt(doc, from), b = endAt(doc, to)
   if (via.length) return routeVia(doc, a, via, b)
@@ -147,13 +104,6 @@ function wiresFrom(doc: SchematicDoc, start: Point): Wire[] {
   }
   return [...found]
 }
-
-/** Pins, labels and wire ends: what connects to whatever passes there. */
-const contactPoints = (doc: Pick<SchematicDoc, 'components' | 'labels' | 'wires' | 'customModules'>): Point[] => [
-  ...Object.values(doc.components).flatMap((c) => pinsOf(doc, c).map((p) => p.pos)),
-  ...Object.values(doc.labels).map((l) => l.pos),
-  ...Object.values(doc.wires).flatMap((w) => [w.points[0]!, w.points.at(-1)!]),
-]
 
 /** True when a new wire would touch a pin, a label or a wire end other than the two it is meant to join. */
 const touchesOthers = (doc: SchematicDoc, points: readonly Point[], from: Point, to: Point): boolean =>
@@ -200,248 +150,6 @@ export function connectToNewPart(doc: SchematicDoc, from: Point, at: Point, part
 
 // ------------------------------------------------------------------------------------------------------- transforms
 
-/** Moves one end of a hand-shaped wire while keeping its shape as much as possible. */
-export function stretch(points: readonly Point[], end: 'first' | 'last', to: Point): Point[] {
-  const p = end === 'first' ? [...points] : [...points].reverse()
-  const p0 = p[0]!, p1 = p[1]!
-  const horizontal = p0.y === p1.y
-  let out: Point[]
-  if (p.length === 2) {
-    if (to.x === p1.x || to.y === p1.y) out = [to, p1]
-    else if (horizontal) {
-      const mid = Math.round((to.x + p1.x) / 2)
-      out = [to, { x: mid, y: to.y }, { x: mid, y: p1.y }, p1]
-    } else {
-      const mid = Math.round((to.y + p1.y) / 2)
-      out = [to, { x: to.x, y: mid }, { x: p1.x, y: mid }, p1]
-    }
-  } else out = [to, horizontal ? { x: p1.x, y: to.y } : { x: to.x, y: p1.y }, ...p.slice(2)]
-  out = simplify(out)
-  return end === 'first' ? out : out.reverse()
-}
-
-/** Auto-routed wires crossing an area go around it, unless they are attached to one of the given points. */
-function clear(doc: SchematicDoc, area: Rect, attached: readonly Point[]): SchematicDoc {
-  let next = doc
-  for (const w of Object.values(doc.wires)) {
-    if (!w.auto || !crosses(w.points, area) || attached.some((p) => onPolyline(p, w.points))) continue
-    const points = route(next, endAt(next, w.points[0]!), endAt(next, w.points.at(-1)!), new Set([w.id]))
-    if (points.length >= 2) next = withWire(next, { ...w, points })
-  }
-  return next
-}
-
-/** Same for the bodies of the given parts. */
-function rerouteAround(doc: SchematicDoc, parts: ReadonlySet<Id>): SchematicDoc {
-  let next = doc
-  for (const id of parts) {
-    const c = doc.components[id]
-    if (c) next = clear(next, bodyOf(doc, c), pinsOf(doc, c).map((p) => p.pos))
-  }
-  return next
-}
-
-export function crosses(points: readonly Point[], r: Rect): boolean {
-  for (let i = 1; i < points.length; i++) {
-    const s = rectOf([points[i - 1]!, points[i]!])
-    if (s.x1 < r.x2 && s.x2 > r.x1 && s.y1 < r.y2 && s.y2 > r.y1) return true
-  }
-  return false
-}
-
-const looseCache = new WeakMap<SchematicDoc, ReadonlySet<Id>>()
-
-/** Small parts that touch no wire, label or other pin: dropping one on a wire is a way to connect it. */
-function looseParts(doc: SchematicDoc): ReadonlySet<Id> {
-  const cached = looseCache.get(doc)
-  if (cached) return cached
-  const { ofPin, nets } = computeNets(doc)
-  const index = new WireIndex(Object.values(doc.wires))
-  const loose = new Set<Id>()
-  for (const c of Object.values(doc.components)) {
-    const pins = pinsOf(doc, c)
-    if (pins.length > 3) continue
-    const named = defOf(doc, c.kind).netName !== undefined
-    const free = pins.every((p) => {
-      if (named) return index.at(p.pos).size === 0
-      const net = nets[ofPin.get(pinKey(c.id, p.def.id))!]!
-      return net.pins.length === 1 && net.wires.length === 0 && !net.named
-    })
-    if (free) loose.add(c.id)
-  }
-  looseCache.set(doc, loose)
-  return loose
-}
-
-/** Finds the wires that touch a pin, a wire end or a wire of a net they didn't belong to. */
-function contactFinder(before: SchematicDoc, after: SchematicDoc): {
-  find: (doc: SchematicDoc) => { wrong: Set<Id>; index: WireIndex }
-  /** Points where the net of a wire is held: its own pins and labels, and loose parts. Not the pins of other nets. */
-  anchorsOf: (w: Wire) => ReadonlySet<string>
-  netOf: (w: Wire) => string
-} {
-  const old = computeNets(before)
-  const loose = looseParts(before)
-  const alias = new Map<string, string>()
-  const resolve = (net: string): string => {
-    let n = net
-    for (let next = alias.get(n); next !== undefined; next = alias.get(n)) n = next
-    return n
-  }
-  const pinNet = new Map<string, string>()
-  const pins: { pos: Point; net: string }[] = []
-  for (const c of Object.values(after.components)) {
-    // A part that didn't exist before counts as loose too when it is small enough to be dropped on a wire.
-    if (loose.has(c.id) || (!before.components[c.id] && pinsOf(after, c).length <= 3)) continue
-    for (const p of pinsOf(after, c)) {
-      const n = old.ofPin.get(pinKey(c.id, p.def.id))
-      const net = n === undefined ? `new:${c.id}/${p.def.id}` : String(n)
-      const other = pinNet.get(key(p.pos))
-      // Pin on pin is a deliberate connection: from now on the two nets are one.
-      if (other === undefined) pinNet.set(key(p.pos), net)
-      else if (resolve(other) !== resolve(net)) alias.set(resolve(net), resolve(other))
-      pins.push({ pos: p.pos, net })
-    }
-  }
-  const drawn = new WireIndex(Object.values(before.wires))
-  /** A wire that runs from one point of an old one to another: its second half, once a part is in the middle. */
-  const halfOf = (w: Wire): number | undefined => {
-    const [from, to] = endsOf(w).map((p) => drawn.at(p)) as [Set<Id>, Set<Id>]
-    return old.ofWire.get([...from].find((id) => to.has(id)) ?? '')
-  }
-  const netOfWire = (w: Wire): string => {
-    const n = old.ofWire.get(w.id)
-    return resolve(n === undefined ? pinNet.get(key(w.points[0]!)) ?? String(halfOf(w) ?? `new:${w.id}`) : String(n))
-  }
-  const labels = Object.values(after.labels).map((l) => ({ pos: l.pos, net: String(old.nets.findIndex((n) => n.names.includes(l.name))) }))
-  const anchorsOf = (w: Wire): ReadonlySet<string> => {
-    const net = netOfWire(w)
-    const foreign = new Set([...pins, ...labels].filter((p) => resolve(p.net) !== net).map((p) => key(p.pos)))
-    return new Set([...fixedPoints(after).keys()].filter((k) => !foreign.has(k)))
-  }
-  const find = (doc: SchematicDoc) => {
-    const wires = Object.values(doc.wires)
-    const index = new WireIndex(wires)
-    const nets = new Map(wires.map((w) => [w.id, netOfWire(w)]))
-    const wrong = new Set<Id>()
-    const ends = wires.flatMap((w) => [w.points[0]!, w.points.at(-1)!].map((pos) => ({ pos, net: nets.get(w.id)! })))
-    for (const p of [...pins, ...labels, ...ends]) {
-      const net = resolve(p.net)
-      for (const id of index.at(p.pos)) if (nets.get(id) !== net) wrong.add(id)
-    }
-    for (const [a, b] of overlappingWires(wires)) {
-      if (nets.get(a) !== nets.get(b)) wrong.add(old.ofWire.has(a) && doc.wires[a]!.auto ? a : b)
-    }
-    return { wrong, index }
-  }
-  return { find, anchorsOf, netOf: netOfWire }
-}
-
-/** True when a move created a contact that nobody asked for, or cut a connection. */
-export function isTangled(before: SchematicDoc, after: SchematicDoc): boolean {
-  if (before === after) return false
-  if (contactFinder(before, after).find(after).wrong.size > 0) return true
-  const now = computeNets(after).ofPin
-  const target = new Map<number, number>()
-  for (const [pin, net] of computeNets(before).ofPin) {
-    const n = now.get(pin)
-    if (n === undefined) continue
-    if ((target.get(net) ?? n) !== n) return true
-    target.set(net, n)
-  }
-  return false
-}
-
-/**
- * Moving things must not create connections by accident. Wires that now touch another net are routed again. Loose
- * small parts are the exception: they connect to what they are dropped on.
- */
-function untangle(before: SchematicDoc, after: SchematicDoc): SchematicDoc {
-  const { find, anchorsOf, netOf } = contactFinder(before, after)
-  let next = after
-  for (let pass = 0; pass < 6; pass++) {
-    const { wrong, index } = find(next)
-    if (wrong.size === 0) break
-    if (pass === 0) {
-      for (const id of wrong) {
-        const w = next.wires[id]!
-        const points = route(next, endAt(next, w.points[0]!), endAt(next, w.points.at(-1)!), new Set([id]))
-        if (points.length >= 2) next = withWire(next, { ...w, points })
-      }
-      continue
-    }
-    // One wire at a time was not enough: junctions are in the way, or wires block each other. Draw whole nets again.
-    if (pass > 1) for (const id of [...wrong]) for (const p of next.wires[id]!.points) for (const other of index.at(p)) wrong.add(other)
-    const plans: { tree: Wire[]; ends: Point[] }[] = []
-    for (const id of wrong) {
-      if (plans.some((p) => p.tree.some((w) => w.id === id))) continue
-      const fixed = anchorsOf(next.wires[id]!)
-      const net = netOf(next.wires[id]!)
-      const siblings = Object.values(next.wires).filter((w) => netOf(w) === net)
-      const tree = treeOf(next.wires[id]!, siblings, fixed)
-      plans.push({ tree, ends: terminals(tree, siblings, fixed) })
-    }
-    plans.sort((a, b) => (pass % 2 ? a.tree.length - b.tree.length : b.tree.length - a.tree.length))
-    const removed = new Set(plans.flatMap((p) => p.tree.map((w) => w.id)))
-    next = { ...next, wires: without(next.wires, (id) => removed.has(id)) }
-    for (const { tree, ends } of plans) next = drawTree(next, tree, ends)
-  }
-  return next
-}
-
-const endsOf = (w: Wire): [Point, Point] => [w.points[0]!, w.points.at(-1)!]
-
-/** Auto-routed wires of a net that hang together with the given one without going through a pin. */
-function treeOf(start: Wire, siblings: readonly Wire[], fixed: ReadonlySet<string>): Wire[] {
-  const tree = new Set([start])
-  const touch = (a: Wire, b: Wire) => endsOf(a).some((p) => !fixed.has(key(p)) && onPolyline(p, b.points))
-  for (const w of tree) { // the set grows while it is read
-    for (const o of siblings) if (o.auto && !tree.has(o) && (touch(w, o) || touch(o, w))) tree.add(o)
-  }
-  return [...tree]
-}
-
-/** Points of a tree that can't move: pins, labels, open ends and contacts with hand-made wires. Junctions can. */
-function terminals(tree: readonly Wire[], siblings: readonly Wire[], fixed: ReadonlySet<string>): Point[] {
-  const found = new Map<string, Point>()
-  const outside = siblings.filter((w) => !tree.includes(w))
-  for (const w of tree) {
-    for (const p of endsOf(w)) {
-      const open = !tree.some((o) => o !== w && onPolyline(p, o.points))
-      if (fixed.has(key(p)) || open || outside.some((o) => onPolyline(p, o.points))) found.set(key(p), p)
-    }
-  }
-  for (const o of outside) for (const p of endsOf(o)) if (tree.some((w) => onPolyline(p, w.points))) found.set(key(p), p)
-  return [...found.values()]
-}
-
-/** Joins points with as few wires as possible, nearest first. They take over from the wires they replace: ID, group and layer. */
-function drawTree(doc: SchematicDoc, replaced: readonly Wire[], ends: readonly Point[]): SchematicDoc {
-  const gap = (a: Point, b: Point) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y)
-  const left = [...ends]
-  const done: Point[] = left.splice(0, 1)
-  const drawn: Wire[] = []
-  let next = doc
-  const old = [...replaced]
-  while (left.length) {
-    let best: { i: number; to: Point; d: number } | null = null
-    left.forEach((p, i) => { for (const to of done) if (!best || gap(p, to) < best.d) best = { i, to, d: gap(p, to) } })
-    const { i, to } = best! as { i: number; to: Point }
-    const from = left.splice(i, 1)[0]!
-    done.push(from)
-    const points = route(next, endAt(next, from), endAt(next, to), undefined, drawn)
-    if (points.length < 2) continue
-    // Rather the one that led there, and first of all one that has a group or a layer to hand over.
-    const led = old.filter((w) => endsOf(w).some((p) => same(p, from) || same(p, to)))
-    const taken = led.find(isTagged) ?? led[0] ?? old[0]
-    if (taken) old.splice(old.indexOf(taken), 1)
-    const wire: Wire = { id: newId('w'), ...taken, points, auto: true }
-    drawn.push(wire)
-    next = withWire(next, wire)
-  }
-  return next
-}
-
 /** Applies a rigid transform to a selection and lets the attached wires follow. `face` turns the side on which a name is written. */
 function transform(doc: SchematicDoc, selection: ReadonlySet<Id>, move: (p: Point) => Point, turn: (c: Component) => Component, face = (d: Dir): Dir => d): SchematicDoc {
   const moving = Object.values(doc.components).filter((c) => selection.has(c.id))
@@ -452,7 +160,7 @@ function transform(doc: SchematicDoc, selection: ReadonlySet<Id>, move: (p: Poin
   const points = new Set(movingPins)
   for (const w of Object.values(doc.wires)) {
     if (!selection.has(w.id)) continue
-    for (const p of [w.points[0]!, w.points.at(-1)!]) if (!still.has(key(p))) points.add(key(p))
+    for (const p of endsOf(w)) if (!still.has(key(p))) points.add(key(p))
   }
   for (const l of Object.values(doc.labels)) if (selection.has(l.id) && !still.has(key(l.pos))) points.add(key(l.pos))
 
@@ -469,7 +177,7 @@ function transform(doc: SchematicDoc, selection: ReadonlySet<Id>, move: (p: Poin
   const reshape: { wire: Wire; first: Point; last: Point }[] = []
   const wires = { ...doc.wires }
   for (const w of Object.values(doc.wires)) {
-    const a = w.points[0]!, b = w.points.at(-1)!
+    const [a, b] = endsOf(w)
     const moveA = points.has(key(a)), moveB = points.has(key(b))
     if (moveA && moveB) wires[w.id] = { ...w, points: w.points.map(move) }
     else if (moveA || moveB) {
@@ -480,8 +188,7 @@ function transform(doc: SchematicDoc, selection: ReadonlySet<Id>, move: (p: Poin
   // Two parts that touched pin to pin stay connected: a wire appears between them.
   for (const k of movingPins) {
     if (!still.has(k)) continue
-    const [x, y] = k.split(',').map(Number) as [number, number]
-    const from = { x, y }, to = move(from)
+    const from = pointAt(k), to = move(from)
     if (!same(from, to)) reshape.push({ wire: { id: newId('w'), points: [from, from], auto: true }, first: from, last: to })
   }
   // Same thing for a label pulled off a pin.
@@ -511,11 +218,11 @@ function followers(doc: SchematicDoc, selection: ReadonlySet<Id>): Set<Id> {
   const all = new Set(selection)
   const moving = new Set(Object.values(doc.components).filter((c) => selection.has(c.id)).flatMap((c) => pinsOf(doc, c).map((p) => key(p.pos))))
   const tips = new Map<string, Id>()
-  for (const c of Object.values(doc.components)) if (defOf(doc, c.kind).netName) tips.set(key(c.pos), c.id)
+  for (const c of Object.values(doc.components)) if (!isReal(doc, c)) tips.set(key(c.pos), c.id)
   for (const l of Object.values(doc.labels)) tips.set(key(l.pos), l.id)
   const wires = Object.values(doc.wires)
   const degree = new Map<string, number>()
-  for (const w of wires) for (const p of [w.points[0]!, w.points.at(-1)!]) degree.set(key(p), (degree.get(key(p)) ?? 0) + 1)
+  for (const w of wires) for (const p of endsOf(w)) degree.set(key(p), (degree.get(key(p)) ?? 0) + 1)
   for (const w of wires) {
     const a = key(w.points[0]!), b = key(w.points.at(-1)!)
     for (const [near, far] of [[a, b], [b, a]] as const) {
@@ -538,7 +245,7 @@ export function settle(doc: SchematicDoc, moved: ReadonlySet<Id>): SchematicDoc 
   for (const id of moved) {
     const c = next.components[id]
     if (!c) continue
-    const ends = new Set(Object.values(next.wires).flatMap((w) => [key(w.points[0]!), key(w.points.at(-1)!)]))
+    const ends = new Set(Object.values(next.wires).flatMap(endsOf).map(key))
     if (pinsOf(next, c).every((p) => !ends.has(key(p.pos)))) next = insertInSeries(next, c)
   }
   return normalizeWires(next)
@@ -567,108 +274,6 @@ export function mirrorSelection(doc: SchematicDoc, selection: ReadonlySet<Id>): 
   return normalizeWires(transform(doc, selection, move, (c) => ({ ...c, pos: move(c.pos), mirror: !c.mirror, rot: ((360 - c.rot) % 360) as Rot }), (d) => dirToSheet(d, { pos: o, rot: 0, mirror: true })))
 }
 
-/** Segment of a wire that runs along a-b: parallel, side by side over the longest stretch, and near. -1 when none is parallel. */
-function segmentBeside(points: readonly Point[], a: Point, b: Point): number {
-  const horizontal = a.y === b.y
-  const spanOf = (p: Point, q: Point) => (horizontal ? [Math.min(p.x, q.x), Math.max(p.x, q.x)] : [Math.min(p.y, q.y), Math.max(p.y, q.y)]) as [number, number]
-  const [from, to] = spanOf(a, b)
-  let best = -1, score = -Infinity
-  for (let i = 1; i < points.length; i++) {
-    const p = points[i - 1]!, q = points[i]!
-    if (horizontal ? p.y !== q.y : p.x !== q.x) continue
-    const [start, end] = spanOf(p, q)
-    const common = Math.min(end, to) - Math.max(start, from) // below 0: they are apart, the last resort
-    const s = common - Math.abs(horizontal ? p.y - a.y : p.x - a.x) - (common > 0 ? 0 : 10_000)
-    if (s > score) [best, score] = [i - 1, s]
-  }
-  return best
-}
-
-/** The segment that each wire of a bundle slides when one of them is grabbed. A wire with no parallel segment isn't in it. */
-export function bundleOf(wires: Readonly<Record<Id, Wire>>, ids: Iterable<Id>, grabbed: Id, segment: number): Map<Id, number> {
-  const a = wires[grabbed]?.points[segment], b = wires[grabbed]?.points[segment + 1]
-  const bundle = new Map<Id, number>()
-  if (!a || !b) return bundle
-  bundle.set(grabbed, segment)
-  for (const id of ids) {
-    const beside = id === grabbed || !wires[id] ? -1 : segmentBeside(wires[id].points, a, b)
-    if (beside >= 0) bundle.set(id, beside)
-  }
-  return bundle
-}
-
-/** Slides a segment sideways. Segments aligned with it across junctions move along; branches stretch. */
-export const moveSegment = (doc: SchematicDoc, wire: Id, segment: number, delta: number): SchematicDoc => moveTogether(doc, [wire], wire, segment, delta)
-
-/** Same, for a bundle: the other wires slide what runs beside the grabbed segment by as much. */
-export function moveTogether(doc: SchematicDoc, ids: Iterable<Id>, wireId: Id, segment: number, delta: number): SchematicDoc {
-  const a = doc.wires[wireId]?.points[segment], b = doc.wires[wireId]?.points[segment + 1]
-  if (!a || !b || delta === 0) return doc
-  const horizontal = a.y === b.y
-  const shift = (p: Point): Point => (horizontal ? { x: p.x, y: p.y + delta } : { x: p.x + delta, y: p.y })
-  const pinned = new Set(Object.values(doc.components).flatMap((c) => pinsOf(doc, c).map((p) => key(p.pos))))
-
-  // Collect the aligned run: wire -> its aligned segment.
-  const run = bundleOf(doc.wires, ids, wireId, segment)
-  const junctions = new Set<string>()
-  const queue: Id[] = [...run.keys()]
-  while (queue.length) {
-    const w = doc.wires[queue.pop()!]!
-    const s = run.get(w.id)!
-    for (const [i, p] of [[0, w.points[s]!], [w.points.length - 1, w.points[s + 1]!]] as const) {
-      if (!same(w.points[i]!, p) || pinned.has(key(p)) || junctions.has(key(p))) continue
-      junctions.add(key(p))
-      for (const o of Object.values(doc.wires)) {
-        if (run.has(o.id)) continue
-        const n = o.points.length
-        for (const [e, q] of [[0, 1], [n - 1, n - 2]] as const) {
-          const aligned = horizontal ? o.points[q]!.y === p.y : o.points[q]!.x === p.x
-          if (same(o.points[e]!, p) && aligned) {
-            run.set(o.id, Math.min(e, q))
-            queue.push(o.id)
-            break
-          }
-        }
-      }
-    }
-  }
-
-  const wires = { ...doc.wires }
-  for (const w of Object.values(doc.wires)) {
-    const s = run.get(w.id)
-    const n = w.points.length
-    if (s !== undefined) {
-      // In a bundle, the far end may sit on a junction that another wire carries away.
-      const end = (p: Point): Point => (junctions.has(key(p)) ? shift(p) : p)
-      const pts: Point[] = s > 0 ? [end(w.points[0]!), ...w.points.slice(1, s)] : []
-      if (s === 0 && !junctions.has(key(w.points[0]!))) pts.push(w.points[0]!) // held by a pin: leave it with a corner
-      pts.push(shift(w.points[s]!), shift(w.points[s + 1]!))
-      if (s + 1 === n - 1 && !junctions.has(key(w.points[n - 1]!))) pts.push(w.points[n - 1]!)
-      if (s + 2 < n) pts.push(...w.points.slice(s + 2, n - 1), end(w.points[n - 1]!))
-      wires[w.id] = { ...w, points: orthogonal(pts), auto: false }
-      continue
-    }
-    let pts: readonly Point[] = w.points
-    if (junctions.has(key(w.points[0]!))) pts = stretch(pts, 'first', shift(w.points[0]!))
-    if (junctions.has(key(w.points[n - 1]!))) pts = stretch(pts, 'last', shift(w.points[n - 1]!))
-    if (pts !== w.points) wires[w.id] = { ...w, points: pts, auto: false }
-  }
-  const labels = { ...doc.labels }
-  for (const l of Object.values(doc.labels)) if (junctions.has(key(l.pos))) labels[l.id] = { ...l, pos: shift(l.pos) }
-  return { ...doc, wires: Object.fromEntries(Object.entries(wires).filter(([, w]) => w.points.length >= 2)), labels }
-}
-
-/** Adds a corner wherever two consecutive points are not aligned. */
-export function orthogonal(pts: readonly Point[]): Point[] {
-  const out: Point[] = []
-  for (const p of pts) {
-    const q = out.at(-1)
-    if (q && q.x !== p.x && q.y !== p.y) out.push({ x: q.x, y: p.y })
-    out.push(p)
-  }
-  return simplify(out)
-}
-
 // --------------------------------------------------------------------------------------------------------- editing
 
 /**
@@ -687,7 +292,7 @@ export function deleteSelection(doc: SchematicDoc, selection: ReadonlySet<Id>): 
 }
 
 /** Power symbols don't count: they only give a name. */
-const hasPart = (doc: SchematicDoc, net: Net): boolean => net.pins.some((p) => !defOf(doc, doc.components[p.component]!.kind).netName)
+const hasPart = (doc: SchematicDoc, net: Net): boolean => net.pins.some((p) => isReal(doc, doc.components[p.component]!))
 
 /** Two pins joined inside a deleted part, like the grounds of a board, may have been all that joined two others: a wire does it now. */
 function bridge(doc: SchematicDoc, gone: readonly Component[]): SchematicDoc {
@@ -721,8 +326,8 @@ function prune(doc: SchematicDoc, freed: ReadonlyMap<string, Point>): SchematicD
   const { nets, ofPoint } = drawnNets(doc)
   const fixed = new Set<string>(), symbols = new Set<string>()
   for (const c of Object.values(doc.components)) {
-    const { netName } = defOf(doc, c.kind)
-    if (netName) symbols.add(netName === 'value' ? c.value : netName)
+    const name = netNameOf(doc, c)
+    if (name !== undefined) symbols.add(name)
     for (const p of pinsOf(doc, c)) fixed.add(key(p.pos))
   }
   const wires = new Map(Object.entries(doc.wires)), labels = new Map(Object.entries(doc.labels))
@@ -749,6 +354,19 @@ function prune(doc: SchematicDoc, freed: ReadonlyMap<string, Point>): SchematicD
     }
   }
   return { ...doc, wires: without(doc.wires, (id) => !wires.has(id)), labels: without(doc.labels, (id) => !labels.has(id)) }
+}
+
+/** Removes the power symbols of the schematic that were connected and no longer touch anything. */
+export function dropLoneSymbols(before: SchematicDoc, doc: SchematicDoc): SchematicDoc {
+  const alone = (d: SchematicDoc, id: Id): boolean => {
+    const c = d.components[id]!
+    const touched = Object.values(d.wires).some((w) => endsOf(w).some((p) => same(p, c.pos)))
+    return !touched && computeNets(d).nets.every((n) => n.pins.every((p) => p.component === id || !same(p.pos, c.pos)))
+  }
+  const lone = Object.values(doc.components).filter((c) => !isReal(doc, c) && before.components[c.id] && alone(doc, c.id) && !alone(before, c.id))
+  if (!lone.length) return doc
+  const gone = new Set(lone.map((c) => c.id))
+  return { ...doc, components: without(doc.components, (id) => gone.has(id)) }
 }
 
 export function updateComponent(doc: SchematicDoc, id: Id, patch: Partial<Pick<Component, 'value' | 'ref' | 'kind'>> & { props?: Record<string, PropValue> }): SchematicDoc {
@@ -790,207 +408,4 @@ export function toggleNoConnect(doc: SchematicDoc, pos: Point): SchematicDoc {
   const existing = Object.entries(doc.noConnects).find(([, p]) => same(p, pos))
   if (existing) return { ...doc, noConnects: without(doc.noConnects, (id) => id === existing[0]) }
   return { ...doc, noConnects: { ...doc.noConnects, [newId('n')]: pos } }
-}
-
-/** Makes a part of the library known to the document, which then holds all it needs to be opened elsewhere. */
-export const withModule = (doc: SchematicDoc, module: ModuleDef | undefined): SchematicDoc =>
-  !module || doc.customModules.some((m) => m.id === module.id) ? doc : { ...doc, customModules: [...doc.customModules, module] }
-
-/** Forgets the parts of the library that are no longer used. Modules typed by the user stay. */
-export function dropUnusedModules(doc: SchematicDoc): SchematicDoc {
-  if (!doc.customModules.some((m) => m.real)) return doc
-  const used = new Set(Object.values(doc.components).map((c) => c.kind))
-  const kept = doc.customModules.filter((m) => !m.real || used.has(`mod:${m.id}`))
-  return kept.length === doc.customModules.length ? doc : { ...doc, customModules: kept }
-}
-
-export function addModule(doc: SchematicDoc, module: Omit<ModuleDef, 'id'>): { doc: SchematicDoc; kind: string } {
-  const id = newId('m')
-  return { doc: { ...doc, customModules: [...doc.customModules, { ...module, name: cleanText(module.name).trim(), id }] }, kind: `mod:${id}` }
-}
-
-// ------------------------------------------------------------------------------------------------------- clipboard
-
-export type Clip = Pick<SchematicDoc, 'components' | 'wires' | 'labels' | 'noConnects' | 'customModules' | 'groups'>
-
-export function copySelection(doc: SchematicDoc, selection: ReadonlySet<Id>): Clip | null {
-  const pick = <T>(r: Readonly<Record<Id, T>>) => without(r, (id) => !selection.has(id))
-  const components = pick(doc.components)
-  const pins = new Set(Object.values(components).flatMap((c) => pinsOf(doc, c).map((p) => key(p.pos))))
-  // Wires between two copied parts and labels on copied pins come along even if they weren't selected.
-  const wires = without(doc.wires, (id, w) => !selection.has(id) && !(pins.has(key(w.points[0]!)) && pins.has(key(w.points.at(-1)!))))
-  const labels = without(doc.labels, (id, l) => !selection.has(id) && !pins.has(key(l.pos)))
-  const noConnects = without(doc.noConnects, (id, p) => !selection.has(id) && !pins.has(key(p)))
-  if ([components, wires, labels].every((r) => Object.keys(r).length === 0)) return null
-  return { components, wires, labels, noConnects, customModules: doc.customModules, groups: doc.groups }
-}
-
-export function clipBounds(clip: Clip): Rect {
-  const points = [
-    ...Object.values(clip.wires).flatMap((w) => [...w.points]), ...Object.values(clip.labels).map((l) => l.pos),
-  ]
-  const parts = Object.values(clip.components).map((c) => boundsOf(clip, c))
-  const all = points.length ? [...parts, rectOf(points)] : parts
-  return all.reduce(union)
-}
-
-export const knownLayer = (doc: SchematicDoc, layer: string | undefined): { layer?: string } =>
-  (layer !== undefined && (layer === '' || doc.layers.some((l) => l.id === layer)) ? { layer } : {})
-
-/** A copied part stays in its layer, unless it comes from a schematic that has other ones. */
-export function copyPart(doc: SchematicDoc, c: Component): Component {
-  const { layer, ...rest } = c
-  return { ...rest, ...knownLayer(doc, layer) }
-}
-
-/**
- * Prepares the copy of some wires. Those of a group form a new group of the same name, and one alone has none. They keep the
- * layer chosen for them or for their group, if the document has it.
- */
-export function copyWires<W extends Wire>(doc: SchematicDoc, wires: readonly W[], from: Pick<SchematicDoc, 'groups'>): { doc: SchematicDoc; wires: W[] } {
-  const groups = new Map<Id, WireGroup>()
-  for (const g of from.groups) {
-    if (wires.filter((w) => w.group === g.id).length > 1) groups.set(g.id, { id: newId('g'), name: g.name, ...knownLayer(doc, g.layer) })
-  }
-  return {
-    doc: groups.size ? { ...doc, groups: [...doc.groups, ...groups.values()] } : doc,
-    wires: wires.map((w) => {
-      const { layer, group, ...rest } = w
-      const copy = group === undefined ? undefined : groups.get(group)
-      const own = group === undefined ? layer : from.groups.find((g) => g.id === group)?.layer
-      return { ...rest, ...(copy ? { group: copy.id } : knownLayer(doc, own)) } as W
-    }),
-  }
-}
-
-export function paste(doc: SchematicDoc, clip: Clip, offset: Point): { doc: SchematicDoc; ids: Id[] } {
-  const known = new Set(doc.customModules.map((m) => m.id))
-  const used = new Set(Object.values(clip.components).map((c) => c.kind))
-  let next: SchematicDoc = {
-    ...doc, customModules: [...doc.customModules, ...clip.customModules.filter((m) => !known.has(m.id) && used.has(`mod:${m.id}`))],
-  }
-  const ids: Id[] = []
-  const track = <T extends { id: Id }>(v: T): T => {
-    ids.push(v.id)
-    return v
-  }
-  for (const c of Object.values(clip.components)) {
-    const prefix = defOf(next, c.kind).refPrefix
-    const taken = Object.values(next.components).some((o) => o.ref === c.ref)
-    next = withComponent(next, track({ ...copyPart(doc, c), id: newId('c'), pos: add(c.pos, offset), ref: taken ? nextRef(next, prefix) : c.ref }))
-  }
-  const copied = copyWires(next, Object.values(clip.wires), clip)
-  next = copied.doc
-  for (const w of copied.wires) next = withWire(next, track({ ...w, id: newId('w'), points: w.points.map((p) => add(p, offset)) }))
-  const labels = { ...next.labels }, noConnects = { ...next.noConnects }
-  for (const l of Object.values(clip.labels)) {
-    const copy = track({ ...l, id: newId('l'), pos: add(l.pos, offset) })
-    labels[copy.id] = copy
-  }
-  for (const p of Object.values(clip.noConnects)) {
-    const id = newId('n')
-    ids.push(id)
-    noConnects[id] = add(p, offset)
-  }
-  return { doc: normalizeWires({ ...next, labels, noConnects }), ids }
-}
-
-/**
- * Tells whether a copy laid at some offset would be clear of all that is there: nothing on a pin, a name or the end of a
- * wire, no wire along another one, no part over another. Wires may cross.
- */
-export function clearOf(doc: SchematicDoc, clip: Clip): (offset: Point) => boolean {
-  const wires = Object.values(doc.wires), copies = Object.values(clip.wires).map((w) => ({ ...w, id: `copy ${w.id}` }))
-  const here = new WireIndex(wires), there = new WireIndex(copies)
-  const mine = contactPoints(doc), theirs = contactPoints(clip)
-  const taken = new Set(mine.map(key))
-  const bodies = Object.values(doc.components).map((c) => bodyOf(doc, c)), over = Object.values(clip.components).map((c) => bodyOf(clip, c))
-  return (by) => {
-    if (theirs.map((p) => add(p, by)).some((p) => taken.has(key(p)) || here.at(p).size > 0) || mine.some((p) => there.at(sub(p, by)).size > 0)) return false
-    if (over.some((r) => bodies.some((b) => overlaps(b, { x1: r.x1 + by.x, y1: r.y1 + by.y, x2: r.x2 + by.x, y2: r.y2 + by.y })))) return false
-    const laid = copies.map((w) => ({ ...w, points: w.points.map((p) => add(p, by)) })), own = new Set(laid.map((w) => w.id))
-    return overlappingWires([...wires, ...laid]).every(([a, b]) => own.has(a) === own.has(b))
-  }
-}
-
-// ------------------------------------------------------------------------------------------------------ hit testing
-
-export type Hit =
-  | { readonly type: 'pin'; readonly pos: Point; readonly component: Id; readonly pin: PlacedPin }
-  | { readonly type: 'component'; readonly id: Id }
-  | { readonly type: 'label'; readonly id: Id }
-  | { readonly type: 'mark'; readonly id: Id }
-  | { readonly type: 'wire'; readonly id: Id; readonly segment: number; readonly pos: Point }
-
-export function pinNear(doc: SchematicDoc, p: Point, reach: number): Extract<Hit, { type: 'pin' }> | null {
-  let best: Extract<Hit, { type: 'pin' }> | null = null
-  let distance = reach
-  for (const c of Object.values(doc.components)) {
-    for (const pin of pinsOf(doc, c)) {
-      const d = Math.hypot(pin.pos.x - p.x, pin.pos.y - p.y)
-      if (d <= distance) {
-        distance = d
-        best = { type: 'pin', pos: pin.pos, component: c.id, pin }
-      }
-    }
-  }
-  return best
-}
-
-export function wireNear(doc: SchematicDoc, p: Point, reach: number): Extract<Hit, { type: 'wire' }> | null {
-  let best: Extract<Hit, { type: 'wire' }> | null = null
-  let distance = reach
-  for (const w of Object.values(doc.wires)) {
-    const c = closestOnPolyline(p, w.points)
-    if (c.distance < distance) {
-      distance = c.distance
-      best = { type: 'wire', id: w.id, segment: c.segment, pos: snapPoint(c.point) }
-    }
-  }
-  return best
-}
-
-export function hitTest(doc: SchematicDoc, p: Point, reach: number): Hit | null {
-  const pin = pinNear(doc, p, reach)
-  if (pin) return pin
-  for (const l of Object.values(doc.labels)) {
-    const r = labelRect(l)
-    if (p.x >= r.x1 && p.x <= r.x2 && p.y >= r.y1 && p.y <= r.y2) return { type: 'label', id: l.id }
-  }
-  const wire = wireNear(doc, p, reach * 0.8)
-  let inside: Hit | null = null
-  let smallest = Infinity
-  for (const c of Object.values(doc.components)) {
-    const r = bodyOf(doc, c)
-    const pad = 0.4
-    if (p.x < r.x1 - pad || p.x > r.x2 + pad || p.y < r.y1 - pad || p.y > r.y2 + pad) continue
-    const area = (r.x2 - r.x1) * (r.y2 - r.y1)
-    if (area < smallest) {
-      smallest = area
-      inside = { type: 'component', id: c.id }
-    }
-  }
-  if (inside) return inside
-  for (const [id, m] of Object.entries(doc.noConnects)) if (Math.hypot(m.x - p.x, m.y - p.y) <= reach) return { type: 'mark', id }
-  return wire
-}
-
-/** Everything that lies entirely inside a rectangle. */
-export function inRect(doc: SchematicDoc, r: Rect): Id[] {
-  const within = (s: Rect) => s.x1 >= r.x1 && s.x2 <= r.x2 && s.y1 >= r.y1 && s.y2 <= r.y2
-  return [
-    ...Object.values(doc.components).filter((c) => within(bodyOf(doc, c))).map((c) => c.id),
-    ...Object.values(doc.wires).filter((w) => within(rectOf(w.points))).map((w) => w.id),
-    ...Object.values(doc.labels).filter((l) => within(labelRect(l))).map((l) => l.id),
-    ...Object.entries(doc.noConnects).filter(([, p]) => within({ x1: p.x, y1: p.y, x2: p.x, y2: p.y })).map(([id]) => id),
-  ]
-}
-
-export function docBounds(doc: SchematicDoc): Rect | null {
-  const parts = [
-    ...Object.values(doc.components).map((c) => boundsOf(doc, c)),
-    ...Object.values(doc.wires).map((w) => rectOf(w.points)),
-    ...Object.values(doc.labels).map(labelRect),
-  ]
-  return parts.length ? parts.reduce(union) : null
 }

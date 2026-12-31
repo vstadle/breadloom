@@ -1,12 +1,12 @@
-import { moveTogether } from '../core/commands.ts'
+import { moveTogether } from '../core/slide.ts'
 import { add } from '../core/geometry.ts'
 import { sameNets as sameDrawnNets } from '../core/nets.ts'
 import type { Id, Point, SchematicDoc, Wire } from '../core/types.ts'
 import { normalizeWires } from '../core/wires.ts'
 import { commit, commitWiring, NO_ROOM, QUIET, useEditor } from '../store/editor.ts'
-import { bendTogether, moveInWiring, rotateInWiring, selfShorts } from './edit.ts'
-import { isPlugged } from './nets.ts'
-import { sameCircuit } from './sync.ts'
+import { bendTogether, moveInWiring, rotateInWiring } from '../wiring/edit.ts'
+import { isPlugged, selfShorts } from '../wiring/nets.ts'
+import { sameCircuit } from '../wiring/sync.ts'
 
 /**
  * Moves and turns of the same parts, one after the other, are one gesture: each step is computed from where the parts

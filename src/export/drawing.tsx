@@ -2,7 +2,7 @@ import type { ReactNode } from 'react'
 import { flushSync } from 'react-dom'
 import { createRoot } from 'react-dom/client'
 import { defOf } from '../catalog/index.ts'
-import { key } from '../core/geometry.ts'
+import { key, U } from '../core/geometry.ts'
 import { computeNets } from '../core/nets.ts'
 import { cleanText } from '../core/text.ts'
 import type { Id, SchematicDoc } from '../core/types.ts'
@@ -11,9 +11,8 @@ import { LabelView, WireView } from '../editor/WireView.tsx'
 import type { Levels } from '../layers/layers.ts'
 import { seenOf, type Seen } from '../layers/seen.ts'
 import { libraryFile } from '../library/library.ts'
-import { U } from '../store/editor.ts'
 import { ArtSource } from '../wiring/art.tsx'
-import { realPart } from '../wiring/footprints.ts'
+import { placedParts, realPart } from '../wiring/footprints.ts'
 import { drawingOrder } from '../wiring/nets.ts'
 import type { Sheet } from '../wiring/sync.ts'
 import { BoardView, JumperView, PartView, PlugView } from '../wiring/views.tsx'
@@ -139,9 +138,8 @@ function render(view: ReactNode): Pick<Drawing, 'content' | 'box'> | null {
 /** Images of the library parts, held in the drawing instead of being links. */
 async function readArt(doc: SchematicDoc): Promise<Map<string, string | null>> {
   const art = new Map<string, string | null>()
-  for (const id of Object.keys(doc.wiring.parts)) {
-    const c = doc.components[id]
-    const src = c && realPart(doc, c.kind)?.art.src
+  for (const [c] of placedParts(doc)) {
+    const src = realPart(doc, c.kind)?.art.src
     if (src) art.set(src, null)
   }
   await Promise.all([...art.keys()].map(async (src) => {

@@ -1,11 +1,12 @@
 import { defOf, fieldsOf, pinsOf, type FieldText } from '../catalog/index.ts'
 import { isBoard } from '../checks/issues.ts'
-import { docBounds } from '../core/commands.ts'
+import { docBounds } from '../core/hit.ts'
 import { dirBetween, key, onSegment, snap } from '../core/geometry.ts'
 import { computeNets, pinKey, untiedNets, WireIndex, type Net, type NetPin } from '../core/nets.ts'
 import { cleanText } from '../core/text.ts'
 import type { Component, Dir, Id, NetLabel, PinDef, PinType, Point, SchematicDoc, Shape, SymbolDef } from '../core/types.ts'
 import { footprintOf } from '../wiring/footprints.ts'
+import { endsOf } from '../core/wires.ts'
 
 /**
  * Schematic for KiCad, in the format of version 8, which later versions read too. The symbols are drawn in the file, so
@@ -139,7 +140,7 @@ function connections(doc: SchematicDoc): Drawn {
   const labels: Pick<NetLabel, 'name' | 'pos' | 'dir'>[] = Object.values(doc.labels)
   const stops = new Map<string, Point>()
   for (const c of Object.values(doc.components)) for (const p of pinsOf(doc, c)) stops.set(key(p.pos), p.pos)
-  for (const w of Object.values(doc.wires)) for (const p of [w.points[0]!, w.points.at(-1)!]) stops.set(key(p), p)
+  for (const w of Object.values(doc.wires)) for (const p of endsOf(w)) stops.set(key(p), p)
   for (const l of labels) stops.set(key(l.pos), l.pos)
   const on = (a: Point, b: Point) => [...stops.values()].filter((p) => onSegment(p, a, b))
 

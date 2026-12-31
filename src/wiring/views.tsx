@@ -1,6 +1,7 @@
 import { memo, useMemo } from 'react'
 import type { Breadboard, Component, Jumper, Point, Rect, SchematicDoc, WiringPart } from '../core/types.ts'
-import { U } from '../store/editor.ts'
+import { U } from '../core/geometry.ts'
+import { endsOf } from '../core/wires.ts'
 import { BoardArt, PartArt } from './art.tsx'
 import { boardRect } from './boards.ts'
 import { jumperColor } from './colors.ts'
@@ -32,7 +33,7 @@ export const JumperView = memo(function JumperView({ wire, lit = false, selected
       {(selected || lit) && <path className={selected ? 'halo selected' : 'halo'} d={d} />}
       <path className="edge" d={d} fill="none" stroke={c.edge} strokeWidth={7} strokeLinecap="round" strokeLinejoin="round" />
       <path d={d} fill="none" stroke={c.core} strokeWidth={4.6} strokeLinecap="round" strokeLinejoin="round" />
-      {[wire.points[0]!, wire.points.at(-1)!].map((p, i) => <circle key={i} cx={p.x * U} cy={p.y * U} r={3.1} fill={c.edge} />)}
+      {endsOf(wire).map((p, i) => <circle key={i} cx={p.x * U} cy={p.y * U} r={3.1} fill={c.edge} />)}
     </g>
   )
 })

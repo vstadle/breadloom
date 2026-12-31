@@ -1,4 +1,4 @@
-import { defOf, fold } from '../catalog/index.ts'
+import { defOf, fold, isReal, netNameOf } from '../catalog/index.ts'
 import { isGroundName, isSupplyName } from '../catalog/module.ts'
 import { key } from '../core/geometry.ts'
 import { computeNets, drawnNets, pinKey, tiedPins, UnionFind, type Net, type Netlist, type NetPin } from '../core/nets.ts'
@@ -8,6 +8,7 @@ import type { Component, Id, NetLabel, PinDef, Point, SchematicDoc, SymbolDef } 
 import { formatQuantity, parseQuantity } from '../core/units.ts'
 import { MARGIN, zenerVolts } from '../simulation/models.ts'
 import { contactsOf } from '../wiring/nets.ts'
+import { endsOf } from '../core/wires.ts'
 import { leds, overvoltages } from './computed.ts'
 
 /** error: breaks something or can't work. warning: probably a mistake. info: worth knowing. */
@@ -79,8 +80,8 @@ function sourcesOf(doc: SchematicDoc, net: Net, labels: readonly NetLabel[]): So
   const named = (name: string) => ({ name, volts: isGroundName(name) ? 0 : voltsOf(name) })
   for (const p of net.pins) {
     const c = doc.components[p.component]!
-    const symbol = defOf(doc, c.kind).netName
-    if (symbol) found.push({ ...named(symbol === 'value' ? c.value : symbol), pos: p.pos, pin: p, weak: false })
+    const name = netNameOf(doc, c)
+    if (name !== undefined) found.push({ ...named(name), pos: p.pos, pin: p, weak: false })
     else if (p.pin.type === 'ground') found.push({ name: p.pin.name, volts: 0, pos: p.pos, pin: p, weak: false })
     else if (p.pin.type === 'power_out' || p.pin.type === 'power_in') found.push({ ...named(p.pin.name), pos: p.pos, pin: p, weak: p.pin.type === 'power_in' })
   }
@@ -120,7 +121,7 @@ export class Circuit {
   constructor(doc: SchematicDoc) {
     this.doc = doc
     this.nets = computeNets(doc)
-    this.parts = Object.values(doc.components).filter((c) => !defOf(doc, c.kind).netName)
+    this.parts = Object.values(doc.components).filter((c) => isReal(doc, c))
     const labels = labelsByNet(doc, this.nets)
     let drawn: Netlist | null = null
     for (const net of this.nets.nets) {
@@ -387,14 +388,7 @@ function* outputs(x: Circuit): Generator<Issue> {
   }
 }
 
-/** Address of the usual sensors, from where their address pin goes. Left free, it is held low on these boards. */
-const ADDRESSES: Readonly<Record<string, I2cAddress>> = {
-  bmp280: { low: 0x76 },
-  bmp280_6: { pin: 'SDO', low: 0x76, high: 0x77 },
-  ads1015: { pin: 'ADDR', low: 0x48, high: 0x49, sda: 0x4a, scl: 0x4b },
-  bh1750: { pin: 'ADDR', low: 0x23, high: 0x5c },
-  ...fieldOf('address'),
-}
+const ADDRESSES: Readonly<Record<string, I2cAddress>> = fieldOf('address')
 const ADDRESS_PIN = /^(ad?[0-2]|addr?|adr|sa0|sdo)$/i
 const hex = (n: number): string => `0x${n.toString(16)}`
 
@@ -665,7 +659,7 @@ function* looseEnds(x: Circuit): Generator<Issue> {
 
   const open = new Set(nets.openWireEnds.map(key))
   for (const w of Object.values(doc.wires)) {
-    if (!open.has(key(w.points[0]!)) && !open.has(key(w.points.at(-1)!))) continue
+    if (!endsOf(w).some((p) => open.has(key(p)))) continue
     yield { id: `wire:${w.id}`, level: 'warning', title: 'Un fil ne mène nulle part', detail: 'Relie son bout libre à une broche, ou supprime-le.', pins: [], items: [w.id] }
   }
   const lone = new Map<string, { label: NetLabel; pins: readonly NetPin[] }[]>()
@@ -686,7 +680,7 @@ function* looseEnds(x: Circuit): Generator<Issue> {
   }
 
   const { nodeAt, legsAtNode } = contactsOf(doc)
-  const jumpers = Object.values(doc.wiring.wires).map((w) => ({ w, ends: [nodeAt(w.points[0]!), nodeAt(w.points.at(-1)!)] }))
+  const jumpers = Object.values(doc.wiring.wires).map((w) => ({ w, ends: endsOf(w).map(nodeAt) }))
   const touching = new Map<string, number>()
   for (const { ends } of jumpers) for (const n of ends) touching.set(n, (touching.get(n) ?? 0) + 1)
   for (const { w, ends } of jumpers) {

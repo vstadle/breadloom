@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from 'react'
 import { play } from '../motion/motion.ts'
-import { U, useEditor } from '../store/editor.ts'
+import { useEditor } from '../store/editor.ts'
+import { U } from '../core/geometry.ts'
 
 /** Shows where the keyboard acts. Always the same size on screen. It glides from place to place, for the eye to follow. */
 export function KeyCursor() {

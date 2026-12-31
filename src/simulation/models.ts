@@ -1,6 +1,7 @@
 import type { Component, PropValue } from '../core/types.ts'
 import { parseQuantity } from '../core/units.ts'
 import { fieldOf } from '../parts/index.ts'
+import type { GpioModel } from '../parts/part.ts'
 import { VT } from './solver.ts'
 
 /** Electrical behaviour of the parts. Typical values: two real LEDs of the same color already differ by 10 %. */
@@ -63,28 +64,9 @@ export function mosfetModel(value: string): { readonly vto: number; readonly bet
   return { vto: 2.1, beta: 0.25 } // 2N7000
 }
 
-export interface GpioModel {
-  readonly volts: number
-  /** Resistance of an output, from the voltage it loses under load. */
-  readonly out: number
-  readonly pull: number
-  readonly pulldown: boolean
-  /** Pull-up resistors soldered on the board, by pin. */
-  readonly fixed: Readonly<Record<string, number>>
-  /** Current to stay below, in amperes. */
-  readonly max: number
-  /** Current that a pin may take from a voltage above its supply, when the maker gives one: a large resistor is then enough. */
-  readonly inject?: number
-}
 /** How far the voltage of a signal may go above its supply or below the ground: 0.3 V for the ESP32 and the ADS1015, 0.5 V for the Uno and the Pico. */
 export const MARGIN = 0.3
-export const GPIO: Readonly<Record<string, GpioModel>> = {
-  // Raspberry Pi publishes no output resistance: 40 Ω is a common estimate.
-  rpi: { volts: 3.3, out: 40, pull: 50_000, pulldown: true, fixed: { 3: 1800, 5: 1800 }, max: 0.016 },
-  // ATmega328P datasheet (7810D), section 28.1: 1 mA of injection current at 5 V. The other boards publish no such figure.
-  uno: { volts: 5, out: 25, pull: 35_000, pulldown: false, fixed: {}, max: 0.02, inject: 0.001 },
-  ...fieldOf('gpio'),
-}
+export const GPIO: Readonly<Record<string, GpioModel>> = fieldOf('gpio')
 
 export type PinState = 'input' | 'pullup' | 'pulldown' | 'high' | 'low'
 export const PIN_STATES: Readonly<Record<PinState, string>> = {

@@ -1,14 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 import { bodyOf, pinsOf } from '../catalog/index.ts'
-import { key } from '../core/geometry.ts'
+import { key, U } from '../core/geometry.ts'
 import type { Id, Point, Rect, SchematicDoc } from '../core/types.ts'
 import { pathOf } from '../editor/WireView.tsx'
 import type { Seen } from '../layers/seen.ts'
-import { U, useEditor, type Sheet } from '../store/editor.ts'
-import { boardRect } from '../wiring/boards.ts'
+import { useEditor, type Sheet } from '../store/editor.ts'
+import { boardRect, isStrip } from '../wiring/boards.ts'
 import { legsOf, partRect } from '../wiring/footprints.ts'
 import { contactsOf } from '../wiring/nets.ts'
 import { jumperPathData } from '../wiring/views.tsx'
+import { endsOf } from '../core/wires.ts'
 import { endPassage } from './morph.ts'
 import { motionOn, play, type Rhythm } from './motion.ts'
 import { alongWith, coverOf, moveBack, movingKeys, nowOf, pairUp, softPath, stopMoving } from './mover.ts'
@@ -355,7 +356,7 @@ function shiftOfCopies(sheet: Sheet, was: SchematicDoc, is: SchematicDoc, copies
 /** The legs that have just entered the breadboard. */
 function plugIn(doc: SchematicDoc, ids: ReadonlySet<Id>, delay: number): void {
   const { legs, nodeAt } = contactsOf(doc)
-  legs.filter((l) => ids.has(l.component) && !nodeAt(l.pos).startsWith('@')).slice(0, 40).forEach((l, i) => ripple({ x: l.pos.x * U, y: l.pos.y * U }, { delay: delay + Math.min(i * 14, 160) }))
+  legs.filter((l) => ids.has(l.component) && isStrip(nodeAt(l.pos))).slice(0, 40).forEach((l, i) => ripple({ x: l.pos.x * U, y: l.pos.y * U }, { delay: delay + Math.min(i * 14, 160) }))
 }
 
 function change(was: Memory, is: Memory, s: Scene): void {
@@ -440,7 +441,7 @@ function change(was: Memory, is: Memory, s: Scene): void {
       if (o === w) continue
       const points = inPixels(w.points)
       const changed = o ? o.points !== w.points && (o.points.length !== w.points.length || o.points.some((p, i) => p.x !== w.points[i]!.x || p.y !== w.points[i]!.y)) : true
-      const follows = o !== undefined && [w.points[0]!, w.points.at(-1)!].some((p) => carried.has(key(p)))
+      const follows = o !== undefined && endsOf(w).some((p) => carried.has(key(p)))
       const still = !changed || (!layers && !follows && drawnBefore(w.points))
       if (still || left <= 0 || !seen(points)) {
         finish(wireKey(w.id))

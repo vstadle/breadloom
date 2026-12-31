@@ -3,12 +3,12 @@ import { defOf } from '../catalog/index.ts'
 import { parseQuantity } from '../core/units.ts'
 import type { Breadboard, RealPart, SchematicDoc } from '../core/types.ts'
 import { libraryFile } from '../library/library.ts'
-import { PART_ART } from '../parts/art.tsx'
-import { U } from '../store/editor.ts'
+import { PART_ART, type ArtProps } from '../parts/art.tsx'
+import { U } from '../core/geometry.ts'
+import { Box, Breakout, CHIP, GOLD, Lead, METAL, METAL_EDGE, Shine, SmallChip, Txt } from '../parts/draw.tsx'
 import { BOARDS } from './boards.ts'
 import { capacitorCode, resistorBands } from './codes.ts'
-import { BLUE, Box, Breakout, CHIP, Chip, GOLD, Lead, METAL, METAL_EDGE, MM, MountingHole, PURPLE, Shine, SmallChip, Socket, SolderPin, Txt } from './draw.tsx'
-import { footprintOf, isElectrolytic, realPart, type Footprint, type Leg } from './footprints.ts'
+import { footprintOf, isElectrolytic, realPart } from './footprints.ts'
 
 /**
  * Drawings of the real parts, made for this project. Colors are written in the shapes rather than in the style sheet,
@@ -161,140 +161,12 @@ const Header = ({ count, first }: { count: number; first: number }) => (
   </>
 )
 
-// ------------------------------------------------------------------------------------------------ breakout boards
-
-/** Soil probe and its amplifier board, joined by two wires. */
-function SoilSensor(p: { footprint: Footprint; names: ReadonlyMap<string, string>; title: string }) {
-  const low: Footprint = { ...p.footprint, body: { ...p.footprint.body, y1: -19 } }
-  const x = ((low.body.x1 + low.body.x2) / 2) * U
-  return (
-    <>
-      <path d={`M${x - 6} -190V-216M${x + 6} -190V-216`} stroke="#23262a" strokeWidth={3.4} />
-      <path d={`M${x - 44} -214H${x + 44}V-280L${x + 40} -506L${x + 30} -520L${x + 20} -506L${x + 16} -290H${x - 16}L${x - 20} -506L${x - 30} -520L${x - 40} -506L${x - 44} -280Z`} fill="#2b3135" stroke="#111416" strokeWidth={1.2} strokeLinejoin="round" />
-      {[-30, 30].map((dx) => <path key={dx} d={`M${x + dx} -300V-500`} stroke="#d5d9db" strokeWidth={9} strokeLinecap="round" />)}
-      <Box x={x - 14} y={-226} w={28} h={16} fill="#16191b" /><SolderPin x={x - 6} y={-218} /><SolderPin x={x + 6} y={-218} />
-      <Breakout {...p} footprint={low} look={BLUE} titleY={-166}>
-        <SmallChip x={x - 12} y={-92} w={24} h={30} legs={4} />
-        <Box x={x - 16} y={-148} w={32} h={32} r={2} fill="#3f82e8" edge="#17418a" /><circle cx={x} cy={-132} r={9} fill={GOLD} stroke="#8d6f13" /><path d={`M${x - 6} -132H${x + 6}`} stroke="#8d6f13" strokeWidth={2} />
-        <Box x={x - 14} y={-198} w={28} h={14} fill="#16191b" />
-        <circle cx={x - 30} cy={-104} r={4} fill="#ee4b4b" /><circle cx={x + 30} cy={-104} r={4} fill="#42bd68" />
-      </Breakout>
-    </>
-  )
-}
-
-function Module({ kind, footprint, names, title }: { kind: string; footprint: Footprint; names: ReadonlyMap<string, string>; title: string }) {
-  const b = footprint.body
+/** Module typed by the user, or whose image can't be read. */
+function Module(p: ArtProps) {
+  const b = p.footprint.body
   const x = ((b.x1 + b.x2) / 2) * U, top = b.y1 * U
-  const p = { footprint, names, title }
-  switch (kind) {
-    case 'bmp280':
-    case 'bmp280_6': return (
-      <Breakout {...p} look={PURPLE}>
-        <Box x={x - 11} y={top + 24} w={22} h={22} r={2} fill={METAL} edge={METAL_EDGE} /><circle cx={x + 5} cy={top + 30} r={1.8} fill="#5b6266" />
-        <Box x={x - 26} y={top + 28} w={6} h={11} fill="#c9a06a" /><Box x={x + 20} y={top + 28} w={6} h={11} fill="#33383c" />
-      </Breakout>
-    )
-    case 'ads1015': return (
-      <Breakout {...p} look={BLUE}>
-        <MountingHole x={b.x1 * U + 16} y={top + 18} r={9} /><MountingHole x={b.x2 * U - 16} y={top + 18} r={9} />
-        <SmallChip x={x - 14} y={top + 34} w={28} h={28} legs={5} />
-        <Box x={x - 50} y={top + 42} w={8} h={14} fill="#c9a06a" /><Box x={x + 42} y={top + 42} w={8} h={14} fill="#33383c" />
-      </Breakout>
-    )
-    case 'bh1750': return (
-      <Breakout {...p} look={BLUE}>
-        <Box x={x - 14} y={top + 24} w={28} h={20} r={2} fill="#d8b56a" edge="#8d6f2a" /><Box x={x - 7} y={top + 28} w={14} h={12} fill="#2b2f32" />
-      </Breakout>
-    )
-    case 'yl69': return <SoilSensor {...p} />
-  }
-  const tall = footprint.legs.length > 20
+  const tall = p.footprint.legs.length > 20
   return <Breakout {...p} look={{ fill: '#22685a', edge: '#103f36' }}>{tall ? null : <SmallChip x={x - 13} y={top + 23} w={26} h={20} legs={4} />}</Breakout>
-}
-
-// ------------------------------------------------------------------------------------------------ controller boards
-
-const PIN_TINT = (name: string): string => (name === 'GND' ? '#b7cfc2' : /^(3V3|5V)$/.test(name) ? '#ffc9a8' : '#ffffff')
-
-function RaspberryPi({ footprint, names, title }: { footprint: Footprint; names: ReadonlyMap<string, string>; title: string }) {
-  const usb = (x: number, tongue: string) => (
-    <Socket key={x} x={x - 6.6} y={70.5} w={13.2} h={17.5}>
-      <path d={`M${(x - 4.6) * MM} ${81 * MM}l${1.6 * MM} ${5 * MM}M${(x + 4.6) * MM} ${81 * MM}l${-1.6 * MM} ${5 * MM}`} stroke="#6b757a" strokeWidth={4.5} strokeLinecap="round" />
-      <Box x={(x - 4) * MM} y={73 * MM} w={8 * MM} h={2.4 * MM} fill={tongue} />
-    </Socket>
-  )
-  const flat = (y: number) => <g key={y}><Box x={3 * MM} y={y * MM} w={17 * MM} h={2.6 * MM} fill="#3a4045" edge="#1d2124" /><Box x={4.4 * MM} y={(y + 1.9) * MM} w={14.2 * MM} h={1.4 * MM} fill="#e9ecec" /></g>
-  return (
-    <>
-      <g transform={`translate(${(4.77 - 56) * MM} ${-8.37 * MM})`}>
-        <Box x={0} y={0} w={56 * MM} h={85 * MM} r={3 * MM} fill="#2f8a5b" edge="#1c5a3a" width={1.6} />
-        {[[3.5, 3.5], [52.5, 3.5], [3.5, 61.5], [52.5, 61.5]].map(([x, y]) => <MountingHole key={`${x}/${y}`} x={x! * MM} y={y! * MM} r={2.9 * MM} />)}
-        {/* USB-C power, then two micro HDMI */}
-        <Socket x={-1.4} y={6.7} w={7.4} h={9} /><Box x={-0.6 * MM} y={8.2 * MM} w={2.2 * MM} h={6 * MM} r={8} fill="#6b757a" />
-        {[25.8, 39.2].map((y) => <Socket key={y} x={-1.4} y={y - 3.4} w={7.6} h={6.8}><path d={`M${0.4 * MM} ${(y - 2) * MM}h${3 * MM}v${4 * MM}h${-3 * MM}`} fill="none" stroke="#6b757a" strokeWidth={3.4} /></Socket>)}
-        <Socket x={11} y={4.5} w={13} h={11}><Txt x={17.5 * MM} y={10.6 * MM} size={11} fill="#5d666b">Wi-Fi</Txt></Socket>
-        <Box x={10.5 * MM} y={20 * MM} w={17.5 * MM} h={17.5 * MM} r={3} fill="#e4e7e8" edge="#6b757a" width={1.2} />
-        <Box x={12.4 * MM} y={21.9 * MM} w={13.7 * MM} h={13.7 * MM} r={2} fill="#f3f5f5" edge="#aab3b7" /><circle cx={24.6 * MM} cy={23.4 * MM} r={2.6} fill="#4b5054" />
-        <Chip x={11.5} y={40.5} w={13} h={9.5}><Txt x={18 * MM} y={46 * MM} size={11} fill="#c9ced1">RAM</Txt></Chip>
-        {flat(51.6)}{flat(56.4)}
-        <Chip x={26} y={58} w={9.5} h={9.5}><Txt x={30.75 * MM} y={63.5 * MM} size={11} fill="#c9ced1">RP1</Txt></Chip>
-        <Socket x={2.2} y={66.5} w={16.1} h={21.3}><Box x={5 * MM} y={83 * MM} w={10.4 * MM} h={3 * MM} fill="#6b757a" /></Socket>
-        {usb(28.6, '#3b82e6')}{usb(46.8, '#33383c')}
-        <Txt x={9 * MM} y={19.2 * MM} size={8} fill="#cfe6d9" turn={-90}>POWER</Txt>
-      </g>
-      <Txt x={-268} y={80} size={15} fill="#e6f4ec" bold>{title}</Txt>
-      {/* Pin names, in the same two columns as the pins. */}
-      <rect x={-143} y={-11} width={130} height={402} rx={4} fill="#1f6a45" />
-      <path d="M-78 -7V387" stroke="#3f9168" strokeWidth={1} />
-      {footprint.legs.map((l) => {
-        const name = names.get(l.pin)!
-        const odd = l.x === 0
-        return (
-          <g key={l.pin}>
-            <Txt x={odd ? -82 : -74} y={l.y * U + 3.4} size={name.length > 9 ? 9.5 : 10} fill={PIN_TINT(name)} anchor={odd ? 'end' : 'start'}>{name}</Txt>
-          </g>
-        )
-      })}
-      <Box x={-12} y={-12} w={44} h={404} r={4} fill="#2b3033" edge="#121416" />
-      {footprint.legs.map((l) => (
-        <g key={l.pin}><circle cx={l.x * U} cy={l.y * U} r={8.4} fill="#3d4347" /><rect x={l.x * U - 3.2} y={l.y * U - 3.2} width={6.4} height={6.4} fill={l.pin === '1' ? '#fff3c2' : GOLD} stroke="#8d6f13" strokeWidth={0.8} /></g>
-      ))}
-    </>
-  )
-}
-
-function ArduinoUno({ footprint, names }: { footprint: Footprint; names: ReadonlyMap<string, string> }) {
-  const left = footprint.legs.filter((l) => l.x < 0), right = footprint.legs.filter((l) => l.x > 0)
-  const strip = (x: number, from: number, to: number) => <Box key={`${x}/${from}`} x={x * U - 10} y={from * U - 10} w={20} h={(to - from) * U + 20} r={1.5} fill="#2b3033" edge="#121416" />
-  const x0 = -200, y0 = -260
-  const pin = (l: Leg) => <rect key={l.pin} x={l.x * U - 3.4} y={l.y * U - 3.4} width={6.8} height={6.8} fill="#0d0f10" stroke="#5c656a" strokeWidth={0.8} />
-  return (
-    <>
-      <path d={`M${x0 + 6} ${y0}H${x0 + 400}L${x0 + 420} ${y0 + 20}V${y0 + 500}L${x0 + 400} ${y0 + 520}V${y0 + 540}H${x0 + 20}L${x0} ${y0 + 520}V${y0 + 6}Q${x0} ${y0} ${x0 + 6} ${y0}Z`} fill="#0f7f8c" stroke="#07505a" strokeWidth={1.6} />
-      {[[x0 + 20, y0 + 110], [x0 + 360, y0 + 104], [x0 + 70, y0 + 522], [x0 + 350, y0 + 522]].map(([x, y]) => <circle key={`${x}/${y}`} cx={x} cy={y} r={11} fill="#f7f9f9" stroke="#cfe3e6" strokeWidth={2.4} />)}
-      {/* Power jack and USB socket stick out of the board. */}
-      <Box x={x0 + 25} y={y0 - 15} w={70} h={110} r={3} fill="#24282b" edge="#0c0d0e" /><Box x={x0 + 33} y={y0 - 15} w={54} h={18} r={2} fill="#3a4045" />
-      <Box x={x0 + 255} y={y0 - 50} w={96} h={126} r={3} fill="#dde1e3" edge="#5d666b" width={1.4} /><Shine x={x0 + 255} y={y0 - 50} w={96} h={126} />
-      <Box x={x0 + 374} y={y0 + 20} w={34} h={34} r={2} fill="#e3e6e7" edge="#7b868c" /><circle cx={x0 + 391} cy={y0 + 37} r={9.5} fill="#c93636" stroke="#7a1616" />
-      <Txt x={x0 + 364} y={y0 + 37} size={9.5} turn={-90}>RESET</Txt>
-      {[[x0 + 45, y0 + 132], [x0 + 45, y0 + 182]].map(([x, y]) => <g key={y}><circle cx={x! + 5} cy={y!} r={23} fill="#d9dee0" stroke="#7b868c" strokeWidth={1.4} /><path d={`M${x! - 14} ${y! + 13}A23 23 0 0 0 ${x! + 24} ${y! + 13}Z`} fill="#24282b" /></g>)}
-      <SmallChip x={x0 + 226} y={y0 + 128} w={36} h={36} legs={6} />
-      <Box x={x0 + 280} y={y0 + 140} w={20} h={38} r={8} fill="#dde1e3" edge="#7b868c" />
-      {/* Microcontroller, in its long socket */}
-      <Box x={x0 + 88} y={y0 + 226} w={66} h={282} r={3} fill="#24282b" edge="#0c0d0e" />
-      {Array.from({ length: 14 }, (_, i) => y0 + 236 + i * 20).map((y) => <g key={y}><rect x={x0 + 84} y={y} width={6} height={6} fill={METAL} /><rect x={x0 + 152} y={y} width={6} height={6} fill={METAL} /></g>)}
-      <circle cx={x0 + 121} cy={y0 + 236} r={6} fill="#3a4045" /><Txt x={x0 + 125} y={y0 + 370} size={13} fill="#c9ced1" turn={-90}>ATMEGA328P</Txt>
-      <Txt x={x0 + 236} y={y0 + 330} size={30} bold turn={-90}>ARDUINO</Txt><Txt x={x0 + 272} y={y0 + 330} size={26} bold turn={-90}>UNO</Txt>
-      {/* Programming header */}
-      {[0, 20, 40].flatMap((x) => [0, 20].map((y) => <g key={`${x}/${y}`}><Box x={x0 + 185 + x} y={y0 + 488 + y} w={18} h={18} fill="#2b3033" /><rect x={x0 + 191 + x} y={y0 + 494 + y} width={6} height={6} fill={GOLD} /></g>))}
-      <Txt x={x0 + 214} y={y0 + 482} size={9}>ICSP</Txt>
-      {strip(-18, -4, 10)}{strip(-18, 14, 24)}{strip(20, -11, 7)}{strip(20, 10, 24)}
-      {left.map((l) => <g key={l.pin}>{pin(l)}<Txt x={l.x * U + 14} y={l.y * U + 3.4} size={10} anchor="start">{names.get(l.pin)}</Txt></g>)}
-      {right.map((l) => <g key={l.pin}>{pin(l)}<Txt x={l.x * U - 14} y={l.y * U + 3.4} size={10} anchor="end">{names.get(l.pin)!.replace(/^D/, '')}</Txt></g>)}
-      <Txt x={x0 + 366} y={y0 + 330} size={9.5} turn={-90}>DIGITAL</Txt><Txt x={x0 + 66} y={y0 + 330} size={9.5} turn={-90}>POWER</Txt><Txt x={x0 + 58} y={y0 + 452} size={9.5} turn={-90}>ANALOG IN</Txt>
-    </>
-  )
 }
 
 // ------------------------------------------------------------------------------------------------- library parts
@@ -334,11 +206,9 @@ export function PartArt({ doc, kind, value }: { doc: Pick<SchematicDoc, 'customM
   if (kind.startsWith('conn:')) return <Header count={def.pins.length} first={footprint.legs[0]!.x} />
   const names = new Map(def.pins.map((p) => [p.id, p.name]))
   const title = value || def.name
-  if (kind === 'rpi') return <RaspberryPi footprint={footprint} names={names} title={title} />
-  if (kind === 'uno') return <ArduinoUno footprint={footprint} names={names} />
   const drawing = PART_ART[kind]
   if (drawing) return drawing({ footprint, names, title })
-  const generic = <Module kind={kind} footprint={footprint} names={names} title={title} />
+  const generic = <Module footprint={footprint} names={names} title={title} />
   const real = realPart(doc, kind)
   return real ? <LibraryArt key={real.art.src} real={real} fallback={generic} /> : generic
 }

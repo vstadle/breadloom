@@ -15,6 +15,8 @@ export const tagsOf = ({ layer, group }: Tags): Tags => ({ ...(layer !== undefin
 
 const first = (w: Wire): Point => w.points[0]!
 const last = (w: Wire): Point => w.points[w.points.length - 1]!
+/** Where a wire connects, in the order it was drawn. */
+export const endsOf = (w: Pick<Wire, 'points'>): [Point, Point] => [w.points[0]!, w.points.at(-1)!]
 
 /** Points where something is attached and that must stay put when a wire is simplified or merged. */
 export function fixedPoints(doc: SchematicDoc): Map<string, Point> {
@@ -23,6 +25,13 @@ export function fixedPoints(doc: SchematicDoc): Map<string, Point> {
   for (const l of Object.values(doc.labels)) fixed.set(key(l.pos), l.pos)
   return fixed
 }
+
+/** Pins, labels and wire ends: what connects to whatever passes there. */
+export const contactPoints = (doc: Pick<SchematicDoc, 'components' | 'labels' | 'wires' | 'customModules'>): Point[] => [
+  ...Object.values(doc.components).flatMap((c) => pinsOf(doc, c).map((p) => p.pos)),
+  ...Object.values(doc.labels).map((l) => l.pos),
+  ...Object.values(doc.wires).flatMap(endsOf),
+]
 
 /** Cuts a wire at the given points. Points that aren't strictly inside the wire are ignored. */
 export function splitWire(w: Wire, cuts: readonly Point[]): Wire[] {
@@ -98,7 +107,7 @@ export function normalizeWires(doc: SchematicDoc): SchematicDoc {
 
   const fixed = fixedPoints(doc)
   const cuts = new Map(fixed)
-  for (const w of wires) for (const p of [first(w), last(w)]) cuts.set(key(p), p)
+  for (const w of wires) for (const p of endsOf(w)) cuts.set(key(p), p)
   for (const o of overlapsOf(wires)) for (const p of [o.from, o.to]) cuts.set(key(p), p)
   const cutList = [...cuts.values()]
   wires = wires.flatMap((w) => splitWire(w, cutList))
@@ -117,7 +126,7 @@ export function normalizeWires(doc: SchematicDoc): SchematicDoc {
   // Join two wires that meet where nothing else is attached.
   const byId = new Map(wires.map((w) => [w.id, w]))
   const ends = new Map<string, Id[]>()
-  for (const w of wires) for (const p of [first(w), last(w)]) ends.set(key(p), [...(ends.get(key(p)) ?? []), w.id])
+  for (const w of wires) for (const p of endsOf(w)) ends.set(key(p), [...(ends.get(key(p)) ?? []), w.id])
   for (const [k, ids] of ends) {
     if (ids.length !== 2 || ids[0] === ids[1] || fixed.has(k)) continue
     const a = byId.get(ids[0]!)!, b = byId.get(ids[1]!)!
@@ -139,4 +148,34 @@ export function normalizeWires(doc: SchematicDoc): SchematicDoc {
   const before = Object.keys(doc.wires)
   if (before.length === byId.size && before.every((id) => result[id] === doc.wires[id])) return doc
   return { ...doc, wires: result }
+}
+
+/** Pins, given as pinKey, that a wire leads to when it ends at a point. */
+export type PinsAt = (p: Point) => readonly string[]
+
+/**
+ * Wires drawn again after others were taken away: they get the group and the layer of the lost ones that led to the same
+ * pins. With `moved`, only the wires of these parts are concerned: they changed place, or are gone.
+ */
+export function handOver<W extends Wire>(old: Readonly<Record<Id, W>>, now: Readonly<Record<Id, W>>, before: PinsAt, after: PinsAt, moved?: readonly Id[]): Readonly<Record<Id, W>> {
+  const sides = (w: W, at: PinsAt) => [at(w.points[0]!), at(w.points.at(-1)!)] as const
+  const concerned = (w: W) => !moved || sides(w, before).flat().some((k) => moved.some((id) => k.startsWith(`${id}/`)))
+  const lost = Object.values(old).filter((w) => isTagged(w) && !now[w.id] && concerned(w))
+  if (!lost.length) return now
+  const fresh = new Set(Object.values(now).filter((w) => !old[w.id] && !isTagged(w)))
+  const meet = (a: readonly string[], b: readonly string[]) => Number(a.some((k) => b.includes(k)))
+  const next = { ...now }
+  for (const w of lost) {
+    const [a, b] = sides(w, before)
+    let best: { wire: W; ends: number } | null = null
+    for (const f of fresh) {
+      const [c, d] = sides(f, after)
+      const ends = Math.max(meet(a, c) + meet(b, d), meet(a, d) + meet(b, c))
+      if (ends > (best?.ends ?? 0)) best = { wire: f, ends }
+    }
+    if (!best) continue
+    fresh.delete(best.wire)
+    next[best.wire.id] = { ...best.wire, ...tagsOf(w) }
+  }
+  return next
 }

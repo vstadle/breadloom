@@ -1,9 +1,8 @@
 import { memo } from 'react'
 import { FIELD_SIZE, fieldsOf, pinsOf } from '../catalog/index.ts'
 import type { FieldText } from '../catalog/index.ts'
-import { DX, DY, isHorizontal } from '../core/geometry.ts'
+import { DX, DY, isHorizontal, U } from '../core/geometry.ts'
 import type { Component, SchematicDoc, Shape, SymbolDef } from '../core/types.ts'
-import { U } from '../store/editor.ts'
 
 const LED_FILL: Record<string, string> = { rouge: '#e5484d', verte: '#30a46c', bleue: '#3e8bff', jaune: '#f5c400', blanche: '#ffffff' }
 

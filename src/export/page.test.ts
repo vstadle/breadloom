@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { addPart, emptyDoc, withModule } from '../core/commands.ts'
+import { addPart } from '../core/commands.ts'
+import { emptyDoc, withModule } from '../core/doc.ts'
 import type { ModuleDef, RealPart, SchematicDoc } from '../core/types.ts'
 import { plantGptNode } from '../examples/plantgpt.ts'
 import { parseDoc } from '../store/schema.ts'

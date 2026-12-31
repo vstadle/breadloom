@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { circuit, withPi } from '../checks/testCircuit.ts'
-import { addModule, addPart, connect, updateComponent } from '../core/commands.ts'
+import { addPart, connect, updateComponent } from '../core/commands.ts'
+import { addModule } from '../core/doc.ts'
 import { computeNets, pinKey } from '../core/nets.ts'
 import type { PropValue, SchematicDoc } from '../core/types.ts'
 import { plantGptNode } from '../examples/plantgpt.ts'

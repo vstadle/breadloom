@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
-import { U } from '../store/editor.ts'
-import { BLUE, Box, Breakout, Chip, CHIP, METAL, METAL_EDGE, MM, SolderPin, Txt } from '../wiring/draw.tsx'
+import { U } from '../core/geometry.ts'
+import { BLUE, Box, Breakout, Chip, CHIP, METAL, METAL_EDGE, MM, SolderPin, Txt } from './draw.tsx'
 import type { ArtProps, Drawings } from './art.tsx'
 
 const WHITE = '#f3f6f7'

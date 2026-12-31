@@ -1,9 +1,8 @@
 import type { SchematicDoc } from '../core/types.ts'
-import { U } from '../store/editor.ts'
+import { rectOf, U, union } from '../core/geometry.ts'
 import { BoardArt, PartArt } from './art.tsx'
 import { BOARDS, isBoardKind } from './boards.ts'
 import { footprintOf } from './footprints.ts'
-import { rectOf, union } from '../core/geometry.ts'
 
 /** Small drawing of a real part, for the palette and the search results. */
 export function PartThumb({ doc, kind, value }: { doc: Pick<SchematicDoc, 'customModules'>; kind: string; value: string }) {

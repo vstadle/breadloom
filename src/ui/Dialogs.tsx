@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { moduleSymbol, pinsFromText } from '../catalog/module.ts'
-import { addModule } from '../core/commands.ts'
+import { addModule } from '../core/doc.ts'
 import { Thumb } from '../editor/Thumb.tsx'
 import { setMotion, useMotion } from '../motion/motion.ts'
 import { commit, startPlacing, useEditor } from '../store/editor.ts'

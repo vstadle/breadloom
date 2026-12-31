@@ -1,6 +1,6 @@
 import { boundsOf, defOf } from '../catalog/index.ts'
 import type { Component, SchematicDoc } from '../core/types.ts'
-import { U } from '../store/editor.ts'
+import { U } from '../core/geometry.ts'
 import { ComponentView } from './SymbolView.tsx'
 
 /** Small drawing of a symbol, for the palette and the search results. */

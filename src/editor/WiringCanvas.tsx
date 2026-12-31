@@ -1,27 +1,30 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { defOf } from '../catalog/index.ts'
-import { closestOnPolyline, key, rectOf, same, snapPoint } from '../core/geometry.ts'
+import { closestOnPolyline, key, rectOf, same, snapPoint, U } from '../core/geometry.ts'
 import type { Id, Jumper, Point, Rect, SchematicDoc } from '../core/types.ts'
 import { withGroups } from '../layers/groups.ts'
 import { seenOf } from '../layers/seen.ts'
 import { useLeavingOne } from '../motion/lists.ts'
 import { useMotion } from '../motion/motion.ts'
 import { afterPointer, useSheetMotion } from '../motion/sheetMotion.ts'
-import { handAt, holdInWiring, pointer, reachOf, targetAt, toggleContact } from '../editor/actions.ts'
-import { showCursor, useSheetKeys } from '../editor/cursor.ts'
-import { KeyCursor } from '../editor/KeyCursor.tsx'
-import { useSheet } from '../editor/useSheet.ts'
-import { besidePoint, stayed, useGivingUp, usePlacing, useViewport } from '../editor/useViewport.ts'
-import { commit, commitWiring, editInline, openQuickAdd, panBy, seenDoc, select, setDraft, setMode, toScreen, U, useEditor } from '../store/editor.ts'
+import { commit, commitWiring, editInline, openQuickAdd, panBy, seenDoc, select, setDraft, setMode, toScreen, useEditor } from '../store/editor.ts'
 import { partWords, pinVolts, useSimulation } from '../simulation/readings.ts'
 import type { Simulation } from '../simulation/simulate.ts'
 import { Contacts, Current, Glow, isContact } from '../simulation/SimulationLayer.tsx'
-import { stripHoles } from './boards.ts'
-import { bendTogether, connectPoints, hitWiring, inWiringRect, jumperBetween, replug, type WiringHit } from './edit.ts'
+import { isStrip, stripHoles } from '../wiring/boards.ts'
+import { bendTogether } from '../wiring/edit.ts'
+import { connectPoints, jumperBetween, replug } from '../wiring/connect.ts'
+import { hitWiring, inWiringRect, type WiringHit } from '../wiring/hit.ts'
+import { contactsOf, drawingOrder, wiringNets } from '../wiring/nets.ts'
+import { nameOf } from '../wiring/words.ts'
+import { BoardView, jumperPathData, JumperView, PartView, PlugView } from '../wiring/views.tsx'
+import { endsOf } from '../core/wires.ts'
+import { handAt, holdInWiring, pointer, reachOf, targetAt, toggleContact } from './actions.ts'
+import { showCursor, useSheetKeys } from './cursor.ts'
+import { KeyCursor } from './KeyCursor.tsx'
+import { useSheet } from './useSheet.ts'
+import { besidePoint, stayed, useGivingUp, usePlacing, useViewport } from './useViewport.ts'
 import { currentSeries, dragged, drop, type Series } from './moves.ts'
-import { contactsOf, drawingOrder, wiringNets } from './nets.ts'
-import { nameOf } from './words.ts'
-import { BoardView, jumperPathData, JumperView, PartView, PlugView } from './views.tsx'
 
 const DRAG_THRESHOLD = 4 // pixels
 /** Beyond this time for one step, in milliseconds, wires are only stretched while the pointer moves. */
@@ -160,7 +163,7 @@ export function WiringCanvas() {
     svg.current!.setPointerCapture(e.pointerId)
     // The ends of the selected wire can be unplugged; anywhere else, a hole or a leg starts a new wire.
     const only = s.selection.size === 1 ? s.doc.wiring.wires[[...s.selection][0]!] : undefined
-    const end = only ? ([only.points[0]!, only.points.at(-1)!] as const).findIndex((q) => Math.hypot(q.x - p.x, q.y - p.y) < 0.95) : -1
+    const end = only ? endsOf(only).findIndex((q) => Math.hypot(q.x - p.x, q.y - p.y) < 0.95) : -1
     if (only && end >= 0) {
       gesture.current = { type: 'replug', wire: only.id, end: end as 0 | 1, base: s.doc, shown: null }
       return
@@ -361,7 +364,7 @@ export function WiringCanvas() {
   }, [hit, from, mode, preview, nets])
   const litPoints = useMemo(() => {
     const points = new Map<string, Point>()
-    const strip = (node: string) => { if (!node.startsWith('@')) for (const h of stripHoles(seen.doc.wiring, node)) points.set(key(h.pos), h.pos) }
+    const strip = (node: string) => { if (isStrip(node)) for (const h of stripHoles(seen.doc.wiring, node)) points.set(key(h.pos), h.pos) }
     for (const net of litNets) {
       for (const node of nets.nodesOf.get(net) ?? [net]) strip(node)
       for (const l of nets.pinsOf.get(net) ?? []) if (seen.doc.wiring.parts[l.component]) points.set(key(l.pos), l.pos)
@@ -442,7 +445,7 @@ export function WiringCanvas() {
           {previewPoints && previewPoints.length > 1 && <path className="jumper-preview" d={jumperPathData(previewPoints)} />}
           {mode.type === 'wire' && preview?.target && <circle key={`to ${key(preview.target)}`} className="pin-target caught" cx={preview.target.x * U} cy={preview.target.y * U} r={9} />}
           {(hit?.type === 'leg' || hit?.type === 'hole') && <circle key={`at ${key(hit.pos)}`} className="pin-target" cx={hit.pos.x * U} cy={hit.pos.y * U} r={9} />}
-          {selectedWire && !band && [selectedWire.points[0]!, selectedWire.points.at(-1)!].map((p, i) => <circle key={i} className="handle" cx={p.x * U} cy={p.y * U} r={6} />)}
+          {selectedWire && !band && endsOf(selectedWire).map((p, i) => <circle key={i} className="handle" cx={p.x * U} cy={p.y * U} r={6} />)}
           {active && <KeyCursor />}
           {frame && <rect className={`band${frame.leaving ? ' leaving' : ''}`} x={frame.item.x1 * U} y={frame.item.y1 * U} width={(frame.item.x2 - frame.item.x1) * U} height={(frame.item.y2 - frame.item.y1) * U} rx={3 / view.zoom} />}
         </g>
@@ -453,4 +456,4 @@ export function WiringCanvas() {
 }
 
 const nearEnd = (w: Jumper | undefined, p: Point): boolean =>
-  !!w && closestOnPolyline(p, w.points).distance < 1 && [w.points[0]!, w.points.at(-1)!].some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 0.95)
+  !!w && closestOnPolyline(p, w.points).distance < 1 && endsOf(w).some((q) => Math.hypot(q.x - p.x, q.y - p.y) < 0.95)

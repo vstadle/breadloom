@@ -1,5 +1,5 @@
-import { U } from '../store/editor.ts'
-import { Box, GOLD, METAL, MM, MountingHole, Shine, Txt } from '../wiring/draw.tsx'
+import { U } from '../core/geometry.ts'
+import { Box, GOLD, METAL, MM, MountingHole, Shine, Txt } from './draw.tsx'
 import type { ArtProps, Drawings } from './art.tsx'
 
 const GOLD_EDGE = '#a98a26'

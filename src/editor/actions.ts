@@ -1,8 +1,9 @@
 import { boundsOf, defOf, describePart, fieldsOf, pinsOf, textRect } from '../catalog/index.ts'
-import {
-  addPart, clearOf, connect, connectToNewPart, copySelection, clipBounds, deleteSelection, isLongName, isTangled, mirrorSelection, moveSelection, paste as pasteClip,
-  pinNear, rotateSelection, setLabel, settle, snapPart, toggleNoConnect, updateComponent, wireNear, withModule, type Clip,
-} from '../core/commands.ts'
+import { addPart, connect, connectToNewPart, deleteSelection, isLongName, mirrorSelection, moveSelection, rotateSelection, setLabel, settle, snapPart, toggleNoConnect, updateComponent } from '../core/commands.ts'
+import { clearOf, clipBounds, copySelection, paste as pasteClip, type Clip } from '../core/clipboard.ts'
+import { isTangled } from '../core/untangle.ts'
+import { pinNear, wireNear } from '../core/hit.ts'
+import { withModule } from '../core/doc.ts'
 import type { Issue } from '../checks/issues.ts'
 import { add, key, rectOf, rectToSheet, same, snapPoint, union } from '../core/geometry.ts'
 import { cleanText, MAX_TEXT } from '../core/text.ts'
@@ -14,9 +15,12 @@ import { loadPart } from '../library/library.ts'
 import { commit, commitMove, commitWiring, editInline, intoSight, NO_ROOM, openQuickAdd, seenDoc, select, setMode, showRect, showSheet, startPlacing, toWorld, useEditor, type PartToPlace, type QuickAdd } from '../store/editor.ts'
 import { groupWires, leaveGroup, wireOf } from '../layers/groups.ts'
 import { boardRect, isBoardKind } from '../wiring/boards.ts'
-import { addBoard, addToWiring, connectPoints, copyInWiring, deleteFromWiring, setFront, terminalNear, wiringBounds } from '../wiring/edit.ts'
+import { copyInWiring, deleteFromWiring, setFront } from '../wiring/edit.ts'
+import { addBoard, addToWiring, wiringBounds } from '../wiring/place.ts'
+import { connectPoints } from '../wiring/connect.ts'
+import { terminalNear } from '../wiring/hit.ts'
 import { coverRect, footprintOf, legsOf, plugRotation } from '../wiring/footprints.ts'
-import { slideInWiring, slideWires, turnInWiring } from '../wiring/moves.ts'
+import { slideInWiring, slideWires, turnInWiring } from './moves.ts'
 
 const get = useEditor.getState
 let clipboard: Clip | null = null

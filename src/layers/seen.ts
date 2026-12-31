@@ -1,10 +1,12 @@
-import { pinsOf } from '../catalog/index.ts'
-import { without } from '../core/commands.ts'
+import { isReal, pinsOf } from '../catalog/index.ts'
+import { without } from '../core/doc.ts'
 import { key } from '../core/geometry.ts'
 import { WireIndex } from '../core/nets.ts'
 import type { Id, Point, SchematicDoc } from '../core/types.ts'
 import { contactsOf } from '../wiring/nets.ts'
-import { chosenLayer, isReal, layerOf, levelOf, type Levels } from './layers.ts'
+import { boardOf, isStrip } from '../wiring/boards.ts'
+import { endsOf } from '../core/wires.ts'
+import { chosenLayer, layerOf, levelOf, type Levels } from './layers.ts'
 
 /** What the layers let through, in both views. */
 export interface Seen {
@@ -42,7 +44,7 @@ export function drawnLinks(doc: SchematicDoc): Links & { readonly index: WireInd
     }
   }
   const wires = Object.values(doc.wires)
-  for (const w of wires) for (const p of [w.points[0]!, w.points.at(-1)!]) anchors.set(key(p), p)
+  for (const w of wires) for (const p of endsOf(w)) anchors.set(key(p), p)
   const index = new WireIndex(wires)
   const nodesOf = new Map<Id, string[]>(wires.map((w) => [w.id, []]))
   for (const [k, p] of anchors) for (const id of index.at(p)) nodesOf.get(id)!.push(k)
@@ -52,7 +54,7 @@ export function drawnLinks(doc: SchematicDoc): Links & { readonly index: WireInd
 export function wiredLinks(doc: SchematicDoc): Links {
   const { nodeAt, legsAtNode } = contactsOf(doc)
   return {
-    nodesOf: new Map(Object.values(doc.wiring.wires).map((w) => [w.id, [w.points[0]!, w.points.at(-1)!].map(nodeAt)])),
+    nodesOf: new Map(Object.values(doc.wiring.wires).map((w) => [w.id, endsOf(w).map(nodeAt)])),
     partsAt: new Map([...legsAtNode].map(([node, legs]) => [node, legs.map((l) => l.component)])),
   }
 }
@@ -126,8 +128,8 @@ function look(doc: SchematicDoc, levels: Levels, ghost: Id | null): Seen {
   // Unless it has a layer of its own, a breadboard is shown as long as one of the parts plugged into it is.
   const plugged = new Map<string, number>()
   for (const [node, ids] of wired.partsAt) {
-    if (node.startsWith('@')) continue
-    const board = node.slice(0, node.lastIndexOf('/'))
+    if (!isStrip(node)) continue
+    const board = boardOf(node)
     plugged.set(board, Math.max(plugged.get(board) ?? 0, ...ids.map((id) => ranks.get(id)!)))
   }
   for (const id of Object.keys(boards)) if (!ranks.has(id)) ranks.set(id, plugged.get(id) ?? 2)

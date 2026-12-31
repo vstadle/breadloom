@@ -1,6 +1,8 @@
 import { create } from 'zustand'
 import type { Id, ModuleDef, Point, Rect, Rot, SchematicDoc } from '../core/types.ts'
-import { docBounds, dropUnusedModules, emptyDoc, isTangled } from '../core/commands.ts'
+import { docBounds } from '../core/hit.ts'
+import { dropUnusedModules, emptyDoc } from '../core/doc.ts'
+import { isTangled } from '../core/untangle.ts'
 import { describePart } from '../catalog/index.ts'
 import { dropEmptyGroups } from '../layers/groups.ts'
 import { ALL_SHOWN, around, joinLayer, layerOf, levelOf, NO_LAYER, othersLevel, type Level, type Levels } from '../layers/layers.ts'
@@ -8,13 +10,13 @@ import { seenOf } from '../layers/seen.ts'
 import { createCamera, NOTCH, zoomed, type View } from '../motion/camera.ts'
 import { beginPassage, fadeSheet, morphing } from '../motion/morph.ts'
 import { SPRINGS, type Spring } from '../motion/motion.ts'
-import { newContacts, selfShorts, wiringBounds } from '../wiring/edit.ts'
+import { wiringBounds } from '../wiring/place.ts'
+import { newContacts, selfShorts } from '../wiring/nets.ts'
 import { syncViews, type Sheet } from '../wiring/sync.ts'
+import { U } from '../core/geometry.ts'
 
 export type { Sheet }
 
-/** Pixels per grid unit at zoom 1. */
-export const U = 10
 export const MIN_ZOOM = 0.15
 export const MAX_ZOOM = 5
 /** Strip at the bottom of the sheet covered by the hint line. */

@@ -1,7 +1,7 @@
 import { defOf } from '../catalog/index.ts'
 import { cleanText } from '../core/text.ts'
 import type { SchematicDoc } from '../core/types.ts'
-import { realPart } from '../wiring/footprints.ts'
+import { placedParts, realPart } from '../wiring/footprints.ts'
 
 /** Name of an exported file: the name of the schematic, without what file systems refuse. */
 export function fileName(name: string, view: string | null, extension: string): string {
@@ -28,9 +28,8 @@ const LICENSE_PAGE: Readonly<Record<string, string>> = { 'CC BY-SA 3.0': 'creati
 /** Authors of the library drawings visible in the wiring view. Their license asks for it wherever the drawing is shown. */
 export function creditsOf(doc: SchematicDoc): string[] {
   const byLicense = new Map<string, Set<string>>()
-  for (const id of Object.keys(doc.wiring.parts)) {
-    const c = doc.components[id]
-    const credit = c && realPart(doc, c.kind)?.credit
+  for (const [c] of placedParts(doc)) {
+    const credit = realPart(doc, c.kind)?.credit
     if (!credit) continue
     const by = [credit.author, credit.license ? credit.source : ''].filter((t, i, all) => t && all.indexOf(t) === i).join(', ')
     const part = cleanText(defOf(doc, c.kind).name) + (by && ` (${cleanText(by)})`)

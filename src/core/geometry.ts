@@ -1,9 +1,17 @@
 import type { Dir, Point, Rect, Rot } from './types.ts'
 
+/** Pixels per grid unit at zoom 1. */
+export const U = 10
+
 export const DX = [1, 0, -1, 0] as const
 export const DY = [0, 1, 0, -1] as const
 
 export const key = (p: Point): string => `${p.x},${p.y}`
+/** The point that a key stands for. */
+export function pointAt(k: string): Point {
+  const [x, y] = k.split(',').map(Number) as [number, number]
+  return { x, y }
+}
 export const same = (a: Point, b: Point): boolean => a.x === b.x && a.y === b.y
 export const add = (a: Point, b: Point): Point => ({ x: a.x + b.x, y: a.y + b.y })
 export const sub = (a: Point, b: Point): Point => ({ x: a.x - b.x, y: a.y - b.y })
@@ -95,6 +103,45 @@ export function simplify(pts: readonly Point[]): Point[] {
     out.push(p)
   }
   return out
+}
+
+/** Moves one end of a hand-shaped wire while keeping its shape as much as possible. */
+export function stretch(points: readonly Point[], end: 'first' | 'last', to: Point): Point[] {
+  const p = end === 'first' ? [...points] : [...points].reverse()
+  const p0 = p[0]!, p1 = p[1]!
+  const horizontal = p0.y === p1.y
+  let out: Point[]
+  if (p.length === 2) {
+    if (to.x === p1.x || to.y === p1.y) out = [to, p1]
+    else if (horizontal) {
+      const mid = Math.round((to.x + p1.x) / 2)
+      out = [to, { x: mid, y: to.y }, { x: mid, y: p1.y }, p1]
+    } else {
+      const mid = Math.round((to.y + p1.y) / 2)
+      out = [to, { x: to.x, y: mid }, { x: p1.x, y: mid }, p1]
+    }
+  } else out = [to, horizontal ? { x: p1.x, y: to.y } : { x: to.x, y: p1.y }, ...p.slice(2)]
+  out = simplify(out)
+  return end === 'first' ? out : out.reverse()
+}
+
+export function crosses(points: readonly Point[], r: Rect): boolean {
+  for (let i = 1; i < points.length; i++) {
+    const s = rectOf([points[i - 1]!, points[i]!])
+    if (s.x1 < r.x2 && s.x2 > r.x1 && s.y1 < r.y2 && s.y2 > r.y1) return true
+  }
+  return false
+}
+
+/** Adds a corner wherever two consecutive points are not aligned. */
+export function orthogonal(pts: readonly Point[]): Point[] {
+  const out: Point[] = []
+  for (const p of pts) {
+    const q = out.at(-1)
+    if (q && q.x !== p.x && q.y !== p.y) out.push({ x: q.x, y: p.y })
+    out.push(p)
+  }
+  return simplify(out)
 }
 
 export function dirBetween(a: Point, b: Point): Dir {

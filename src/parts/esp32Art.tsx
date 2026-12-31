@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
-import { U } from '../store/editor.ts'
-import { Box, Chip, CHIP, GOLD, METAL, METAL_EDGE, MM, Shine, Socket, SolderPin, Txt } from '../wiring/draw.tsx'
+import { U } from '../core/geometry.ts'
+import { Box, Chip, CHIP, GOLD, METAL, METAL_EDGE, MM, Shine, Socket, SolderPin, Txt } from './draw.tsx'
 import type { ArtProps, Drawings } from './art.tsx'
 import { OUTLINE, printed, type Kind } from './esp32.ts'
 
