@@ -4,7 +4,8 @@ An editor for electronic circuits that runs in the browser (React, TypeScript, S
 the schematic, with standard IEC symbols, and the wiring, with real parts on a breadboard. A change in one is carried over
 to the other.
 
-There is no account and no server: schematics are saved in the browser. The interface is in French.
+There is no account and no server: schematics are saved in the browser. To move one to another computer, export it as a
+`.json` backup and open it there. The interface is in French.
 
 ## Features
 
