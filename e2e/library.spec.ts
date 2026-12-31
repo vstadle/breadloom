@@ -1,30 +1,13 @@
-import { expect, test, type Page } from './test.ts'
-
-async function open(page: Page, view: 'Schéma' | 'Câblage') {
-  const problems: string[] = []
-  page.on('pageerror', (e) => problems.push(e.message))
-  page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()) })
-  await page.goto('/')
-  await page.locator('.canvas .component').first().waitFor()
-  await page.getByRole('button', { name: 'Mes schémas' }).click()
-  await page.getByRole('button', { name: 'Nouveau schéma' }).click()
-  await expect(page.locator('.canvas .component')).toHaveCount(0)
-  if (view === 'Câblage') await page.getByRole('button', { name: 'Câblage' }).click()
-  return problems
-}
-const middle = async (page: Page) => {
-  const b = (await page.locator('.canvas').boundingBox())!
-  return { x: b.x + b.width / 2, y: b.y + b.height / 2 }
-}
-const saved = (page: Page) => page.waitForTimeout(400)
+import { expect, test } from './test.ts'
+import { clickHere, middleOf, open, saved } from './tools.ts'
 
 test('finds a part in the library, drops it and credits its author', async ({ page }) => {
-  const problems = await open(page, 'Câblage')
+  await open(page, { empty: true, view: 'wiring' })
   await page.getByRole('searchbox').fill('DHT22')
   const tile = page.getByRole('region', { name: 'Bibliothèque' }).getByRole('button', { name: /^DHT22/ }).first()
   await tile.hover()
   await page.mouse.down()
-  const c = await middle(page)
+  const c = await middleOf(page.locator('.canvas'))
   await page.mouse.move(c.x, c.y, { steps: 6 })
   await expect(page.locator('.part.ghost image')).toBeVisible()
   await page.mouse.up()
@@ -36,12 +19,11 @@ test('finds a part in the library, drops it and credits its author', async ({ pa
   // The same part is on the schematic, with named pins.
   await page.getByRole('button', { name: 'Schéma', exact: true }).click()
   await expect(page.locator('.canvas .component .pin-name').filter({ hasText: 'DATA' })).toBeVisible()
-  expect(problems).toEqual([])
 })
 
 test('adds a part of the library from the box opened by a double click', async ({ page }) => {
-  const problems = await open(page, 'Schéma')
-  const c = await middle(page)
+  await open(page, { empty: true })
+  const c = await middleOf(page.locator('.canvas'))
   await page.mouse.dblclick(c.x, c.y)
   await page.keyboard.type('hc-sr04')
   await expect(page.getByRole('option', { name: /HC-SR04/ }).first()).toBeVisible()
@@ -51,7 +33,6 @@ test('adds a part of the library from the box opened by a double click', async (
   await page.mouse.dblclick(c.x - 250, c.y - 200)
   await page.keyboard.type('res 220')
   await expect(page.getByRole('option').first()).toContainText('Résistance')
-  expect(problems).toEqual([])
 })
 
 /** Archive without compression, enough for a test. */
@@ -81,16 +62,15 @@ const TRAPPED = zip({
 })
 
 test('imports a .fzpz file without running anything it contains', async ({ page }) => {
-  const problems = await open(page, 'Câblage')
+  await open(page, { empty: true, view: 'wiring' })
   const outside: string[] = []
   page.on('request', (r) => { if (r.url().includes('trap.test')) outside.push(r.url()) })
   await page.getByLabel('Fichier .fzpz').setInputFiles({ name: 'trap.fzpz', mimeType: 'application/zip', buffer: TRAPPED })
   const tile = page.getByRole('button', { name: 'Mon capteur', exact: true })
   await expect(tile).toBeVisible()
-  const c = await middle(page)
+  const c = await middleOf(page.locator('.canvas'))
   await page.mouse.move(c.x, c.y, { steps: 4 })
-  await page.mouse.down()
-  await page.mouse.up()
+  await clickHere(page)
   await expect(page.locator('.part[data-ref="U1"] image')).toHaveAttribute('href', /^data:image\/svg\+xml;base64,/)
   const drawing = await page.locator('.part[data-ref="U1"] image').evaluate((i) => atob(i.getAttribute('href')!.split(',')[1]!))
   expect(drawing).toContain('connector2pin')
@@ -105,11 +85,10 @@ test('imports a .fzpz file without running anything it contains', async ({ page 
   await page.getByRole('button', { name: 'Retirer Mon capteur de la liste' }).click()
   await expect(page.getByRole('heading', { name: 'Composants importés' })).toHaveCount(0)
   await expect(page.locator('.part[data-ref="U1"] image')).toBeVisible()
-  expect(problems).toEqual([])
 })
 
 test('explains why a file can’t be imported', async ({ page }) => {
-  await open(page, 'Câblage')
+  await open(page, { empty: true, view: 'wiring' })
   await page.getByLabel('Fichier .fzpz').setInputFiles({ name: 'photo.fzpz', mimeType: 'application/zip', buffer: Buffer.from('not a zip file at all, only some text') })
   await expect(page.locator('.hint-bar')).toContainText('n’est pas un composant Fritzing')
 })

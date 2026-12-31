@@ -1,5 +1,5 @@
 import { defOf, fieldsOf, pinsOf, type FieldText } from '../catalog/index.ts'
-import { isBoard } from '../checks/issues.ts'
+import { isBoard } from '../checks/circuit.ts'
 import { docBounds } from '../core/hit.ts'
 import { dirBetween, key, onSegment, snap } from '../core/geometry.ts'
 import { computeNets, pinKey, untiedNets, WireIndex, type Net, type NetPin } from '../core/nets.ts'

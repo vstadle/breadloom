@@ -4,9 +4,11 @@ import { updateComponent } from '../core/commands.ts'
 import { pinKey } from '../core/nets.ts'
 import type { Id, PropValue, SchematicDoc } from '../core/types.ts'
 import { plantGptNode } from '../examples/plantgpt.ts'
-import { explain, withActions, type Action } from './explain.ts'
+import { sameWarning } from './bench.ts'
+import { explain } from './explain.ts'
 import { isClosed } from './models.ts'
-import { sameWarning, simulate, type Simulation } from './simulate.ts'
+import { simulate, type Simulation } from './simulate.ts'
+import { withActions, type Action } from './trials.ts'
 
 type Sheet = ReturnType<typeof circuit>
 const set = (c: Sheet, ref: string, props: Record<string, PropValue>) => c.change((d) => updateComponent(d, c.ids[ref]!, { props }))

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { emptyDoc } from '../core/doc.ts'
 import type { Id, SchematicDoc } from '../core/types.ts'
 import { plantGptNode } from '../examples/plantgpt.ts'
-import { useLeaving, useLeavingOne } from '../motion/lists.ts'
+import { LEAVES, useLeaving, useLeavingOne } from '../motion/lists.ts'
 import { useEditor } from '../store/editor.ts'
 import { deleteDoc, listDocs, openBackup, openDoc, restoreDoc, saveDoc, type SavedDoc, type StoredDoc } from '../store/storage.ts'
 import { loadDoc } from '../store/view.ts'
@@ -86,7 +86,7 @@ export function DocMenu() {
     if (!alone) useEditor.setState({ info: `« ${stored.name} » avait changé ailleurs entre-temps : c’est la version la plus récente qui est gardée.` })
   }, 'Ce schéma n’a pas pu être rétabli.')
   const [asked, setAsked] = useState<SavedDoc | null>(null)
-  const question = useLeavingOne(asked, 170) // as long as the way out of a dialog: see chrome.css
+  const question = useLeavingOne(asked, LEAVES.dialog)
   // The keyboard stays in the menu: the undo when a row is gone, the row that comes back when the undo is.
   const returned = useRef<Id | null>(null)
   useEffect(() => {

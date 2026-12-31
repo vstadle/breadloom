@@ -1,8 +1,15 @@
 import { startTransition, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { motionOn, play, stop, useMotion, type Rhythm } from './motion.ts'
 
-/** Time left on screen to what leaves, in milliseconds. See --leave in tokens.css. */
-const LEAVE = 130
+/** Time left on screen to what leaves, in milliseconds: as long as its way out in the style sheets. */
+export const LEAVES = {
+  usual: 130, // --leave in tokens.css
+  dialog: 170, // chrome.css
+  contact: 200, // current.css
+  dragLabel: 260, // .drag-label in panels.css
+  fold: 300, // .fold.closing in panels.css
+  light: 320, // of a LED: the eye keeps the light longer than the wire keeps the current
+} as const
 
 interface Shown<T> {
   readonly item: T
@@ -15,7 +22,7 @@ interface Shown<T> {
  * Keeps what has just been removed for the time it takes to leave, at the place it had. React removes at once, which leaves
  * nothing to animate. When motion is reduced, or for something that comes back, nothing is kept.
  */
-export function useLeaving<T>(items: readonly T[], keyOf: (item: T) => string, ms = LEAVE): readonly Shown<T>[] {
+export function useLeaving<T>(items: readonly T[], keyOf: (item: T) => string, ms: number = LEAVES.usual): readonly Shown<T>[] {
   const keys = items.map(keyOf), id = JSON.stringify(keys)
   const last = useRef(items) // as they were on screen just before
   const [state, setState] = useState<{ readonly id: string; readonly leaving: readonly { readonly item: T; readonly key: string; readonly at: number }[] }>({ id, leaving: [] })
@@ -39,7 +46,7 @@ export function useLeaving<T>(items: readonly T[], keyOf: (item: T) => string, m
 }
 
 /** The same for one thing that is there or not: a dialog, a box over the sheet. */
-export function useLeavingOne<T>(item: T | null | undefined, ms = LEAVE): { readonly item: T; readonly leaving: boolean } | null {
+export function useLeavingOne<T>(item: T | null | undefined, ms: number = LEAVES.usual): { readonly item: T; readonly leaving: boolean } | null {
   const [one] = useLeaving(item === null || item === undefined ? [] : [item], () => 'one', ms)
   return one ?? null
 }
@@ -108,7 +115,7 @@ function letGo(box: HTMLElement, { el, x, y, w, h }: Place, leave: Keyframe): vo
   el.removeAttribute('data-glide')
   Object.assign(el.style, { position: 'absolute', left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px`, margin: '0', translate: 'none' })
   ghosts.append(el)
-  const way = el.animate([{}, leave], { duration: LEAVE, easing: 'ease-out', fill: 'forwards' })
+  const way = el.animate([{}, leave], { duration: LEAVES.usual, easing: 'ease-out', fill: 'forwards' })
   way.onfinish = way.oncancel = () => {
     el.remove()
     if (!ghosts.childElementCount) ghosts.remove()

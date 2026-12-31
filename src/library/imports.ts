@@ -2,7 +2,8 @@ import { create } from 'zustand'
 import type { ModuleDef } from '../core/types.ts'
 import { parseModule } from '../store/schema.ts'
 import { deleteImport, listImports, saveImport } from '../store/storage.ts'
-import { convertPart, PartError } from './convert.ts'
+import { convertPart } from './convert.ts'
+import { PartError } from './partError.ts'
 import { drawingOf, unpackPart } from './import.ts'
 
 const MAX_FILE = 20_000_000

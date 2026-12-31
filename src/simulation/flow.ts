@@ -1,6 +1,6 @@
 import { defOf, isReal, netNameOf, pinsOf } from '../catalog/index.ts'
 import { isGroundName, isSupplyName } from '../catalog/module.ts'
-import { isBoard, voltsOf } from '../checks/issues.ts'
+import { isBoard, voltsOf } from '../checks/circuit.ts'
 import { key, onSegment, pointAt } from '../core/geometry.ts'
 import { pinKey, tiedPins, UnionFind } from '../core/nets.ts'
 import type { Id, PinDef, Point, SchematicDoc } from '../core/types.ts'

@@ -1,10 +1,14 @@
 import type { Component, PropValue } from '../core/types.ts'
 import { parseQuantity } from '../core/units.ts'
+import { BASICS } from '../parts/basics.ts'
 import { fieldOf } from '../parts/index.ts'
 import type { GpioModel } from '../parts/part.ts'
 import { VT } from './solver.ts'
 
 /** Electrical behaviour of the parts. Typical values: two real LEDs of the same color already differ by 10 %. */
+
+/** Basic parts that a current goes through. */
+export const MODELLED: ReadonlySet<string> = new Set(BASICS.filter((p) => p.leads.length).map((p) => p.symbol.kind))
 
 export interface DiodeModel { readonly is: number; readonly n: number; readonly rs: number }
 

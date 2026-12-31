@@ -1,58 +1,18 @@
 import { expect, test, type Page } from './test.ts'
-import type { TestHook } from '../src/testHook.ts'
-
-declare const window: Window & { testHook: TestHook }
+import { add, open, pinAt, stepsOf, wire } from './tools.ts'
 
 const panel = (page: Page) => page.getByRole('complementary', { name: 'Simulation' })
 const simulateButton = (page: Page) => page.getByRole('button', { name: 'Simuler' })
 const glow = (page: Page) => page.locator('.glow')
 const reading = (page: Page) => page.locator('.pin-hint')
 
-async function start(page: Page) {
-  await page.goto('/')
-  await page.locator('.canvas .component').first().waitFor()
-}
-
-async function newSheet(page: Page) {
-  await page.getByRole('button', { name: 'Mes schémas' }).click()
-  await page.getByRole('button', { name: 'Nouveau schéma' }).click()
-  await expect(page.locator('.canvas .component')).toHaveCount(0) // the current schematic is saved first
-}
-
-/** Position of a pin on the screen, in the view that is shown. */
-const pinAt = (page: Page, ref: string, pin: string) => page.evaluate(([ref, pin]) => {
-  const { useEditor, pinsOf, legsOf, toScreen } = window.testHook
-  const { doc, view, sheet } = useEditor.getState()
-  const c = Object.values(doc.components).find((c) => c.ref === ref)!
-  const pos = sheet === 'wiring' ? legsOf(doc, c, doc.wiring.parts[c.id]!).find((l) => l.pin === pin)!.pos : pinsOf(doc, c).find((q) => q.def.id === pin)!.pos
-  const box = document.querySelector('.canvas')!.getBoundingClientRect()
-  const p = toScreen(view, pos)
-  return { x: p.x + box.x, y: p.y + box.y }
-}, [ref, pin] as const)
-
-/** Adds a part from the search box, at a free place of the sheet. */
-async function add(page: Page, text: string, x: number, y: number) {
-  await page.mouse.dblclick(x, y)
-  await page.locator('.quick-add input').fill(text)
-  await page.keyboard.press('Enter')
-  await page.keyboard.press('Escape')
-}
-async function wire(page: Page, from: readonly [string, string], to: readonly [string, string]) {
-  const a = await pinAt(page, ...from), b = await pinAt(page, ...to)
-  await page.mouse.move(a.x, a.y)
-  await page.mouse.down()
-  await page.mouse.move((a.x + b.x) / 2, (a.y + b.y) / 2, { steps: 3 })
-  await page.mouse.move(b.x, b.y, { steps: 3 })
-  await page.mouse.up()
-}
 /** A 9 V battery, a push button, a resistor and a LED in a loop, drawn by hand on an empty sheet. */
 async function drawLoop(page: Page) {
-  await start(page)
-  await newSheet(page)
-  await add(page, 'pile', 450, 450)
-  await add(page, 'bouton', 600, 250)
-  await add(page, 'res 470', 800, 250)
-  await add(page, 'led verte', 1000, 250)
+  await open(page, { empty: true })
+  await add(page, { x: 450, y: 450 }, 'pile')
+  await add(page, { x: 600, y: 250 }, 'bouton')
+  await add(page, { x: 800, y: 250 }, 'res 470')
+  await add(page, { x: 1000, y: 250 }, 'led verte')
   await wire(page, ['BT1', '+'], ['S1', '1'])
   await wire(page, ['S1', '2'], ['R1', '1'])
   await wire(page, ['R1', '2'], ['D1', 'A'])
@@ -60,7 +20,7 @@ async function drawLoop(page: Page) {
 }
 
 test('lights the RGB LED of the example color by color, in both views', async ({ page }) => {
-  await start(page)
+  await open(page)
   await simulateButton(page).click()
   await expect(panel(page)).toContainText('éteinte')
   await expect(glow(page)).toHaveCount(0)
@@ -80,7 +40,7 @@ test('lights the RGB LED of the example color by color, in both views', async ({
 })
 
 test('says why a LED is off, and lights it', async ({ page }) => {
-  await start(page)
+  await open(page)
   await simulateButton(page).click()
   const fix = (name: string) => panel(page).locator('.fix', { hasText: name })
   await expect(panel(page)).toContainText('Rouge de D1, allumé sur Bas')
@@ -152,13 +112,12 @@ test('presses a button on the sheet and reads the values under the pointer', asy
 })
 
 test('explains what is missing instead of giving values', async ({ page }) => {
-  await start(page)
-  await newSheet(page)
+  await open(page, { empty: true })
   await simulateButton(page).click()
   await expect(panel(page).getByRole('alert')).toContainText('encore rien à simuler')
   await page.keyboard.press('s')
-  await add(page, '5v', 600, 250)
-  await add(page, 'res 470', 800, 300)
+  await add(page, { x: 600, y: 250 }, '5v')
+  await add(page, { x: 800, y: 300 }, 'res 470')
   const supply = await page.evaluate(() => Object.values(window.testHook.useEditor.getState().doc.components).find((c) => c.kind === 'supply')!.ref)
   await wire(page, ['R1', '1'], [supply, '1'])
   await page.keyboard.press('s')
@@ -167,10 +126,9 @@ test('explains what is missing instead of giving values', async ({ page }) => {
 })
 
 test('turns a potentiometer, as one undo step', async ({ page }) => {
-  await start(page)
-  await newSheet(page)
-  await add(page, 'pile', 500, 450)
-  await add(page, 'potentiometre', 800, 400)
+  await open(page, { empty: true })
+  await add(page, { x: 500, y: 450 }, 'pile')
+  await add(page, { x: 800, y: 400 }, 'potentiometre')
   await wire(page, ['BT1', '+'], ['RV1', '1'])
   await wire(page, ['RV1', '2'], ['BT1', '-'])
   await page.keyboard.press('s')
@@ -183,17 +141,16 @@ test('turns a potentiometer, as one undo step', async ({ page }) => {
     return simulate(doc, pressed).volts.get(computeNets(doc).ofPin.get(`${pot.id}/W`)!)
   })
   expect(await wiperVolts()).toBeCloseTo(4.5, 2)
-  const steps = () => page.evaluate(() => window.testHook.useEditor.getState().past.length)
-  const before = await steps()
+  const before = await stepsOf(page)
   const box = (await slider.boundingBox())!
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
   await page.mouse.down()
   await page.mouse.move(box.x + 20, box.y + box.height / 2, { steps: 5 })
   await expect(slider).not.toHaveValue('50') // follows the pointer before the release
-  expect(await steps()).toBe(before)
+  expect(await stepsOf(page)).toBe(before)
   await page.mouse.move(box.x, box.y + box.height / 2, { steps: 5 })
   await page.mouse.up()
   await expect(slider).toHaveValue('0')
-  expect(await steps()).toBe(before + 1)
+  expect(await stepsOf(page)).toBe(before + 1)
   expect(await wiperVolts()).toBeCloseTo(9, 1)
 })

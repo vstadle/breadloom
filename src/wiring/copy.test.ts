@@ -3,6 +3,7 @@ import { duplicate } from '../editor/actions.ts'
 import { addLayer } from '../layers/layers.ts'
 import { dropEmptyGroups, groupWires } from '../layers/groups.ts'
 import { emptyDoc } from '../core/doc.ts'
+import { checkRules } from '../core/rules.testing.ts'
 import type { Id, Point, SchematicDoc } from '../core/types.ts'
 import { plantGptNode } from '../examples/plantgpt.ts'
 import { select, useEditor } from '../store/editor.ts'
@@ -42,6 +43,7 @@ function copy(source: SchematicDoc, ids: readonly Id[], target: SchematicDoc, by
   const copies = made.ids.filter((id) => doc.wiring.parts[id])
   expect(copies).toHaveLength(models.length)
   expect(sameCircuit(doc)).toBe(true)
+  checkRules(doc)
   expect(joined(doc, Object.keys(target.wiring.parts))).toEqual(joined(target, Object.keys(target.wiring.parts)))
   const { nodeAt, legsAtNode } = contactsOf(doc)
   for (const w of Object.values(doc.wiring.wires)) for (const p of [w.points[0]!, w.points.at(-1)!]) expect(legsAtNode.has(nodeAt(p)) || !nodeAt(p).startsWith('@')).toBe(true)

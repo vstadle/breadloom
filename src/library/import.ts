@@ -1,4 +1,4 @@
-import { PartError } from './convert.ts'
+import { PartError } from './partError.ts'
 import { breadboardImage } from './image.ts'
 import { readZip, TooLarge } from './zip.ts'
 

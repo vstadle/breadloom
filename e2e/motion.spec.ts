@@ -1,25 +1,15 @@
 import { expect, test, type Page } from './test.ts'
-import type { TestHook } from '../src/testHook.ts'
-
-declare const window: Window & { testHook: TestHook }
+import { drag, open, ready, stepsOf, type Spot } from './tools.ts'
 
 /** The other files check what the application does, with motion reduced. This one checks that motion never gets in the way. */
-test.use({ motion: true })
+test.use({ motion: true, warnings: true })
 test.setTimeout(40_000)
 
-async function open(page: Page) {
-  const problems: string[] = []
-  page.on('pageerror', (e) => problems.push(e.message))
-  page.on('console', (m) => { if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text()) })
-  await page.goto('/')
-  await page.locator('.canvas .component').first().waitFor()
-  return problems
-}
 const running = (page: Page) => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running' && a.effect?.getComputedTiming().iterations !== Infinity).length)
 const settled = async (page: Page) => {
-  await page.waitForTimeout(150)
+  await page.waitForTimeout(150) // what was just done may start its motion a few frames later
   await expect.poll(() => running(page), { timeout: 6000 }).toBe(0)
-  await page.waitForTimeout(100)
+  await page.waitForTimeout(100) // and nothing may start again after it
 }
 /** Where every item is on screen, and what moves or leaves would have left behind. */
 const picture = (page: Page) => page.evaluate(() => {
@@ -41,28 +31,22 @@ async function expectFinal(page: Page) {
   await page.evaluate(() => { document.documentElement.dataset.motion = 'reduced' })
   await page.keyboard.press('v')
   await page.keyboard.press('v')
-  await page.waitForTimeout(150)
+  await page.waitForTimeout(150) // nothing says that this drawing is done: it is the one the other is compared with
   const still = await picture(page)
   await page.evaluate(() => { document.documentElement.dataset.motion = 'full' })
   expect(moved.items).toEqual(still.items)
 }
 
-const steps = (page: Page) => page.evaluate(() => window.testHook.useEditor.getState().past.length)
 /** Where to take hold of a part of the view on screen. */
 async function bodyOf(page: Page, ref: string) {
   const box = (await page.locator(`.canvas :is(.component, .part)[data-ref="${ref}"]`).boundingBox())!
   return { x: box.x + box.width / 2, y: box.y + box.height / 3 }
 }
 /** Drags from a point by some pixels, one after the other. */
-async function drag(page: Page, from: { x: number; y: number }, ...by: readonly (readonly [number, number])[]) {
-  await page.mouse.move(from.x, from.y)
-  await page.mouse.down()
-  for (const [x, y] of by) await page.mouse.move(from.x + x, from.y + y, { steps: 4 })
-  await page.mouse.up()
-}
+const dragBy = (page: Page, from: Spot, ...by: readonly (readonly [number, number])[]) => drag(page, [from, ...by.map(([x, y]) => ({ x: from.x + x, y: from.y + y }))], 4)
 
 test('lets a hurried user interrupt everything, and ends exactly in place', async ({ page }) => {
-  const problems = await open(page)
+  await open(page)
   // During the opening, then from one view to the other without waiting.
   for (let i = 0; i < 5; i++) await page.keyboard.press('v', { delay: 30 })
   await expect(page.locator('.canvas.wiring')).toBeVisible()
@@ -82,37 +66,34 @@ test('lets a hurried user interrupt everything, and ends exactly in place', asyn
   await page.mouse.wheel(0, -300)
   await page.keyboard.press('Control+z')
   await expectFinal(page)
-  expect(problems).toEqual([])
 })
 
 for (const view of ['schematic', 'wiring'] as const) {
   test(`puts down what was dragged: ${view}`, async ({ page }) => {
-    const problems = await open(page)
+    await open(page)
     if (view === 'wiring') await page.keyboard.press('v')
     await settled(page)
-    await drag(page, await bodyOf(page, 'D1'), [60, 90])
-    expect(await steps(page)).toBe(1)
+    await dragBy(page, await bodyOf(page, 'D1'), [60, 90])
+    expect(await stepsOf(page)).toBe(1)
     await expectFinal(page)
     // Brought back to where it was: nothing has changed, and it is put down all the same.
-    await drag(page, await bodyOf(page, 'D1'), [60, 0], [0, 0])
-    expect(await steps(page)).toBe(1)
+    await dragBy(page, await bodyOf(page, 'D1'), [60, 0], [0, 0])
+    expect(await stepsOf(page)).toBe(1)
     await expectFinal(page)
-    expect(problems).toEqual([])
   })
 }
 
 test('takes many parts again while they still glide', async ({ page }) => {
-  const problems = await open(page)
+  await open(page)
   await settled(page)
   const at = await bodyOf(page, 'D1')
   await page.keyboard.press('Control+a')
   expect(await page.evaluate(() => { const { selection, doc } = window.testHook.useEditor.getState(); return [...selection].filter((id) => doc.components[id]).length })).toBeGreaterThan(12)
   await page.keyboard.press('Shift+ArrowRight')
-  await drag(page, at, [40, 40])
-  expect(await steps(page)).toBe(2)
+  await dragBy(page, at, [40, 40])
+  expect(await stepsOf(page)).toBe(2)
   await page.keyboard.press('Escape') // a chosen wire is thicker, which counts in its size in Firefox
   await expectFinal(page)
-  expect(problems).toEqual([])
 })
 
 test('does not open again a schematic that goes on under another name', async ({ page }) => {
@@ -130,7 +111,7 @@ test('keeps the wires on the parts that move or turn', async ({ page }) => {
   await open(page)
   await settled(page)
   const at = await bodyOf(page, 'D1')
-  await drag(page, at, [60, 90])
+  await dragBy(page, at, [60, 90])
   await expectFinal(page)
   /** Largest distance on screen, frame after frame, between a pin of D1 and the end of the wire that holds it. */
   const apart = (key: string) => page.evaluate((key) => new Promise<number>((done) => {
@@ -168,14 +149,14 @@ test('leaves no shadow under a part put down just before the view changes', asyn
   await page.mouse.move(sheet.x + 60, sheet.y + 60, { steps: 3 })
   await page.mouse.down()
   await Promise.all([page.mouse.up(), page.keyboard.press('v')])
-  expect(await steps(page)).toBe(1)
+  expect(await stepsOf(page)).toBe(1)
   await expect(page.locator('.canvas.wiring')).toBeVisible()
-  await page.waitForTimeout(200)
+  await page.waitForTimeout(200) // a shadow left behind would never go: this checks that none is there once the part has landed
   await expect(page.locator('[data-lifted]')).toHaveCount(0)
 })
 
 test('shows the current in the view on screen', async ({ page }) => {
-  const problems = await open(page)
+  await open(page)
   await page.keyboard.press('s')
   await page.getByRole('complementary', { name: 'Simulation' }).locator('.fix').first().click()
   /** Whether something is drawn on the canvas of the charges, in front. */
@@ -195,11 +176,10 @@ test('shows the current in the view on screen', async ({ page }) => {
   }
   await page.keyboard.press('s')
   await expect(page.locator('.charges-canvas')).toHaveCount(0)
-  expect(problems).toEqual([])
 })
 
 test('acts at once while things are still moving', async ({ page }) => {
-  const problems = await open(page)
+  await open(page)
   await page.keyboard.press('v')
   await page.keyboard.press('s') // the passage is under way
   const simulation = page.getByRole('complementary', { name: 'Simulation' })
@@ -217,11 +197,10 @@ test('acts at once while things are still moving', async ({ page }) => {
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.keyboard.press('s')
   await expect(page.locator('.glow')).toHaveCount(0)
-  expect(problems).toEqual([])
 })
 
 test('can be turned off, for good', async ({ page }) => {
-  const problems = await open(page)
+  await open(page)
   await page.keyboard.press('?')
   const choice = page.getByRole('switch', { name: 'Animations' })
   await expect(choice).toBeChecked()
@@ -234,7 +213,6 @@ test('can be turned off, for good', async ({ page }) => {
   await page.reload()
   await page.locator('.canvas .part, .canvas .component').first().waitFor()
   expect(await page.evaluate(() => document.documentElement.dataset.motion)).toBe('reduced')
-  expect(problems).toEqual([])
 })
 
 test('keeps the choice that was made, whatever the system says later', async ({ page, browserName }) => {
@@ -245,15 +223,15 @@ test('keeps the choice that was made, whatever the system says later', async ({ 
   await page.getByRole('switch', { name: 'Animations' }).click()
   await page.emulateMedia({ reducedMotion: 'reduce' }) // the system comes to agree with the choice, then changes back
   await page.reload()
-  await page.locator('.canvas .component').first().waitFor()
+  await ready(page)
   expect(await motion()).toBe('reduced')
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  await page.waitForTimeout(100)
+  await page.waitForTimeout(100) // time for a change that must not happen
   expect(await motion()).toBe('reduced')
   // Without a choice, it follows the system.
   await page.evaluate(() => localStorage.removeItem('motion'))
   await page.reload()
-  await page.locator('.canvas .component').first().waitFor()
+  await ready(page)
   expect(await motion()).toBe('full')
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect.poll(motion).toBe('reduced')

@@ -6,13 +6,13 @@ import { emptyDoc } from '../core/doc.ts'
 import { isTangled } from '../core/untangle.ts'
 import { same } from '../core/geometry.ts'
 import { computeNets, pinKey } from '../core/nets.ts'
+import { checkRules, KINDS } from '../core/rules.testing.ts'
 import type { Id, Point, SchematicDoc, Wire } from '../core/types.ts'
 import { normalizeWires } from '../core/wires.ts'
 import { duplicate, groupSelection, remove, ungroupSelection } from '../editor/actions.ts'
 import { plantGptNode } from '../examples/plantgpt.ts'
 import { select, undo, useEditor } from '../store/editor.ts'
 import { loadDoc, showSheet } from '../store/view.ts'
-import { parseDoc } from '../store/schema.ts'
 import { copyInWiring, deleteFromWiring, moveInWiring, rotateInWiring } from '../wiring/edit.ts'
 import { addToWiring } from '../wiring/place.ts'
 import { connectPoints, replug } from '../wiring/connect.ts'
@@ -52,20 +52,6 @@ function bus(sheet: Sheet): { doc: SchematicDoc; group: Id } {
   return { doc: made.doc, group: made.id }
 }
 
-/** What must hold after any change. */
-function check(doc: SchematicDoc, saved = true): void {
-  const groups = new Set(doc.groups.map((g) => g.id))
-  for (const w of allWires(doc)) {
-    if (w.group !== undefined && !groups.has(w.group)) throw new Error(`Unknown group on ${w.id}`)
-    if (Object.values(w).includes(undefined as never)) throw new Error(`Empty field on ${w.id}`)
-  }
-  for (const g of groups) {
-    const views = SHEETS.filter((s) => wiresOf(doc, s).some((w) => w.group === g))
-    if (views.length !== 1) throw new Error(`Group ${g} found in ${views.length} views`)
-  }
-  if (saved) expect(parseDoc(JSON.parse(JSON.stringify(doc)))).toStrictEqual(doc)
-}
-
 describe.each(SHEETS)('groups of wires (%s)', (sheet) => {
   it('hold wires, not parts, and leave the circuit alone', () => {
     const doc = example()
@@ -77,7 +63,7 @@ describe.each(SHEETS)('groups of wires (%s)', (sheet) => {
     expect(sameCircuit(made.doc)).toBe(true)
     expect(made.doc.components).toBe(doc.components)
     expect(groupWires(doc, [ids[0]!])).toBeNull()
-    check(made.doc)
+    checkRules(made.doc)
   })
 
   it('take a wire from another group, and end with their last one', () => {
@@ -92,7 +78,7 @@ describe.each(SHEETS)('groups of wires (%s)', (sheet) => {
     expect([...withGroups(more, [a])].sort()).toEqual([a, b, c, d].sort())
     expect(ungroup(more, two.id)).toStrictEqual(doc)
     expect(renameGroup(more, two.id, ' ')).toBe(more)
-    check(leaveGroup(more, [a]))
+    checkRules(leaveGroup(more, [a]))
   })
 
   it('are one undo step, and disappear with their wires', () => {
@@ -125,7 +111,7 @@ describe.each(SHEETS)('groups of wires (%s)', (sheet) => {
     expect([wire.group, wire.layer, membersOf(alone, group).length]).toEqual([undefined, NO_LAYER, ids.length - 1])
     expect(chosenLayer(alone, wire)).toBe(NO_LAYER)
     expect(moveToLayer(moved, [group], null)).toStrictEqual(doc)
-    check(alone)
+    checkRules(alone)
   })
 
   it('come back on their own when their layer is removed', () => {
@@ -181,7 +167,7 @@ describe('a wire that is changed keeps its group', () => {
     const joined = deleteSelection(cut, new Set([branch.id]))
     expect(membersOf(joined, group)).toHaveLength(membersOf(doc, group).length)
     expect(circuit(joined)).toEqual(circuit(doc))
-    check(joined)
+    checkRules(joined)
   })
 
   it('when a wire without a group is joined to it', () => {
@@ -215,7 +201,7 @@ describe('a wire that is changed keeps its group', () => {
     const count = membersOf(doc, group).length
     const added = addPart(doc, { kind: 'resistor', value: '1k', pos: { x: Math.round((long.p.x + long.q.x) / 2), y: long.p.y } })
     expect(membersOf(added.doc, group)).toHaveLength(count + 1)
-    check(added.doc)
+    checkRules(added.doc)
   })
 
   it.each(['U3', 'U2', 'RPI1', 'U4'])('when %s is moved, turned or mirrored on the schematic', (ref) => {
@@ -233,7 +219,7 @@ describe('a wire that is changed keeps its group', () => {
       now = next
       expect(reached(now, 'schematic', group)).toEqual(before)
       expect(membersOf(now, group).length).toBeGreaterThan(1)
-      check(now)
+      checkRules(now)
     }
     expect(now).not.toBe(doc)
   })
@@ -252,7 +238,7 @@ describe('a wire that is changed keeps its group', () => {
     const { legs } = contactsOf(now)
     const free = legs.find((l) => l.component === idOf(now, 'U3') && l.pin === 'A3')!
     expect(membersOf(replug(now, before[0]!, 0, free.pos), group).sort()).toEqual(before)
-    check(now)
+    checkRules(now)
   })
 
   it('when the model of its part changes', () => {
@@ -264,7 +250,7 @@ describe('a wire that is changed keeps its group', () => {
       expect(reached(four, sheet, made.id)).toEqual(before)
       const six = changeKind(four, idOf(doc, 'U2'), 'bmp280_6')!
       expect(reached(six, sheet, made.id)).toEqual(before)
-      check(six)
+      checkRules(six)
     }
   })
 
@@ -284,7 +270,7 @@ describe('a wire that is changed keeps its group', () => {
     expect(sameCircuit(apart)).toBe(true)
     expect(computeNets(apart).openWireEnds).toEqual([]) // the old wire doesn't stay there, leading nowhere
     expect(Object.values(apart.wires).filter((w) => w.layer === NO_LAYER).flatMap((w) => pinsAt(apart, 'schematic', w)).filter((p) => p.startsWith('R2.'))).toHaveLength(1)
-    check(apart)
+    checkRules(apart)
   })
 
   it('when the breadboard makes its part change place', () => {
@@ -305,7 +291,7 @@ describe('a wire that is changed keeps its group', () => {
     const apart = syncWiring(joined, { ...joined, components: made.doc.components, wires: made.doc.wires, labels: made.doc.labels, noConnects: made.doc.noConnects })
     expect(sameCircuit(apart)).toBe(true)
     expect(reached(apart, 'wiring', made.id)).toEqual(before)
-    check(dropEmptyGroups(apart))
+    checkRules(dropEmptyGroups(apart))
   })
 
   it.each(SHEETS.flatMap((sheet) => SHEETS.map((from) => [sheet, from] as const)))('when a part on its way is deleted (group on the %s, deleted from the %s)', (sheet, from) => {
@@ -314,7 +300,7 @@ describe('a wire that is changed keeps its group', () => {
     const next = from === 'wiring' ? syncSchematic(doc, deleteFromWiring(doc, gone)) : syncWiring(doc, deleteSelection(doc, gone))
     expect(reached(next, sheet, group)).toEqual(reached(doc, sheet, group).filter((p) => !p.startsWith('U2.')))
     expect(sameCircuit(next)).toBe(true)
-    check(dropEmptyGroups(next))
+    checkRules(dropEmptyGroups(next))
   })
 })
 
@@ -335,7 +321,7 @@ describe('copies', () => {
     expect([copy.name, copy.layer]).toEqual(['Bus', layer])
     expect(membersOf(same, group)).toEqual(membersOf(inLayer, group))
     expect(membersOf(same, copy.id)).toHaveLength(membersOf(inLayer, group).length)
-    check(same)
+    checkRules(same)
 
     // Another schematic doesn't have these layers.
     const other = copyTo({ ...example(), layers: [] })
@@ -350,7 +336,7 @@ describe('copies', () => {
     expect(lone.filter((w) => w.group !== undefined)).toEqual([])
     expect(lone.filter((w) => w.layer === layer)).toHaveLength(membersOf(inLayer, group).length)
     expect(kept).toBeDefined()
-    check(single)
+    checkRules(single)
   })
 
   it('made with Ctrl + D keep the group of the originals untouched', () => {
@@ -364,7 +350,7 @@ describe('copies', () => {
       expect(next.groups).toHaveLength(2)
       expect(membersOf(next, doc.groups[0]!.id).sort()).toEqual(membersOf(doc, doc.groups[0]!.id).sort())
       expect(sameCircuit(next)).toBe(true)
-      check(next)
+      checkRules(next)
     }
   })
 })
@@ -378,14 +364,16 @@ describe('random changes on either side', () => {
     const next = random(seed)
     const pick = <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)]!
     const far = (n: number) => 2 * Math.floor((next() - 0.5) * n)
-    let doc = example()
+    let doc = example(), turn = 5 * seed
+    const kind = () => KINDS[turn++ % KINDS.length]! // each in its turn: the series together go through them all
     for (let step = 0; step < 50; step++) {
       const before = doc
       const sheet = pick(SHEETS)
       const what = next()
       const wires = wiresOf(doc, sheet).map((w) => w.id)
       const parts = Object.keys(doc.wiring.parts)
-      if (what < 0.35 && wires.length > 3) {
+      if (step % 10 === 5) doc = syncViews(before, addToWiring(doc, { kind: kind(), value: '' }, { x: far(60), y: far(40) }).doc, 'wiring')
+      else if (what < 0.35 && wires.length > 3) {
         const some = [pick(wires), pick(wires), pick(wires)]
         const layer = pick([NO_LAYER, null, ...doc.layers.map((l) => l.id)])
         const changed = what < 0.2 ? groupWires(doc, some)?.doc ?? doc : what < 0.3 ? moveToLayer(doc, what < 0.25 ? withGroups(doc, some) : some, layer) : leaveGroup(doc, some)
@@ -393,7 +381,7 @@ describe('random changes on either side', () => {
         expect(circuit(doc)).toEqual(circuit(before))
         expect(seenOf(doc, around(doc, doc.layers[0]!.id, 'hidden')).doc).toBeDefined()
       } else if (parts.length < 3) {
-        doc = syncViews(before, addToWiring(doc, { kind: pick(['resistor', 'led', 'npn', 'bh1750']), value: '' }, { x: far(60), y: far(40) }).doc, 'wiring')
+        doc = syncViews(before, addToWiring(doc, { kind: kind(), value: '' }, { x: far(60), y: far(40) }).doc, 'wiring')
       } else if (sheet === 'wiring') {
         const legs = [...wiringNets(doc).pinsOf.values()].flat()
         const one = new Set([pick(parts)])
@@ -409,7 +397,7 @@ describe('random changes on either side', () => {
         doc = dropEmptyGroups(syncViews(before, changed, 'schematic'))
       }
       if (!sameCircuit(doc)) throw new Error(`Step ${step}: the two views differ`)
-      check(doc, step % 10 === 9)
+      checkRules(doc, `step ${step}`)
     }
   })
 })

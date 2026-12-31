@@ -1,15 +1,13 @@
 import { useLayoutEffect, useRef, type CSSProperties, type ReactNode, type RefObject } from 'react'
-import { useLeavingOne } from '../motion/lists.ts'
+import { LEAVES, useLeavingOne } from '../motion/lists.ts'
 import { motionOn, play } from '../motion/motion.ts'
 
 /** Small moving pieces shared by the two columns and the boxes over the sheet. Their looks are in motion/panels.css. */
 
-/** Time a fold takes to close: .fold.closing in motion/panels.css. */
-const CLOSING = 300
 
 /** Something that opens and closes by its height. It is closed for the application at once, whatever is still seen of it. */
 export function Fold({ open, children }: { open: boolean; children: ReactNode }) {
-  const shown = useLeavingOne(open ? children : null, CLOSING)
+  const shown = useLeavingOne(open ? children : null, LEAVES.fold)
   return shown && <div className={`fold${shown.leaving ? ' closing' : ''}`} inert={shown.leaving} aria-hidden={shown.leaving || undefined}><div>{shown.item}</div></div>
 }
 

@@ -4,7 +4,6 @@ import { pinsFromText } from '../catalog/module.ts'
 import { plantGptNode } from '../examples/plantgpt.ts'
 import { groupWires, renameGroup } from '../layers/groups.ts'
 import { addLayer, renameLayer } from '../layers/layers.ts'
-import { parseDoc } from '../store/schema.ts'
 import { deleteFromWiring } from '../wiring/edit.ts'
 import { syncSchematic, syncViews } from '../wiring/sync.ts'
 import { addPart, connect, connectToNewPart, deleteSelection, mirrorSelection, moveSelection, rotateSelection, setLabel, settle, snapPart, toggleNoConnect, updateComponent } from './commands.ts'
@@ -15,6 +14,7 @@ import { moveSegment } from './slide.ts'
 import { contains, key, onPolyline, overlaps, simplify, stretch } from './geometry.ts'
 import { labelRect } from './labels.ts'
 import { computeNets, pinKey, sameNets } from './nets.ts'
+import { checkRules, DRAWN_KINDS, KINDS } from './rules.testing.ts'
 import { MAX_TEXT } from './text.ts'
 import type { Id, Point, Rot, SchematicDoc, Wire } from './types.ts'
 import { formatQuantity, parseQuantity } from './units.ts'
@@ -55,13 +55,6 @@ function links(doc: SchematicDoc, among = doc): Set<string> {
     const pins = n.pins.filter((p) => real(p.component)).map((p) => pinKey(p.component, p.pin.id)).sort()
     return pins.slice(1).map((p) => `${pins[0]!} ${p}`)
   }))
-}
-
-/** What any command must leave: a schematic that opens again as it is, with nothing in the middle of its wires. */
-function expectSound(doc: SchematicDoc, what = ''): void {
-  expect(parseDoc(JSON.parse(JSON.stringify(doc))), what).toStrictEqual(doc)
-  expect(normalizeWires(doc), what).toBe(doc)
-  expect(orthogonal(doc), what).toBe(true)
 }
 
 const orthogonal = (doc: SchematicDoc) => Object.values(doc.wires).every((w) => w.points.every((p, i) => i === 0 || p.x === w.points[i - 1]!.x || p.y === w.points[i - 1]!.y))
@@ -272,7 +265,14 @@ describe('gestures', () => {
   it.each([1, 2, 3])('never connects or disconnects anything in silence when wired parts move (series %i)', (series) => {
     let seed = 7919 * series
     const random = (n: number) => (seed = (seed * 16807) % 2147483647) % n
-    const start = plantGptNode()
+    let start = plantGptNode()
+    let from = pinsOf(start, Object.values(start.components).at(-1)!)[0]!.pos
+    for (let k = 0; k < 10; k++) { // ten more kinds in each series, wired one to the next below the example
+      const added = addPart(start, { kind: KINDS[(10 * series + k) % KINDS.length]!, value: '', pos: P(100 * (k % 5) - 200, 130 + 120 * Math.floor(k / 5)) })
+      const pins = pinsOf(added.doc, added.doc.components[added.id]!)
+      start = connect(added.doc, from, pins[0]!.pos)
+      from = pins.at(-1)!.pos
+    }
     let doc = start
     let accepted = 0
     for (let i = 0; i < 25; i++) {
@@ -283,6 +283,7 @@ describe('gestures', () => {
       const next = settle(moved, sel)
       expect(sameNets(start, next), `move ${i}`).toBe(true)
       expect(orthogonal(next)).toBe(true)
+      checkRules(next, `move ${i}`)
       doc = next
       accepted++
     }
@@ -335,7 +336,7 @@ describe('gestures', () => {
     const out = connectToNewPart(s.doc, pin(r, '2'), P(20, 22), { kind: 'resistor', value: '1k' }, [P(-4, 0), P(20, 0)])
     expect(out.blocked).toBe(true)
     expect(out.doc.components[out.id]).toBeDefined()
-    expectSound(out.doc)
+    checkRules(out.doc)
     s.doc = out.doc
     expect(linked(r, '2', out.id, '1')).toBe(false)
     expect(connectToNewPart(s.doc, pin(r, '2'), P(16, 0), { kind: 'led', value: 'rouge' }).blocked).toBe(false)
@@ -352,13 +353,13 @@ describe('gestures', () => {
     const [a, b, c, d] = [part('resistor', '1k', 0, 0), part('resistor', '1k', 20, 0), part('resistor', '1k', 40, -10), part('resistor', '1k', 40, 10)]
     const lines = [wire('ab', P(4, 0), P(16, 0)), wire('bc', P(24, 0), P(24, -10), P(36, -10)), wire('bd', P(24, 0), P(24, 10), P(36, 10))]
     s.doc = { ...s.doc, wires: Object.fromEntries(lines.map((w) => [w.id, w])) }
-    expectSound(s.doc)
+    checkRules(s.doc)
     s.doc = deleteSelection(s.doc, new Set([b]))
     expect(linked(c, '1', d, '1')).toBe(true)
     expect(linked(a, '2', c, '1')).toBe(false)
     expect(computeNets(s.doc).openWireEnds).toEqual([]) // what led from the first one to the deleted one is gone
     expect(Object.values(s.doc.wires).map((w) => w.points)).toEqual([[P(36, -10), P(24, -10), P(24, 10), P(36, 10)]])
-    expectSound(s.doc)
+    checkRules(s.doc)
     s.doc = deleteSelection(s.doc, new Set([c]))
     expect(s.doc.wires).toEqual({})
   })
@@ -433,10 +434,10 @@ describe('texts', () => {
     s.doc = connect(s.doc, pin(r, 'D'), P(30, 30))
     s.doc = connect(s.doc, pin(r, 'S'), P(30, 40))
     const group = groupWires(s.doc, Object.keys(s.doc.wires), `\u0001${LONG}`)!, layer = addLayer(group.doc, [r], `\u0001${LONG}`)
-    expectSound(layer.doc)
+    checkRules(layer.doc)
     const named = renameLayer(renameGroup(layer.doc, group.id, 'I2C\u0000'), layer.id, 'Moteur\u0000')
     expect([named.groups[0]!.name, named.layers[0]!.name]).toEqual(['I2C', 'Moteur'])
-    expectSound(named)
+    checkRules(named)
   })
   it('refuse a net name that is too long: cut, two of them could become one', () => {
     const { s, part, pin, linked } = build()
@@ -453,7 +454,8 @@ describe('any series of commands', () => {
   const random = (seed: number) => (n: number) => (seed = (seed * 48271) % 2147483647) % n
   it.each([1, 2, 3, 4, 5, 6])('leaves a sound schematic, and never joins or cuts anything else (series %i)', (series) => {
     const next = random(series * 7919), pick = <T>(list: readonly T[]): T => list[next(list.length)]!
-    let doc = plantGptNode()
+    let doc = plantGptNode(), turn = 5 * series
+    const kind = () => DRAWN_KINDS[turn++ % DRAWN_KINDS.length]! // each in its turn: the series together go through them all
     for (let i = 0; i < 40; i++) {
       const pin = (): Point => pick(pinsOf(doc, pick(Object.values(doc.components)))).pos
       const at = () => P(next(120) - 90, next(90) - 45), step = () => 2 * (next(15) - 7)
@@ -461,13 +463,13 @@ describe('any series of commands', () => {
       const what = pick(['connect', 'name', 'add', 'module', 'delete', 'cut', 'move', 'rotate', 'mirror', 'end', 'paste', 'mark'])
       const move = (moved: SchematicDoc) => (isTangled(doc, moved) ? doc : settle(moved, one))
       const changed = what === 'connect' ? connect(doc, pin(), pin(), next(2) ? [at()] : []) : what === 'name' ? setLabel(doc, pin(), pick(['A', 'SDA', 'LED_R', '']))
-        : what === 'add' ? addPart(doc, snapPart(doc, { kind: pick(['resistor', 'led', 'gnd']), value: '1k', pos: at() })).doc
-        : what === 'module' ? addPart(doc, { kind: 'bh1750', value: '', pos: P(2 * next(50) - 80, 2 * next(40) - 40) }).doc
+        : what === 'add' ? addPart(doc, snapPart(doc, { kind: kind(), value: '1k', pos: at() })).doc
+        : what === 'module' ? addPart(doc, { kind: pick(KINDS), value: '', pos: P(2 * next(50) - 80, 2 * next(40) - 40) }).doc
         : what === 'delete' ? deleteSelection(doc, one) : what === 'cut' ? deleteSelection(doc, new Set([pick([...Object.keys(doc.wires), ...Object.keys(doc.labels)])]))
         : what === 'move' ? move(moveSelection(doc, one, P(step(), step()))) : what === 'rotate' ? move(rotateSelection(doc, one)) : what === 'mirror' ? move(mirrorSelection(doc, one))
-        : what === 'end' ? connectToNewPart(doc, pin(), at(), { kind: pick(['resistor', 'gnd', 'bh1750']), value: '1k' }, next(2) ? [at()] : []).doc
+        : what === 'end' ? connectToNewPart(doc, pin(), at(), { kind: kind(), value: '1k' }, next(2) ? [at()] : []).doc
         : what === 'mark' ? toggleNoConnect(doc, pin()) : paste(doc, copySelection(doc, one)!, P(0, 150)).doc
-      expectSound(changed, `${what}, step ${i}`)
+      checkRules(changed, `${what}, step ${i}`)
       if (what === 'delete') {
         const [gone] = one, wasReal = !findDef(doc, doc.components[gone!]!.kind)!.netName
         if (wasReal) expect(links(changed), `delete ${doc.components[gone!]!.ref}, step ${i}`).toEqual(links(doc, changed))
@@ -479,14 +481,24 @@ describe('any series of commands', () => {
     const next = random(series * 104729), pick = <T>(list: readonly T[]): T => list[next(list.length)]!
     for (let round = 0; round < 6; round++) {
       let doc = plantGptNode()
+      // Two more kinds each time, in their turn, among the parts that are wired.
+      const more = [0, 1].map((k) => {
+        const added = addPart(doc, { kind: KINDS[(11 * series + 2 * round + k) % KINDS.length]!, value: '', pos: P(100 * k - 60, 90) })
+        doc = added.doc
+        return added.id
+      })
       for (let i = 0; i < 6; i++) {
         const pin = (): Point => pick(pinsOf(doc, pick(Object.values(doc.components)))).pos
         doc = connect(doc, pin(), pin())
       }
       doc = syncViews(null, doc, 'schematic')
-      const gone = new Set([pick(Object.keys(doc.wiring.parts))])
-      const drawn = deleteSelection(doc, gone), wired = syncSchematic(doc, deleteFromWiring(doc, gone))
-      expect(links(drawn), doc.components[[...gone][0]!]!.ref).toEqual(links(wired))
+      for (const id of [pick(Object.keys(doc.wiring.parts)), more[0]!]) {
+        const gone = new Set([id]), { ref } = doc.components[id]!
+        const drawn = deleteSelection(doc, gone), wired = syncSchematic(doc, deleteFromWiring(doc, gone))
+        checkRules(syncViews(doc, drawn, 'schematic'), `round ${round}, ${ref} deleted on the schematic`)
+        checkRules(wired, `round ${round}, ${ref} deleted on the breadboard`)
+        expect(links(drawn), ref).toEqual(links(wired))
+      }
     }
   })
 })

@@ -1,11 +1,13 @@
 import type { Component, Dir, PinDef, Point, Rect, Rot, SchematicDoc, SymbolDef } from '../core/types.ts'
 import { dirToSheet, rectOf, rectToSheet, toSheet, union } from '../core/geometry.ts'
 import { formatQuantity, parseQuantity } from '../core/units.ts'
+import { BASICS, BATTERY } from '../parts/basics.ts'
 import { PARTS } from '../parts/index.ts'
+import type { Tile } from '../parts/part.ts'
 import { moduleSymbol } from './module.ts'
 import { connectorSymbol, SYMBOLS } from './symbols.ts'
 
-const byKind = new Map<string, SymbolDef>([...SYMBOLS, ...PARTS.map((p) => p.symbol)].map((d) => [d.kind, d]))
+const byKind = new Map<string, SymbolDef>([...SYMBOLS, ...[...BASICS, ...PARTS].map((p) => p.symbol)].map((d) => [d.kind, d]))
 const customCache = new WeakMap<object, SymbolDef>()
 
 export const MAX_CONNECTOR_PINS = 40
@@ -162,6 +164,9 @@ export interface CatalogGroup {
 const item = (kind: string, label: string, value: string, keywords: string, extra: Partial<CatalogItem> = {}): CatalogItem =>
   ({ id: `${kind}/${value}`, kind, label, value, keywords, ...extra })
 
+const tileOf = ({ symbol, tile }: { readonly symbol: SymbolDef; readonly tile: Tile }): CatalogItem =>
+  item(symbol.kind, tile.label, tile.value, tile.keywords, { ...(tile.hidden && { hidden: true }) })
+
 const SCHEMATIC = { only: 'schematic' } as const
 const WIRING = { only: 'wiring' } as const
 
@@ -180,30 +185,20 @@ export const CATALOG: readonly CatalogGroup[] = [
       item('supply', '3,3 V', '3V3', '3v3 3.3v alimentation vcc plus', SCHEMATIC),
       item('supply', '5 V', '5V', '5v alimentation vcc plus', SCHEMATIC),
       item('supply', 'Autre tension', 'VCC', 'vcc vdd vin alimentation 12v', SCHEMATIC),
-      item('battery', 'Pile', '9', 'batterie battery source generateur tension'),
+      tileOf(BATTERY),
     ],
   },
   {
     name: 'Composants',
     items: [
-      item('resistor', 'Résistance', '10k', 'resistor resistance ohm r'),
-      item('led', 'LED', 'rouge', 'del diode lumiere rouge'),
-      item('led_rgb_ca', 'LED RGB anode', '', 'rgb anode commune led couleur ca'),
-      item('led_rgb_cc', 'LED RGB cathode', '', 'rgb cathode commune led couleur cc'),
-      item('capacitor', 'Condensateur', '100n', 'capacitor capacite farad c'),
-      item('button', 'Bouton', '', 'poussoir button push'),
-      item('switch', 'Interrupteur', '', 'switch commutateur'),
-      item('potentiometer', 'Potentiomètre', '10k', 'pot trimmer variable'),
-      item('diode', 'Diode', '1N4148', 'diode 1n4148 1n4007'),
-      item('npn', 'NPN', '2N2222', 'transistor bipolaire bjt 2n2222'),
-      item('nmos', 'N-MOS', '2N7000', 'transistor mosfet nmos 2n7000'),
+      ...BASICS.filter((p) => p !== BATTERY).map(tileOf),
       item('conn:4', 'Connecteur', '', 'connector header bornier broches barrette'),
       ...['verte', 'bleue', 'jaune', 'blanche'].map((c) => item('led', `LED ${c}`, c, 'del diode lumiere', { hidden: true })),
     ],
   },
   {
     name: 'Modules',
-    items: PARTS.map(({ symbol, tile }) => item(symbol.kind, tile.label, tile.value, tile.keywords, { ...(tile.hidden && { hidden: true }) })),
+    items: PARTS.map(tileOf),
   },
 ]
 

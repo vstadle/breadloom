@@ -1,28 +1,14 @@
-import { expect, test as base, type Page } from './test.ts'
-import type { TestHook } from '../src/testHook.ts'
-
-declare const window: Window & { testHook: TestHook }
+import { expect, test, type Page } from './test.ts'
+import { clickHere, open as openExample, openFile, screen, showWiring, type View } from './tools.ts'
 
 /**
  * What each gesture of the pointer does, on the schematic and on the wiring sheet, down to the small differences between the
  * two. What the other files already cover isn't here: dragging from pin to pin, bending a wire, keys during a drag.
  */
 
-base.setTimeout(40_000) // many gestures in each test
-
-/** In every test, the page must write no error. */
-const test = base.extend<{ quiet: void }>({
-  quiet: [async ({ page }, run) => {
-    const problems: string[] = []
-    page.on('pageerror', (e) => problems.push(e.message))
-    page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()) })
-    await run()
-    expect(problems).toEqual([])
-  }, { auto: true }],
-})
+test.setTimeout(40_000) // many gestures in each test
 
 type Spot = readonly [x: number, y: number]
-type View = 'schematic' | 'wiring'
 
 // --------------------------------------------------------------------------------------- the circuit of all the tests
 
@@ -95,11 +81,10 @@ const VIEWS = ['schematic', 'wiring'] as const
 // ------------------------------------------------------------------------------------------------------------- helpers
 
 async function open(page: Page, view: View) {
-  await page.goto('/')
-  await page.locator('.canvas .component').first().waitFor({ timeout: 10_000 }) // everything is loaded from nothing
-  await page.getByLabel('Fichier de schéma').setInputFiles({ name: 'gestes.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(CIRCUIT)) })
+  await openExample(page)
+  await openFile(page, 'gestes.json', JSON.stringify(CIRCUIT))
   await expect(page.getByLabel('Nom du schéma')).toHaveValue('Gestes')
-  if (view === 'wiring') await page.getByRole('button', { name: 'Câblage', exact: true }).click()
+  if (view === 'wiring') await showWiring(page)
   await expect(page.locator(view === 'wiring' ? '.canvas.wiring .part' : '.canvas:not(.wiring) .component')).toHaveCount(7)
   await click(page, SHEETS[view].nothing) // the message that names the file goes away
 }
@@ -113,29 +98,21 @@ const state = (page: Page) => page.evaluate(() => {
   }
 })
 const selection = async (page: Page) => (await state(page)).selection
-/** Position on screen of a point of the sheet. */
-const screen = (page: Page, [x, y]: Spot) => page.evaluate(([gx, gy]) => {
-  const { useEditor, toScreen } = window.testHook
-  const p = toScreen(useEditor.getState().view, { x: gx!, y: gy! })
-  const box = document.querySelector('.canvas')!.getBoundingClientRect()
-  return { x: p.x + box.left, y: p.y + box.top }
-}, [x, y])
 async function go(page: Page, to: Spot) {
-  const p = await screen(page, to)
+  const p = await screen(page, ...to)
   await page.mouse.move(p.x, p.y)
 }
 async function click(page: Page, at: Spot, ...keys: string[]) {
   await go(page, at)
   for (const k of keys) await page.keyboard.down(k)
-  await page.mouse.down()
-  await page.mouse.up()
+  await clickHere(page)
   for (const k of keys) await page.keyboard.up(k)
 }
 async function doubleClick(page: Page, at: Spot) {
-  const p = await screen(page, at)
+  const p = await screen(page, ...at)
   await page.mouse.dblclick(p.x, p.y)
 }
-/** Presses on the first point and goes to the others, without letting go. */
+/** Presses on the first point and goes to the others, without letting go. The pointer is seen once at each, and nowhere between. */
 async function lift(page: Page, from: Spot, ...to: Spot[]) {
   await go(page, from)
   await page.mouse.down()
@@ -220,7 +197,7 @@ for (const view of VIEWS) {
       const space = button === 'left'
       await go(page, on.R5)
       await cursorIs(page, 'move')
-      const before = await state(page), from = await screen(page, on.R5)
+      const before = await state(page), from = await screen(page, ...on.R5)
       if (space) {
         await page.keyboard.down('Space')
         await cursorIs(page, 'grab')
@@ -241,7 +218,7 @@ for (const view of VIEWS) {
     }
     // A wire being drawn waits meanwhile.
     await click(page, on.pin)
-    const { mode } = await state(page), from = await screen(page, on.nothing)
+    const { mode } = await state(page), from = await screen(page, ...on.nothing)
     await page.mouse.move(from.x, from.y)
     await page.mouse.down({ button: 'middle' })
     await page.mouse.move(from.x - 40, from.y)
@@ -252,7 +229,7 @@ for (const view of VIEWS) {
 
   test(`takes a press that moves less than 4 pixels for a click (${view})`, async ({ page }) => {
     await open(page, view)
-    const part = await screen(page, on.R5), nothing = await screen(page, on.nothing)
+    const part = await screen(page, ...on.R5), nothing = await screen(page, ...on.nothing)
     await page.mouse.move(part.x, part.y)
     await page.mouse.down()
     await page.mouse.move(part.x + 3, part.y)
@@ -315,7 +292,7 @@ for (const view of VIEWS) {
   test(`leaves nothing behind when the pointer goes off the sheet (${view})`, async ({ page }) => {
     await open(page, view)
     const palette = (await page.getByRole('complementary', { name: 'Composants' }).boundingBox())!
-    const { y } = await screen(page, on.aroundR6[0])
+    const { y } = await screen(page, ...on.aroundR6[0])
     const leave = () => page.mouse.move(palette.x + palette.width / 2, y)
     await go(page, on.pin)
     await count(page, '.pin-target', 1)

@@ -4,7 +4,8 @@ import { addPart, connect, toggleNoConnect, updateComponent } from '../core/comm
 import { addModule } from '../core/doc.ts'
 import { plantGptNode } from '../examples/plantgpt.ts'
 import { syncViews } from '../wiring/sync.ts'
-import { findIssues, ignoreIssue, restoreIssue, voltsOf } from './issues.ts'
+import { findIssues, ignoreIssue, restoreIssue } from './issues.ts'
+import { voltsOf } from './circuit.ts'
 import { circuit, withPi } from './testCircuit.ts'
 
 it.each([['3V3', 3.3], ['+3V3', 3.3], ['5V', 5], ['+5.0V', 5], ['-12V', -12], ['3,3 V', null], ['VCC', null], ['5', null], ['D5', null]])('reads the voltage of %s', (name, volts) => {

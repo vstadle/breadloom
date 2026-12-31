@@ -1,37 +1,15 @@
 import type { Locator } from '@playwright/test'
 import { expect, test, type Page } from './test.ts'
-import type { TestHook } from '../src/testHook.ts'
+import { clickHere, layerPanel as panel, layerRow as row, newSheet, open, openFile, saved, select } from './tools.ts'
 
-declare const window: Window & { testHook: TestHook }
-
-async function open(page: Page) {
-  const problems: string[] = []
-  page.on('pageerror', (e) => problems.push(e.message))
-  page.on('console', (m) => { if (m.type() === 'error') problems.push(m.text()) })
-  await page.goto('/')
-  await page.locator('.canvas .component').first().waitFor()
-  return problems
-}
-const blank = async (page: Page) => {
-  await page.getByRole('button', { name: 'Mes schémas' }).click()
-  await page.getByRole('button', { name: 'Nouveau schéma' }).click()
-  await expect(page.locator('.canvas .component')).toHaveCount(0)
-}
 const state = (page: Page) => page.evaluate(() => {
   const { doc, past, mode, selection, cursor } = window.testHook.useEditor.getState()
   const refs = Object.values(doc.components).map((c) => c.ref)
   return { name: doc.name, steps: past.length, mode: mode.type, refs, parts: refs.length, modules: doc.customModules.length, selected: selection.size, keyboard: cursor !== null }
 })
-const select = (page: Page, ref: string) => page.evaluate((ref) => {
-  const { useEditor } = window.testHook
-  const c = Object.values(useEditor.getState().doc.components).find((c) => c.ref === ref)!
-  useEditor.setState({ selection: new Set([c.id]) })
-}, ref)
-const panel = (page: Page) => page.getByRole('region', { name: 'Calques' })
-const row = (page: Page, name: string) => panel(page).getByRole('button', { name, exact: true })
 
 test('gives up what was typed with Escape, in every field', async ({ page }) => {
-  const problems = await open(page)
+  await open(page)
   const { steps } = await state(page)
   await select(page, 'R1')
   const ref = page.getByRole('textbox', { name: 'Repère' }), value = page.getByRole('textbox', { name: /^Valeur/ })
@@ -81,7 +59,6 @@ test('gives up what was typed with Escape, in every field', async ({ page }) => 
   await page.getByRole('button', { name: 'Nouveau module' }).click()
   await expect(page.getByLabel('Nom', { exact: true })).toHaveValue('')
   await expect(page.getByLabel('Broches')).toHaveValue('')
-  expect(problems).toEqual([])
 })
 
 test('never takes a text longer than a schematic can hold', async ({ page }) => {
@@ -218,8 +195,7 @@ test('keeps the keyboard in the layers when one goes, and when a group is rename
 })
 
 test('leaves no layer: the keyboard goes to the button that makes one', async ({ page }) => {
-  await open(page)
-  await blank(page)
+  await open(page, { empty: true })
   await panel(page).getByRole('button', { name: 'Nouveau calque' }).click()
   await page.keyboard.press('Enter')
   await panel(page).getByRole('button', { name: 'Supprimer le calque' }).focus()
@@ -228,8 +204,7 @@ test('leaves no layer: the keyboard goes to the button that makes one', async ({
 })
 
 test('takes a part in hand once, with the mouse, a key or an assistive tool', async ({ page }) => {
-  const problems = await open(page)
-  await blank(page)
+  await open(page, { empty: true })
   await page.getByRole('searchbox').fill('hc-sr04')
   const library = page.getByRole('region', { name: 'Bibliothèque' }).locator('.tile').first()
   await expect(library).toBeVisible()
@@ -256,10 +231,8 @@ test('takes a part in hand once, with the mouse, a key or an assistive tool', as
   await tile.click()
   expect(await state(page)).toMatchObject({ mode: 'place', parts: 1, keyboard: false })
   await page.mouse.move(900, 300, { steps: 3 })
-  await page.mouse.down()
-  await page.mouse.up()
+  await clickHere(page)
   expect(await state(page)).toMatchObject({ mode: 'idle', parts: 2, keyboard: false })
-  expect(problems).toEqual([])
 })
 
 /** Contrast of the focus ring with what is around it, from 1 to 21. */
@@ -283,7 +256,7 @@ for (const theme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: theme })
     await open(page)
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
-    await blank(page) // the example is saved, and listed
+    await newSheet(page) // the example is saved, and listed
     const button = page.getByRole('button', { name: 'Mes schémas' })
     await button.focus()
     await page.keyboard.press('Enter')
@@ -348,9 +321,8 @@ test('names the list of results of the search box', async ({ page }) => {
 })
 
 test('says that a saved schematic can’t be read, instead of doing nothing', async ({ page }) => {
-  await open(page)
-  await blank(page)
-  await page.waitForTimeout(400) // stored
+  await open(page, { empty: true })
+  await saved(page)
   await page.evaluate(() => new Promise<void>((done, fail) => {
     const asked = indexedDB.open('shema-electric')
     asked.onerror = () => fail(asked.error)
@@ -377,12 +349,11 @@ test('says that a saved schematic can’t be read, instead of doing nothing', as
 test('says why a file can’t be opened', async ({ page }) => {
   await open(page)
   const said = page.locator('.hint-bar.notice')
-  const give = (name: string, text: string) => page.getByLabel('Fichier de schéma').setInputFiles({ name, mimeType: 'application/json', buffer: Buffer.from(text) })
-  await give('photo.json', '[]')
+  await openFile(page, 'photo.json', '[]')
   await expect(said).toContainText('photo.json : ce fichier n’est pas un schéma BreadLoom')
-  await give('demain.json', JSON.stringify({ name: 'Demain', version: 999 }))
+  await openFile(page, 'demain.json', JSON.stringify({ name: 'Demain', version: 999 }))
   await expect(said).toContainText('« Demain » vient d’une version plus récente de BreadLoom')
-  await give('photo.json', '[]')
+  await openFile(page, 'photo.json', '[]')
   await expect(said).toContainText('photo.json')
 })
 

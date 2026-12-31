@@ -1,25 +1,18 @@
-import { absentGiver, apartGrounds, apartId, Circuit, feeds, isBoard, noSourceId, peak, sends, voltsOf } from '../checks/issues.ts'
-import { isGroundName, isSupplyName } from '../catalog/module.ts'
-import { pinKey, tiedPins, UnionFind, type Net } from '../core/nets.ts'
+import { isGroundName } from '../catalog/module.ts'
+import { apartGrounds, apartId, Circuit, peak, sends } from '../checks/circuit.ts'
+import { pinKey, UnionFind } from '../core/nets.ts'
 import type { Component, Id, SchematicDoc } from '../core/types.ts'
 import { formatAmps, formatQuantity, parseQuantity } from '../core/units.ts'
-import { BODY_DIODE, diodeModel, GPIO, isClosed, ledModel, limitOf, MARGIN, mosfetModel, NPN, pinState, RGB_MODELS, wiper, zenerVolts, type DiodeModel, type PinState } from './models.ts'
-import { currentsOf, solve, type Element } from './solver.ts'
-
-/** GPIO that acts on something the simulation knows. */
-export interface GpioPin {
-  readonly component: Id
-  readonly pin: string
-  readonly name: string
-  readonly net: number
-  readonly state: PinState
-  /** What the program would read. Null for an output, or when a part without a model decides. 'floating' when nothing does. */
-  readonly reads: '0' | '1' | 'between' | 'floating' | null
-}
+import { basicOf } from '../parts/basics.ts'
+import { Bench, place, placeBoard, placeNames, Refusal, WIRE, type GpioPin, type Placed, type Warning } from './bench.ts'
+import { GPIO, limitOf, MARGIN, MODELLED } from './models.ts'
+import { currentsOf, solve } from './solver.ts'
 
 export interface Simulation {
   /** Why there is nothing to show. No value is given then, rather than a wrong one. */
   readonly problem: string | null
+  /** The parts this problem is about. */
+  readonly blamed: readonly Id[]
   /** Voltage of the nets of the schematic. A net that nothing holds at a voltage is absent. */
   readonly volts: ReadonlyMap<number, number>
   /** Current that enters a part by each of its pins, in amperes. Key: pinKey(component id, pin id). */
@@ -33,201 +26,10 @@ export interface Simulation {
   readonly skipped: readonly Id[]
 }
 
-const WIRE = 0.01 // resistance of an ideal supply, in ohms
-const CONTACT = 0.05
-const BATTERY = 0.1
-const ZENER = 2
 /** No circuit of this kind draws that much: something is shorted. */
 const SHORT = 5
 const LED_FULL = 0.015
 const LED_MAX = 0.025
-
-export const MODELLED: ReadonlySet<string> = new Set(['resistor', 'potentiometer', 'led', 'led_rgb_ca', 'led_rgb_cc', 'diode', 'npn', 'nmos', 'switch', 'button', 'battery'])
-
-/** An element, the pin at each of its ends, and what it stands for. */
-interface Placed {
-  readonly el: Element
-  readonly pins: readonly (string | null)[]
-  readonly source?: string
-}
-
-/** What prevents the calculation, in words for the user. */
-class Refusal extends Error {}
-
-class Bench {
-  readonly placed: Placed[] = []
-  readonly x: Circuit
-  /** Ohms added in a row with a LED, or with one color of it. Key: pinKey(component id, 'A', 'R', 'G' or 'B'). */
-  private readonly series: ReadonlyMap<string, number>
-  private readonly nodes = new Map<number, number>()
-  size = 0
-
-  constructor(x: Circuit, series: ReadonlyMap<string, number> = new Map()) {
-    this.x = x
-    this.series = series
-  }
-
-  inner(): number { return this.size++ }
-  ofNet(net: Net): number {
-    let node = this.nodes.get(net.index)
-    if (node === undefined) this.nodes.set(net.index, (node = this.size++))
-    return node
-  }
-  known(net: number): number | undefined { return this.nodes.get(net) }
-  get nets(): Iterable<[number, number]> { return this.nodes }
-  pin(id: Id, pin: string): number { return this.ofNet(this.x.net(id, pin)) }
-
-  resistor(c: Component, a: string, b: string, ohms: number): void {
-    this.placed.push({ el: { t: 'R', a: this.pin(c.id, a), b: this.pin(c.id, b), ohms: Math.max(ohms, 1e-3) }, pins: [pinKey(c.id, a), pinKey(c.id, b)] })
-  }
-  source(plus: number, minus: number, volts: number, ohms: number, source: string, pins: readonly (string | null)[] = [null, null]): void {
-    if (plus !== minus) this.placed.push({ el: { t: 'V', plus, minus, volts, ohms }, pins, source })
-  }
-  diode(c: Component, a: string, k: string, { is, n, rs }: DiodeModel): void {
-    const middle = this.inner(), ohms = rs + (this.series.get(pinKey(c.id, a)) ?? this.series.get(pinKey(c.id, k)) ?? 0)
-    this.placed.push({ el: { t: 'R', a: this.pin(c.id, a), b: middle, ohms }, pins: [pinKey(c.id, a), null] })
-    this.placed.push({ el: { t: 'D', a: middle, k: this.pin(c.id, k), is, n }, pins: [null, pinKey(c.id, k)] })
-  }
-  /** The other way of a Zener diode: a diode and a source, in a row, that make its voltage at 5 mA. */
-  zener(c: Component, volts: number): void {
-    const middle = this.inner()
-    this.placed.push({ el: { t: 'D', a: this.pin(c.id, 'K'), k: middle, ...BODY_DIODE }, pins: [pinKey(c.id, 'K'), null] })
-    this.placed.push({ el: { t: 'V', plus: middle, minus: this.pin(c.id, 'A'), volts: volts - 0.58, ohms: ZENER }, pins: [null, pinKey(c.id, 'A')] })
-  }
-}
-
-function quantity(c: Component, example: string): number {
-  const value = parseQuantity(c.value)
-  if (value === null) throw new Refusal(`${c.ref} n’a pas de valeur. Écris par exemple ${example}.`)
-  return value
-}
-
-/** Adds a part to the bench. Returns false when it has no model. */
-function place(b: Bench, c: Component, pressed: ReadonlySet<Id>): boolean {
-  switch (c.kind) {
-    case 'resistor': b.resistor(c, '1', '2', quantity(c, '220')); return true
-    case 'potentiometer': {
-      const ohms = quantity(c, '10k')
-      b.resistor(c, '1', 'W', ohms * wiper(c))
-      b.resistor(c, 'W', '2', ohms * (1 - wiper(c)))
-      return true
-    }
-    case 'led': b.diode(c, 'A', 'K', ledModel(c.value)); return true
-    case 'led_rgb_ca': for (const p of ['R', 'G', 'B'] as const) b.diode(c, 'COM', p, RGB_MODELS[p]); return true
-    case 'led_rgb_cc': for (const p of ['R', 'G', 'B'] as const) b.diode(c, p, 'COM', RGB_MODELS[p]); return true
-    case 'diode': {
-      const volts = zenerVolts(c.value)
-      if (volts === 'unknown') throw new Refusal(`La tension de la diode Zener ${c.ref} est inconnue. Ajoute-la à sa valeur, par exemple ${c.value} 5V1.`)
-      b.diode(c, 'A', 'K', diodeModel(c.value))
-      if (volts) b.zener(c, volts)
-      return true
-    }
-    case 'npn':
-      b.placed.push({ el: { t: 'Q', c: b.pin(c.id, 'C'), b: b.pin(c.id, 'B'), e: b.pin(c.id, 'E'), ...NPN }, pins: [pinKey(c.id, 'C'), pinKey(c.id, 'B'), pinKey(c.id, 'E')] })
-      return true
-    case 'nmos':
-      b.placed.push({ el: { t: 'M', d: b.pin(c.id, 'D'), g: b.pin(c.id, 'G'), s: b.pin(c.id, 'S'), ...mosfetModel(c.value) }, pins: [pinKey(c.id, 'D'), pinKey(c.id, 'G'), pinKey(c.id, 'S')] })
-      b.placed.push({ el: { t: 'D', a: b.pin(c.id, 'S'), k: b.pin(c.id, 'D'), ...BODY_DIODE }, pins: [pinKey(c.id, 'S'), pinKey(c.id, 'D')] })
-      return true
-    case 'switch': case 'button':
-      if (c.kind === 'button' ? pressed.has(c.id) : isClosed(c)) b.resistor(c, '1', '2', CONTACT)
-      return true
-    case 'battery':
-      b.source(b.pin(c.id, '+'), b.pin(c.id, '-'), quantity(c, '9'), BATTERY, c.ref, [pinKey(c.id, '+'), pinKey(c.id, '-')])
-      return true
-    default:
-      // In steady state, no current flows through a capacitor. A connector is only a way out of the sheet.
-      return c.kind === 'capacitor' || c.kind.startsWith('conn:')
-  }
-}
-
-/** Supplies and GPIO of a Raspberry Pi or an Arduino, seen from its own ground: without a shared ground nothing flows. */
-function placeBoard(b: Bench, c: Component): Omit<GpioPin, 'reads'>[] {
-  const { x } = b
-  const def = x.def(c.id)
-  const model = GPIO[c.kind]!
-  const ground = b.pin(c.id, def.pins.find((p) => p.type === 'ground')!.id)
-  const done = new Set<number>()
-  const gpios: Omit<GpioPin, 'reads'>[] = []
-  for (const p of def.pins) {
-    if (!x.connected(c.id, p)) continue
-    const net = x.net(c.id, p.id)
-    if (p.type === 'power_out') {
-      if (!done.has(net.index)) b.source(b.ofNet(net), ground, voltsOf(p.name) ?? model.volts, WIRE, `${p.name} de ${x.name(c.id)}`, [pinKey(c.id, p.id), null])
-      done.add(net.index)
-      continue
-    }
-    if (p.type !== 'bidi' || p.maxVolts === undefined) continue
-    const pullUp = model.fixed[p.id]
-    if (pullUp) b.source(b.ofNet(net), ground, model.volts, pullUp, p.name)
-    // Two pins on the same track are one GPIO. The last one carries its usual name: A4 rather than SDA.
-    const id = tiedPins(def).find((t) => t.includes(p.id))?.at(-1) ?? p.id
-    if (gpios.some((g) => g.pin === id) || !net.pins.some((q) => MODELLED.has(x.doc.components[q.component]!.kind))) continue
-    const state = pinState(c, id)
-    gpios.push({ component: c.id, pin: id, name: def.pins.find((q) => q.id === id)!.name, net: net.index, state })
-    const key = pinKey(c.id, id)
-    if (state === 'high' || state === 'low') b.source(b.ofNet(net), ground, state === 'high' ? model.volts : 0, model.out, key, [key, null])
-    else if (state !== 'input') b.source(b.ofNet(net), ground, state === 'pullup' ? model.volts : 0, model.pull, key, [key, null])
-  }
-  return gpios
-}
-
-export interface Warning {
-  readonly component: Id
-  readonly text: string
-  /** What suffers. With the pin, or the color of the LED, it tells whether two warnings are the same with other figures. */
-  readonly cause: 'supply' | 'ground' | 'light' | 'heat' | 'load' | 'part' | 'volts'
-  readonly pin?: string
-}
-export const sameWarning = (a: Warning, b: Warning): boolean => a.component === b.component && a.cause === b.cause && a.pin === b.pin
-
-/**
- * Supplies known by their name only: symbols, labels, and the supply pins of boards without a model, like an ESP32.
- * Returns the ones that lead to nothing.
- */
-function placeNames(b: Bench): Warning[] {
-  const { x } = b
-  const missing: Warning[] = []
-  const touched = (net: Net) => net.pins.some((p) => MODELLED.has(x.doc.components[p.component]!.kind))
-  const batteries = x.parts.filter((c) => c.kind === 'battery' && x.inUse(c.id)).map((c) => parseQuantity(c.value))
-  const grounds = x.nets.nets.filter((n) => x.rails.get(n.index)?.volts === 0)
-  const ground = grounds.find((n) => n.names.some(isGroundName)) ?? grounds.find((n) => n.pins.some((p) => p.pin.type === 'ground'))
-  for (const net of x.nets.nets) {
-    if (!touched(net)) continue
-    const giver = net.named ? absentGiver(x, net) : null
-    const elsewhere = giver !== null && x.doc.ignoredIssues.includes(noSourceId(giver)) // the user knows better
-    if (giver && !elsewhere) {
-      missing.push({ component: giver.c.id, cause: 'supply', text: `${giver.pin.name} de ${x.name(giver.c.id)} n’est pas relié à ${net.name} : le courant ne passe pas.` })
-      continue
-    }
-    if (x.rails.get(net.index)?.volts === 0) {
-      if (giver) b.source(b.ofNet(net), b.pin(giver.c.id, giver.pin.id), 0, WIRE, net.name)
-      continue
-    }
-    const kindOf = (id: Id) => x.doc.components[id]!.kind
-    if (net.pins.some((p) => kindOf(p.component) === 'battery' || (p.pin.type === 'power_out' && GPIO[kindOf(p.component)]))) continue // already placed
-    const volts = net.names.map(voltsOf).find((v) => v !== null)
-    if (volts === undefined || volts === null) {
-      const outs = net.pins.filter((p) => !x.def(p.component).netName && (p.pin.type === 'power_out' || (p.pin.type === 'power_in' && isBoard(x.def(p.component)))))
-      const out = outs.find((p) => voltsOf(p.pin.name) !== null) ?? outs.find((p) => p.pin.type === 'power_out')
-      if (out) {
-        const given = voltsOf(out.pin.name)
-        const returns = x.def(out.component).pins.filter((p) => p.type === 'ground')
-        const back = returns.find((p) => x.connected(out.component, p)) ?? returns[0]
-        if (given !== null && back) b.source(b.ofNet(net), b.pin(out.component, back.id), given, WIRE, `${out.pin.name} de ${x.name(out.component)}`)
-        else missing.push({ component: out.component, cause: 'supply', text: `La tension de ${out.pin.name} (${x.name(out.component)}) est inconnue : elle n’est pas simulée. Nomme ce fil, par exemple 5V.` })
-        continue
-      }
-      const symbol = net.pins.some((p) => x.def(p.component).netName)
-      if ((symbol || net.names.some(isSupplyName)) && !net.pins.some((p) => feeds(x, p, false))) throw new Refusal(`La tension de ${net.name} est inconnue. Donne-lui un nom comme 5V ou 3V3.`)
-      continue
-    }
-    if (!elsewhere && batteries.some((v) => v !== null && Math.abs(v - volts) < 0.05 * Math.abs(volts))) continue // it comes from the battery, if it is wired
-    if (!ground) throw new Refusal('Il manque une masse. Ajoute le symbole GND là où le courant doit revenir.')
-    b.source(b.ofNet(net), b.ofNet(ground), volts, WIRE, net.name)
-  }
-  return missing
-}
 
 /** Nodes at 0 V: the named grounds, otherwise the ground of a board or the − of a battery in each separate circuit. */
 function references(b: Bench): { ground: Set<number>; held: (node: number) => boolean; apart: (a: number, b: number) => boolean } {
@@ -264,14 +66,14 @@ function references(b: Bench): { ground: Set<number>; held: (node: number) => bo
   return { ground, held, apart }
 }
 
-const NOTHING = { volts: new Map(), amps: new Map(), lights: new Map(), gpios: [], warnings: [], skipped: [] } as const
+const NOTHING = { blamed: [], volts: new Map(), amps: new Map(), lights: new Map(), gpios: [], warnings: [], skipped: [] } as const
 
 /** With the circuit `x` of the same drawing under other settings, the nets needn't be found again: see explain.ts. Not kept. */
 export function run(doc: SchematicDoc, pressed: ReadonlySet<Id>, x = new Circuit(doc)): Simulation {
   const used = x.parts.filter((c) => x.inUse(c.id)).map((c) => doc.components[c.id]!)
   const skipped: Id[] = []
   let gpios: Omit<GpioPin, 'reads'>[] = []
-  const refuse = (problem: string): Simulation => ({ ...NOTHING, problem, skipped, gpios: gpios.map((g) => ({ ...g, reads: null })) })
+  const refuse = (problem: string, blamed: readonly Id[] = []): Simulation => ({ ...NOTHING, problem, blamed, skipped, gpios: gpios.map((g) => ({ ...g, reads: null })) })
 
   const warnings: Warning[] = []
   const b = new Bench(x)
@@ -284,15 +86,15 @@ export function run(doc: SchematicDoc, pressed: ReadonlySet<Id>, x = new Circuit
     for (const pair of apartGrounds(x)) {
       const { a, b: other } = pair
       if (doc.ignoredIssues.includes(apartId(pair))) b.source(b.pin(a.component, a.pin), b.pin(other.component, other.pin), 0, WIRE, 'GND') // joined elsewhere
-      else warnings.push({ component: other.component, cause: 'ground', text: `Les masses de ${x.name(a.component)} et ${x.name(other.component)} ne sont pas reliées : l’un ne peut rien commander à l’autre. Relie-les.` })
+      else warnings.push({ component: other.component, cause: 'ground', other: a.component, text: `Les masses de ${x.name(a.component)} et ${x.name(other.component)} ne sont pas reliées : l’un ne peut rien commander à l’autre. Relie-les.` })
     }
     const looped = used.find((c) => c.kind === 'battery' && x.net(c.id, '+') === x.net(c.id, '-'))
-    if (looped) throw new Refusal(`Les deux bornes de ${looped.ref} sont reliées entre elles. Corrige-le d’abord.`)
+    if (looped) throw new Refusal(`Les deux bornes de ${looped.ref} sont reliées entre elles. Corrige-le d’abord.`, looped.id)
     if (!used.some((c) => MODELLED.has(c.kind) && c.kind !== 'battery')) throw new Refusal('Il n’y a encore rien à simuler. Relie par exemple une LED, une résistance et une alimentation.')
     // A supply that is there but not wired is reported with the results: more useful than "no supply".
     if (!b.placed.some((p) => p.source !== undefined) && !gpios.length && !warnings.length) throw new Refusal('Il manque une alimentation : une pile, un symbole comme 5V, ou une carte.')
   } catch (e) {
-    if (e instanceof Refusal) return refuse(e.message)
+    if (e instanceof Refusal) return refuse(e.message, e.parts)
     throw e
   }
 
@@ -306,9 +108,12 @@ export function run(doc: SchematicDoc, pressed: ReadonlySet<Id>, x = new Circuit
   if (!v || !leaky) return refuse('Le calcul n’a pas abouti pour ce circuit. Aucune valeur n’est affichée.')
 
   const amps = new Map<string, number>()
-  for (const { el, pins, source } of placed) {
+  for (const { el, pins, source, giver } of placed) {
     const currents = currentsOf(el, v)
-    if (source !== undefined && Math.abs(currents[0]!) > SHORT) return refuse(`Court-circuit : ${pins[0] ? x.name(pins[0].slice(0, pins[0].indexOf('/'))) : source} devrait fournir ${formatAmps(currents[0]!)}. Vérifie ce qui relie le + à la masse : un bouton ou un interrupteur fermé, un potentiomètre à fond, une diode.`)
+    if (source !== undefined && Math.abs(currents[0]!) > SHORT) {
+      const owner = pins[0]?.slice(0, pins[0].indexOf('/')), blamed = owner ?? giver
+      return refuse(`Court-circuit : ${owner ? x.name(owner) : source} devrait fournir ${formatAmps(currents[0]!)}. Vérifie ce qui relie le + à la masse : un bouton ou un interrupteur fermé, un potentiomètre à fond, une diode.`, blamed ? [blamed] : [])
+    }
     pins.forEach((p, i) => { if (p) amps.set(p, (amps.get(p) ?? 0) + currents[i]!) })
   }
   const volts = new Map<number, number>()
@@ -317,9 +122,10 @@ export function run(doc: SchematicDoc, pressed: ReadonlySet<Id>, x = new Circuit
   const lights = new Map<Id, Record<string, number>>()
   const current = (id: Id, pin: string) => amps.get(pinKey(id, pin)) ?? 0
   for (const c of used) {
-    const colors = c.kind === 'led' ? ['A'] : c.kind.startsWith('led_rgb') ? ['R', 'G', 'B'] : []
-    if (colors.length) {
-      const through = colors.map((p) => (c.kind === 'led_rgb_ca' ? -1 : 1) * current(c.id, p))
+    const light = basicOf(c.kind)?.light
+    if (light) {
+      const { colors, anodes } = light
+      const through = colors.map((p) => (anodes.includes(p) ? 1 : -1) * current(c.id, p))
       // The eye sees half the current as much more than half the light.
       lights.set(c.id, Object.fromEntries(colors.map((p, i) => [p, through[i]! < 5e-5 ? 0 : Math.min(1, Math.sqrt(through[i]! / LED_FULL))])))
       colors.forEach((p, i) => {
@@ -361,7 +167,7 @@ export function run(doc: SchematicDoc, pressed: ReadonlySet<Id>, x = new Circuit
     if (Math.abs(i) > max) warnings.push({ component: g.component, cause: 'load', pin: g.pin, text: `${g.name} ${i < 0 ? 'fournit' : 'absorbe'} ${formatAmps(i)}, pour ${formatAmps(max)} au maximum. Augmente la résistance, ou passe par un transistor.` })
   }
   gpios = gpios.map(read)
-  return { problem: null, volts, amps, lights, gpios: gpios as GpioPin[], warnings, skipped }
+  return { problem: null, blamed: [], volts, amps, lights, gpios: gpios as GpioPin[], warnings, skipped }
 }
 
 /** Main current of a diode or a transistor, and the power it turns into heat. */

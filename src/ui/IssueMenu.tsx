@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { flushSync } from 'react-dom'
-import { findIssues, ignoreIssue, restoreIssue, type Issue, type Level } from '../checks/issues.ts'
+import { findIssues, ignoreIssue, restoreIssue } from '../checks/issues.ts'
+import type { Issue, Level } from '../checks/issue.ts'
 import { showIssue } from '../editor/actions.ts'
 import { SHAKE } from '../motion/acts.ts'
 import { useLeaving } from '../motion/lists.ts'

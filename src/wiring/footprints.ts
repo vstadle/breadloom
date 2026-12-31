@@ -1,14 +1,13 @@
 import { defOf } from '../catalog/index.ts'
+import { basicOf } from '../parts/basics.ts'
 import { partOf } from '../parts/index.ts'
 import { boardOnRow, row } from '../parts/pins.ts'
+import { box } from '../parts/shapes.ts'
 import { rectOf, rectToSheet, toSheet, union } from '../core/geometry.ts'
 import { parseQuantity } from '../core/units.ts'
-import type { Component, Footprint, Leg, Point, RealPart, Rect, Rot, SchematicDoc, SymbolDef, WiringPart } from '../core/types.ts'
+import type { Component, Footprint, Point, RealPart, Rect, Rot, SchematicDoc, SymbolDef, WiringPart } from '../core/types.ts'
 
 type Modules = Pick<SchematicDoc, 'customModules'>
-
-const box = (x1: number, y1: number, x2: number, y2: number): Rect => ({ x1, y1, x2, y2 })
-const legs = (...list: [string, number, number][]): Leg[] => list.map(([pin, x, y]) => ({ pin, x, y }))
 
 /** Capacitors from 1 µF up are drawn as electrolytic cans, with a polarity. */
 export const isElectrolytic = (value: string): boolean => (parseQuantity(value) ?? 0) >= 0.99e-6
@@ -39,25 +38,11 @@ function build(doc: Modules, def: SymbolDef): Footprint {
   const { kind } = def
   const real = realPart(doc, kind)
   if (real) return real
-  const made = partOf(kind)
+  const made = basicOf(kind) ?? partOf(kind)
   if (made) return made.footprint
   if (kind.startsWith('conn:')) {
     const line = row(def.pins.map((p) => p.id))
     return { legs: line, body: box(line[0]!.x - 1, -1, line.at(-1)!.x + 1, 1), plugs: true }
-  }
-  switch (kind) {
-    case 'resistor': return { legs: legs(['1', -4, 0], ['2', 4, 0]), body: box(-2.5, -1, 2.5, 1), plugs: true }
-    case 'diode': return { legs: legs(['A', -4, 0], ['K', 4, 0]), body: box(-2, -1, 2, 1), plugs: true }
-    case 'led': return { legs: legs(['A', 0, 0], ['K', 2, 0]), body: box(-1.3, -9, 3.3, -2), plugs: true }
-    case 'led_rgb_ca':
-    case 'led_rgb_cc': return { legs: legs(['R', -2, 0], ['COM', 0, 0], ['G', 2, 0], ['B', 4, 0]), body: box(-1.3, -9.6, 3.3, -2.6), plugs: true }
-    case 'capacitor': return { legs: legs(['1', -2, 0], ['2', 2, 0]), body: box(-2.4, -6.4, 2.4, -1.4), plugs: true }
-    case 'button': return { legs: legs(['1', 0, 0], ['2', 4, 0], ['1', 0, 6], ['2', 4, 6]), body: box(-0.5, 0.6, 4.5, 5.4), plugs: true }
-    case 'switch': return { legs: legs(['', -2, 0], ['1', 0, 0], ['2', 2, 0]), body: box(-3.4, -4.4, 3.4, -1), plugs: true }
-    case 'potentiometer': return { legs: legs(['1', -2, 0], ['W', 0, 0], ['2', 2, 0]), body: box(-3.8, -8.4, 3.8, -0.8), plugs: true }
-    case 'npn': return { legs: legs(['E', -2, 0], ['B', 0, 0], ['C', 2, 0]), body: box(-2, -6.4, 2, -2.4), plugs: true }
-    case 'nmos': return { legs: legs(['S', -2, 0], ['G', 0, 0], ['D', 2, 0]), body: box(-2, -6.4, 2, -2.4), plugs: true }
-    case 'battery': return { legs: legs(['+', -4, 0], ['-', 6, 0]), body: box(-9.4, 1.6, 11.4, 39), plugs: false }
   }
   const longest = Math.max(...def.pins.map((p) => p.name.length))
   return moduleFootprint(customOrder(doc, def), Math.max(10, 6 + longest * 0.55))

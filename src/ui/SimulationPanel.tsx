@@ -7,12 +7,14 @@ import { formatAmps, formatQuantity, formatVolts } from '../core/units.ts'
 import type { Component, Id, SchematicDoc } from '../core/types.ts'
 import { lightUp, toggleContact } from '../editor/actions.ts'
 import { focusSheet } from '../editor/cursor.ts'
-import type { Action, Advice, Drive, Explanation } from '../simulation/explain.ts'
+import { warningId, type GpioPin } from '../simulation/bench.ts'
+import type { Advice, Drive, Explanation } from '../simulation/explain.ts'
 import { GPIO, isClosed, PIN_STATES, wiper, type PinState } from '../simulation/models.ts'
 import { actionWords, COLORS, colorWords, driveWords, lightWords, measureOf, settingWords, useExplanation } from '../simulation/readings.ts'
-import type { GpioPin, Simulation } from '../simulation/simulate.ts'
+import type { Simulation } from '../simulation/simulate.ts'
 import { lightOf } from '../simulation/SimulationLayer.tsx'
-import { useLeaving } from '../motion/lists.ts'
+import type { Action } from '../simulation/trials.ts'
+import { LEAVES, useLeaving } from '../motion/lists.ts'
 import { commit, select, useEditor } from '../store/editor.ts'
 import { fill, Fold, Live, useTurn } from './Moving.tsx'
 
@@ -168,7 +170,7 @@ export function SimulationPanel({ sim }: { sim: Simulation }) {
   const box = useRef<HTMLElement>(null)
   useTurn(box, 'simulation', 1)
   // The same warning with another current is not a new one.
-  const warnings = useLeaving(sim.warnings, (w) => `${w.component} ${w.text.replace(/[\d.,]+/g, '')}`, 300)
+  const warnings = useLeaving(sim.warnings, warningId, LEAVES.fold)
   return (
     <aside ref={box} className="inspector simulation" aria-label="Simulation">
       <h2>Simulation</h2>

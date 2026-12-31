@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom'
 import { create } from 'zustand'
 import type { Id, Point, SchematicDoc } from '../core/types.ts'
 import { landed, landingOn, takenWith, type Landing } from '../layers/drop.ts'
-import { useLeavingOne } from '../motion/lists.ts'
+import { LEAVES, useLeavingOne } from '../motion/lists.ts'
 import { play } from '../motion/motion.ts'
 import { commit, useEditor } from '../store/editor.ts'
 
@@ -125,6 +125,6 @@ export function lift(e: PointerEvent<HTMLElement>, ids: readonly Id[], name: str
 /** Name of what is dragged, beside the pointer. */
 export function DragLabel() {
   const { what, at, back } = useRowDrag()
-  const label = useLeavingOne(what, 260)
+  const label = useLeavingOne(what, LEAVES.dragLabel)
   return label && <p className={`drag-label${label.leaving ? ' gone' : ''}${back ? ' back' : ''}`} aria-hidden={label.leaving || undefined} style={{ translate: `${at.x + LABEL.x}px ${at.y + LABEL.y}px` }}>{label.item}</p>
 }

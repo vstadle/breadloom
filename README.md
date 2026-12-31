@@ -43,16 +43,19 @@ Keep port 5173: browsers store data per address, so your schematics would not sh
 
 - `src/core/`: model and calculations, without React. `nets.ts` is the only definition of "connected".
 - `src/catalog/`: parts and their symbols, described as data.
-- `src/parts/`: boards and modules (ESP32, Pico, RC522…), each described in one place with its sources.
+- `src/parts/`: every part, each described in one place: the basic ones (`basics.ts`), boards and modules (ESP32, Pico,
+  RC522…) with their sources.
 - `src/editor/`, `src/ui/`: drawing sheets and interface. `useGestures.ts` holds the gestures of both sheets, `cursor.ts` runs
   them from the keyboard.
-- `src/wiring/`: breadboard view. `footprints.ts` (legs of the real parts), `nets.ts` (what the breadboard and the wires
-  join), `sync.ts` (keeps both views in agreement), `art.tsx` (drawings).
+- `src/wiring/`: breadboard view. `footprints.ts` (legs of a part, wherever it comes from), `nets.ts` (what the breadboard
+  and the wires join), `sync.ts` (keeps both views in agreement), `art.tsx` (drawings).
 - `src/layers/`: layers and groups of wires (`groups.ts`). `seen.ts` tells what is visible, hidden or faint; the circuit
   itself stays whole.
-- `src/checks/`: circuit checks. `issues.ts` has one function per family of rules, `computed.ts` those that take a calculation.
+- `src/checks/`: circuit checks. `circuit.ts` (what the pins and the names say of the voltages), `issues.ts` (one function per
+  family of rules), `computed.ts` (those that take a calculation).
 - `src/simulation/`: voltages and currents. `solver.ts` (calculation), `models.ts` (electrical values of the parts),
-  `simulate.ts` (from the schematic to the calculation), `explain.ts` (why a LED is off), `flow.ts` (current in each wire).
+  `bench.ts` and `simulate.ts` (from the schematic to the calculation), `explain.ts` (why a LED is off), `flow.ts` (current in
+  each wire).
 - `src/motion/`: animations. The rules and rhythms are in `motion.ts`; everything is immediate when they are turned off.
 - `src/store/`: state, history, saving.
 - `src/export/`: PDF, PNG and SVG files. `drawing.tsx` reuses the drawing of the screen, `page.ts` lays out the page and the

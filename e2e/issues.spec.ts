@@ -1,31 +1,18 @@
 import { expect, test, type Page } from './test.ts'
-import type { TestHook } from '../src/testHook.ts'
-
-declare const window: Window & { testHook: TestHook }
+import { open, pinAt, ready, saved, showWiring } from './tools.ts'
 
 const alerts = (page: Page) => page.getByRole('button', { name: /alertes?$/ })
 const issue = (page: Page, text: string) => page.locator('.issue', { hasText: text })
 const message = (page: Page) => page.locator('.hint-bar')
 
 async function start(page: Page) {
-  await page.goto('/')
-  await page.locator('.canvas .component').first().waitFor()
+  await open(page)
   await expect(alerts(page)).toHaveText('Aucune alerte')
 }
 
-/** Center of a pin on the screen. */
-const pinAt = (page: Page, kind: string, pin: string) => page.evaluate(([kind, pin]) => {
-  const { useEditor, pinsOf, toScreen } = window.testHook
-  const { doc, view } = useEditor.getState()
-  const c = Object.values(doc.components).find((c) => c.kind === kind)!
-  const box = document.querySelector('.canvas')!.getBoundingClientRect()
-  const p = toScreen(view, pinsOf(doc, c).find((q) => q.def.id === pin)!.pos)
-  return { x: p.x + box.x, y: p.y + box.y }
-}, [kind, pin] as const)
-
 /** Writes a name on a pin, as a user does: pointer over it, then L. */
-async function name(page: Page, kind: string, pin: string, text: string) {
-  const at = await pinAt(page, kind, pin)
+async function name(page: Page, ref: string, pin: string, text: string) {
+  const at = await pinAt(page, ref, pin)
   await page.mouse.move(at.x, at.y)
   await page.keyboard.press('l')
   await page.locator('.inline-edit input').fill(text)
@@ -34,7 +21,7 @@ async function name(page: Page, kind: string, pin: string, text: string) {
 
 test('reports a misspelled name, shows where, and forgets it once corrected', async ({ page }) => {
   await start(page)
-  await name(page, 'rpi', '13', 'LED_r')
+  await name(page, 'RPI1', '13', 'LED_r')
   await expect(alerts(page)).toHaveText('1 alerte')
   await alerts(page).click()
   await issue(page, 'ne sont pas reliés').click()
@@ -51,7 +38,7 @@ test('reports a misspelled name, shows where, and forgets it once corrected', as
 
 test('ignores an alert for good, and brings it back', async ({ page }) => {
   await start(page)
-  await name(page, 'ads1015', 'A3', 'LIBRE')
+  await name(page, 'U3', 'A3', 'LIBRE')
   await alerts(page).click()
   await page.getByRole('button', { name: /^Ignorer/ }).click()
   await expect(alerts(page)).toHaveText('Aucune alerte')
@@ -59,9 +46,9 @@ test('ignores an alert for good, and brings it back', async ({ page }) => {
   await page.keyboard.press('Escape')
   await expect(page.getByText('Rien à signaler')).toBeHidden()
 
-  await page.waitForTimeout(700) // saved a moment after the last change
+  await saved(page)
   await page.reload()
-  await page.locator('.canvas .component').first().waitFor()
+  await ready(page)
   await expect(alerts(page)).toHaveText('Aucune alerte')
   await alerts(page).click()
   await page.getByText('1 alerte ignorée').click()
@@ -71,11 +58,11 @@ test('ignores an alert for good, and brings it back', async ({ page }) => {
 
 test('shows a dangerous mistake in the view where the user is', async ({ page }) => {
   await start(page)
-  await name(page, 'yl69', 'DO', '5V')
-  await name(page, 'rpi', '11', '5V')
-  await name(page, 'rpi', '2', '5V')
+  await name(page, 'U4', 'DO', '5V')
+  await name(page, 'RPI1', '11', '5V')
+  await name(page, 'RPI1', '2', '5V')
   await expect(alerts(page)).toHaveClass(/error/)
-  await page.getByRole('button', { name: 'Câblage', exact: true }).click()
+  await showWiring(page)
   await alerts(page).click()
   await issue(page, '5 V sur GPIO17').click()
   await expect(message(page)).toHaveClass(/notice/)

@@ -5,6 +5,7 @@ import { emptyDoc } from '../core/doc.ts'
 import { moveSegment, moveTogether } from '../core/slide.ts'
 import { key } from '../core/geometry.ts'
 import { computeNets, sameNets } from '../core/nets.ts'
+import { checkRules } from '../core/rules.testing.ts'
 import type { Id, Jumper, Point, SchematicDoc, Wire } from '../core/types.ts'
 import { normalizeWires } from '../core/wires.ts'
 import { groupSelection, nudge, ungroupSelection } from '../editor/actions.ts'
@@ -177,11 +178,13 @@ it('keeps the circuit whatever bundle is moved, on the example', () => {
     expect(endsOf(wired)).toEqual(endsOf(doc))
     expect(net(wired, one)).toBe(net(doc, one))
     expect(sameCircuit(wired)).toBe(true)
+    checkRules(wired, `bundle ${i} on the breadboard`)
 
     const wires = Object.keys(doc.wires), other = wires[random(wires.length)]!
     const raw = moveTogether(doc, [other, ...pick(wires)], other, random(doc.wires[other]!.points.length - 1), random(41) - 20)
     expect(straight(Object.values(raw.wires))).toBe(true)
     const drawn = normalizeWires(raw)
+    checkRules(drawn, `bundle ${i} on the schematic`)
     if (!sameNets(doc, drawn)) refused++
     else expect(computeNets(drawn).openWireEnds).toEqual([])
   }

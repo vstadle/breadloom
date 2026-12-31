@@ -8,6 +8,7 @@ import { plantGptNode } from '../examples/plantgpt.ts'
 import { ignoreIssue } from '../checks/issues.ts'
 import { pinsOf } from '../catalog/index.ts'
 import { pinsFromText } from '../catalog/module.ts'
+import { warningId } from './bench.ts'
 import { simulate } from './simulate.ts'
 
 type Sheet = ReturnType<typeof circuit>
@@ -242,6 +243,19 @@ describe('refusals', () => {
     c.net('OUPS', 'RPI1.17', 'RPI1.39')
     expect(problem(c)).toMatch(/^Court-circuit entre 3V3 et GND/)
   })
+  it('says which part it is about, whatever its name', () => {
+    const blamed = (c: Sheet, ...pressed: string[]) => simulate(c.doc, new Set(pressed.map((r) => c.ids[r]!))).blamed.map((id) => c.doc.components[id]!.ref)
+    const c = circuit()
+    c.add('LED rouge', 'resistor', '')
+    c.add('par', 'button') // a word of the sentence
+    c.add('BT1', 'battery', '9')
+    c.net('+', 'BT1.+', 'LED rouge.1', 'par.1')
+    c.net('-', 'BT1.-', 'LED rouge.2', 'par.2')
+    expect(blamed(c)).toEqual(['LED rouge'])
+    c.change((d) => updateComponent(d, c.ids['LED rouge']!, { value: '1k' }))
+    expect(blamed(c)).toEqual([])
+    expect(blamed(c, 'par')).toEqual(['BT1'])
+  })
 })
 
 describe('missing connections', () => {
@@ -257,6 +271,19 @@ describe('missing connections', () => {
     const m = measure(c)
     expect(m.light('D1')!.A).toBe(0)
     expect(m.texts).toEqual(['GND de RPI1 n’est pas relié à GND : le courant ne passe pas.'])
+  })
+  it('tells apart two supplies of the same board', () => {
+    const c = circuit()
+    c.add('RPI1', 'rpi')
+    c.add('R1', 'resistor', '220')
+    c.net('X', 'RPI1.11', 'R1.1')
+    c.power('3V3', 'R1.2')
+    c.add('R2', 'resistor', '220')
+    c.net('X', 'R2.1')
+    c.power('5V', 'R2.2')
+    const { warnings } = simulate(c.doc)
+    expect(warnings.map((w) => w.text)).toEqual(['3V3 de RPI1 n’est pas relié à 3V3 : le courant ne passe pas.', '5V de RPI1 n’est pas relié à 5V : le courant ne passe pas.'])
+    expect(new Set(warnings.map(warningId)).size).toBe(2)
   })
   it('does not invent a supply that a board should give, unless the user says it comes from elsewhere', () => {
     const c = ledCircuit('3V3', '220')

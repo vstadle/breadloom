@@ -2,10 +2,11 @@ import { useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
 import { boundsOf } from '../catalog/index.ts'
 import { toSheet, U } from '../core/geometry.ts'
 import type { Component, Id, Jumper, Point, SchematicDoc, Wire } from '../core/types.ts'
-import { LEAST, leaveBehind, setStreams, stopStreams, type Stream } from '../motion/current.ts'
-import { useLeaving } from '../motion/lists.ts'
+import { LEAST, leaveBehind, setStreams, stopStreams, type Stream } from './charges.ts'
+import { LEAVES, useLeaving } from '../motion/lists.ts'
 import { useMotion } from '../motion/motion.ts'
 import { pathOf } from '../editor/WireView.tsx'
+import { basicOf } from '../parts/basics.ts'
 import { useEditor } from '../store/editor.ts'
 import { partRect } from '../wiring/footprints.ts'
 import { drawingOrder } from '../wiring/nets.ts'
@@ -50,8 +51,6 @@ function Fading({ className, children }: { className: string; children: ReactNod
   return <g ref={g} className={className}>{children}</g>
 }
 
-/** Time a LED takes to go out: the eye keeps the light longer than the wire keeps the current. */
-const GOES_OUT = 320
 
 /** Halo around the LEDs that are lit, over the sheet. The exports don't have it. */
 export function Glow({ doc, sim, wiring = false, on = always }: LayerProps & { sim: Simulation }) {
@@ -65,7 +64,7 @@ export function Glow({ doc, sim, wiring = false, on = always }: LayerProps & { s
     const center = wiring ? toSheet({ x: 1, y: rgb ? -6.2 : -5.6 }, { ...at, mirror: false }) : toSheet({ x: 0, y: 0 }, c)
     return [{ id, name: c.ref, color, level, x: center.x * U, y: center.y * U, r: wiring ? 58 : rgb ? 62 : 36 }]
   })
-  const shown = useLeaving(lit, (l) => l.id, GOES_OUT)
+  const shown = useLeaving(lit, (l) => l.id, LEAVES.light)
   return (
     <>
       <Fading className="glows">
@@ -86,11 +85,10 @@ export function Glow({ doc, sim, wiring = false, on = always }: LayerProps & { s
   )
 }
 
-/** One soft pulse around a part that suffers, or that the refused calculation names. The words are in the panel. */
+/** One soft pulse around a part that suffers, or that prevents the calculation. The words are in the panel. */
 function Alarms({ doc, sim, wiring = false, on = always }: LayerProps & { sim: Simulation }) {
   if (!useMotion()) return null
-  const named = new Set(sim.problem?.match(/[\p{L}\p{N}]+/gu))
-  const ids = new Set([...sim.warnings.map((w) => w.component), ...Object.values(doc.components).filter((c) => named.has(c.ref)).map((c) => c.id)])
+  const ids = new Set([...sim.warnings.map((w) => w.component), ...sim.blamed])
   return [...ids].map((id) => {
     const c = doc.components[id], at = wiring ? doc.wiring.parts[id] : c
     if (!c || !at || !on(id)) return null
@@ -110,7 +108,7 @@ export function Contacts({ doc, wiring = false, on = always }: LayerProps) {
     const at = wiring ? doc.wiring.parts[c.id] : c
     return at && on(c.id) && (closed(c) || (live && isContact(doc, c.id))) ? [{ c, at, shut: closed(c) }] : []
   })
-  const shown = useLeaving(drawn, ({ c }) => c.id, 200)
+  const shown = useLeaving(drawn, ({ c }) => c.id, LEAVES.contact)
   return (
     <Fading className="contacts">
       {shown.map(({ item: { c, at, shut }, leaving }) => (
@@ -184,4 +182,4 @@ function Arrow({ points, amps, color }: { points: readonly Point[]; amps: number
 }
 
 /** Parts that a click acts on during the simulation. */
-export const isContact = (doc: SchematicDoc, id: Id): boolean => ['button', 'switch'].includes(doc.components[id]?.kind ?? '')
+export const isContact = (doc: SchematicDoc, id: Id): boolean => basicOf(doc.components[id]?.kind ?? '')?.contact === true

@@ -1,6 +1,6 @@
 /* The simulation: the current in the wires, the light, the contacts. Rhythms in tokens.css, rules in motion.ts. */
 
-/* The charges have their own canvas, see current.ts. */
+/* The charges have their own canvas, see simulation/charges.ts. */
 .charges-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 /* Motion reduced: a still arrow on each wire. */
 .charges path { fill: none; stroke: light-dark(#009469, #c9fff0); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; pointer-events: none; }

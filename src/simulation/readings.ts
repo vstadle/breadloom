@@ -3,14 +3,14 @@ import { computeNets, pinKey } from '../core/nets.ts'
 import type { Component, Id, SchematicDoc } from '../core/types.ts'
 import { formatAmps, formatVolts } from '../core/units.ts'
 import { useEditor } from '../store/editor.ts'
-import { explain, type Action, type Advice, type Channel, type Drive, type Explanation } from './explain.ts'
+import { explain, type Advice, type Drive, type Explanation } from './explain.ts'
 import { isClosed, PIN_STATES, wiper } from './models.ts'
 import { simulate, type Simulation } from './simulate.ts'
+import { isLit, type Action } from './trials.ts'
+import { inWords } from './words.ts'
 
 /** Results for the circuit on screen, or null when the simulation is off. */
 export const useSimulation = (on = true): Simulation | null => useEditor((s) => (on && s.simulating ? simulate(s.tuned ?? s.doc, s.pressed) : null))
-
-const isLit = (sim: Simulation, { component, color }: Channel): boolean => (sim.lights.get(component)?.[color] ?? 0) > 0
 
 /** True when nothing but settings of the simulation differs: nothing was drawn, moved or removed. */
 const sameDrawing = (a: SchematicDoc, b: SchematicDoc): boolean => a === b || (a.wires === b.wires && a.labels === b.labels
@@ -89,7 +89,6 @@ export function lightWords(sim: Simulation, id: Id): string {
 }
 
 export const COLORS: Readonly<Record<string, string>> = { R: 'Rouge', G: 'Vert', B: 'Bleu' }
-const listed = (words: readonly string[]): string => words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} et ${words.at(-1)!}`
 const lowered = (text: string): string => text[0]!.toLowerCase() + text.slice(1)
 
 const gpioName = (doc: SchematicDoc, sim: Simulation, a: Extract<Action, { type: 'gpio' }>): string => {
@@ -112,7 +111,7 @@ export const actionWords = (doc: SchematicDoc, sim: Simulation, actions: readonl
     const c = doc.components[a.component]!
     return `${c.kind === 'button' ? 'Appuyer sur' : 'Fermer'} ${c.ref}`
   })
-  return first ? listed([first, ...rest.map(lowered)]) : ''
+  return first ? inWords([first, ...rest.map(lowered)]) : ''
 }
 
 /** What a GPIO lights by itself: "Rouge de D1, allumé sur Bas". */
@@ -125,8 +124,8 @@ export function driveWords(doc: SchematicDoc, drives: readonly Drive[]): string 
   const words = [...byLed.values()].map((all) => {
     const { component, color, on } = all[0]!
     const refs = all.map((d) => doc.components[d.component]!.ref), s = all.length > 1 ? 's' : ''
-    if (!COLORS[color]) return `${listed(refs)}, allumée${s} sur ${PIN_STATES[on]}`
-    return `${listed(all.map((d, i) => (i ? lowered : String)(COLORS[d.color]!)))} de ${doc.components[component]!.ref}, allumé${s} sur ${PIN_STATES[on]}`
+    if (!COLORS[color]) return `${inWords(refs)}, allumée${s} sur ${PIN_STATES[on]}`
+    return `${inWords(all.map((d, i) => (i ? lowered : String)(COLORS[d.color]!)))} de ${doc.components[component]!.ref}, allumé${s} sur ${PIN_STATES[on]}`
   })
   const more = words.length - 3
   return [...words.slice(0, 3), ...(more > 0 ? [`et ${more} autre${more > 1 ? 's' : ''}`] : [])].join(' · ')

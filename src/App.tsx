@@ -4,7 +4,7 @@ import { focusSheet } from './editor/cursor.ts'
 import { WiringCanvas } from './editor/WiringCanvas.tsx'
 import { readImports } from './library/imports.ts'
 import { followButtons } from './motion/acts.ts'
-import { useLeaving, useLeavingOne } from './motion/lists.ts'
+import { LEAVES, useLeaving, useLeavingOne } from './motion/lists.ts'
 import { useEditor } from './store/editor.ts'
 import { fit } from './store/view.ts'
 import { startAutosave } from './store/storage.ts'
@@ -19,8 +19,6 @@ import { QuickAddBox } from './ui/QuickAddBox.tsx'
 import { onShortcut } from './ui/shortcuts.ts'
 import { TopBar } from './ui/TopBar.tsx'
 
-/** As long as the way out of a dialog, in milliseconds: see chrome.css. */
-const DIALOG_LEAVES = 170
 
 const serials = new WeakMap<object, string>()
 let opened = 0
@@ -34,8 +32,8 @@ function serialOf(box: object): string {
 export function App() {
   const quickAdd = useEditor((s) => s.quickAdd)
   const inline = useEditor((s) => s.inline)
-  const modules = useLeavingOne(useEditor((s) => s.moduleDialog || null), DIALOG_LEAVES)
-  const help = useLeavingOne(useEditor((s) => s.helpDialog || null), DIALOG_LEAVES)
+  const modules = useLeavingOne(useEditor((s) => s.moduleDialog || null), LEAVES.dialog)
+  const help = useLeavingOne(useEditor((s) => s.helpDialog || null), LEAVES.dialog)
   const sheet = useEditor((s) => s.sheet)
   const measured = useEditor((s) => s.size.width > 0)
   const [ready, setReady] = useState(false)

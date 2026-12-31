@@ -1,4 +1,4 @@
-/* The parts and the wires, on both sheets. Rhythms in tokens.css, rules in motion.ts, what moves with the document in sheetMotion.ts. */
+/* The parts and the wires, on both sheets. Rhythms in tokens.css, rules in motion.ts, what moves with the document in editor/sheetMotion.ts. */
 
 .passing { pointer-events: none; }
 .passing .component .shape, .passing .component .stub { transition: none; }

@@ -1,7 +1,7 @@
 import { useEditor } from '../store/editor.ts'
 import type { Point, Rect } from '../core/types.ts'
 import { rectOf, U } from '../core/geometry.ts'
-import { motionOn } from './motion.ts'
+import { motionOn } from '../motion/motion.ts'
 
 /**
  * The charges that run in the wires. One loop moves them all: each keeps its own speed, which glides to the one asked for,

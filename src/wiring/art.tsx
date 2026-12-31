@@ -149,6 +149,15 @@ const Battery = ({ value }: { value: string }) => {
     </>
   )
 }
+
+/** Drawing of each basic part of parts/basics.ts, by kind. */
+const BASICS_ART: Readonly<Record<string, (p: { value: string }) => ReactNode>> = {
+  resistor: Resistor, led: Led, capacitor: Capacitor, diode: Diode, button: Button, switch: Switch, potentiometer: Potentiometer, battery: Battery,
+  led_rgb_ca: () => <RgbLed common="A" />, led_rgb_cc: () => <RgbLed common="K" />,
+  npn: ({ value }) => <Transistor value={value} legs="EBC" />, nmos: ({ value }) => <Transistor value={value} legs="SGD" />,
+}
+
+/** Row of pins of a connector. */
 const Header = ({ count, first }: { count: number; first: number }) => (
   <>
     {Array.from({ length: count }, (_, i) => first + 2 * i).map((x, i) => (
@@ -188,20 +197,8 @@ function LibraryArt({ real, fallback }: { real: RealPart; fallback: ReactNode })
 /** Drawing of a part, its first leg or its center at the origin. */
 export function PartArt({ doc, kind, value }: { doc: Pick<SchematicDoc, 'customModules'>; kind: string; value: string }) {
   const def = defOf(doc, kind)
-  switch (kind) {
-    case 'resistor': return <Resistor value={value} />
-    case 'led': return <Led value={value} />
-    case 'led_rgb_ca': return <RgbLed common="A" />
-    case 'led_rgb_cc': return <RgbLed common="K" />
-    case 'capacitor': return <Capacitor value={value} />
-    case 'diode': return <Diode value={value} />
-    case 'button': return <Button />
-    case 'switch': return <Switch />
-    case 'potentiometer': return <Potentiometer value={value} />
-    case 'npn': return <Transistor value={value} legs="EBC" />
-    case 'nmos': return <Transistor value={value} legs="SGD" />
-    case 'battery': return <Battery value={value} />
-  }
+  const basic = BASICS_ART[kind]
+  if (basic) return basic({ value })
   const footprint = footprintOf(doc, kind)
   if (kind.startsWith('conn:')) return <Header count={def.pins.length} first={footprint.legs[0]!.x} />
   const names = new Map(def.pins.map((p) => [p.id, p.name]))
