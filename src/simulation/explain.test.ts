@@ -6,11 +6,12 @@ import type { Id, PropValue, SchematicDoc } from '../core/types.ts'
 import { plantGptNode } from '../examples/plantgpt.ts'
 import { explain, withActions, type Action } from './explain.ts'
 import { isClosed } from './models.ts'
-import { simulate, type Simulation } from './simulate.ts'
+import { sameWarning, simulate, type Simulation } from './simulate.ts'
 
 type Sheet = ReturnType<typeof circuit>
 const set = (c: Sheet, ref: string, props: Record<string, PropValue>) => c.change((d) => updateComponent(d, c.ids[ref]!, { props }))
-const kinds = (sim: Simulation) => sim.warnings.map((w) => `${w.component} ${w.text.replace(/[\d.,]+ .?A/g, '')}`)
+/** Warnings that settings bring: the same one with other figures isn't new. */
+const added = (now: Simulation, then: Simulation) => then.warnings.filter((w) => !now.warnings.some((known) => sameWarning(known, w)))
 
 /** The advice in short: "D1.R: GPIO27=low | reason". Checks on the way that every advice with settings really lights its LED. */
 function advice(doc: SchematicDoc, pressed: ReadonlySet<Id> = new Set()): string[] {
@@ -23,7 +24,7 @@ function advice(doc: SchematicDoc, pressed: ReadonlySet<Id> = new Set()): string
       const then = withActions(doc, pressed, actions), sim = simulate(then.doc, then.pressed)
       expect(sim.problem).toBeNull()
       expect(sim.lights.get(component)![color]).toBeGreaterThan(0)
-      expect(kinds(sim).filter((w) => !kinds(now).includes(w)).length > 0).toBe(reason.includes('Mais '))
+      expect(added(now, sim).length > 0).toBe(reason.includes('Mais '))
     }
     const name = (a: Action) => (a.type === 'close' ? doc.components[a.component]!.ref : `${now.gpios.find((g) => g.component === a.component && g.pin === a.pin)!.name}=${a.state}`)
     return `${doc.components[component]!.ref}.${color}: ${actions.map(name).join(' + ') || '-'} | ${reason}`
@@ -297,6 +298,31 @@ describe('advice that would do harm', () => {
     expect(explain(c.doc).dark[0]!.actions).toHaveLength(2)
     expect(of(c)[0]).not.toContain('Mais')
   })
+  it('says when it would put 5 V on a pin that takes 3.3 V', () => {
+    const c = circuit()
+    c.add('U1', 'esp32_38')
+    c.power('GND', 'U1.GND')
+    c.power('5V', 'U1.5V')
+    c.add('S1', 'button')
+    c.power('5V', 'S1.1')
+    c.net('N_R1.1', 'S1.2', 'U1.34') // a pin that can only read
+    row(c, 'S1.2', 'GND', '1k')
+    expect(of(c)).toEqual(['D1.A: S1 | S1 n’est pas appuyé. Mais GPIO34 de U1 recevrait une tension trop forte.'])
+  })
+  it('does not blame the setting for a resistor that was already too hot', () => {
+    const c = circuit()
+    c.add('R1', 'resistor', '100')
+    c.add('R2', 'resistor', '47')
+    c.add('D1', 'led', 'rouge')
+    c.add('D2', 'led', 'rouge')
+    c.add('S1', 'switch')
+    c.power('12V', 'R1.1')
+    c.net('X', 'R1.2', 'D1.A', 'S1.1')
+    c.net('Y', 'S1.2', 'R2.1')
+    c.net('Z', 'R2.2', 'D2.A')
+    c.power('GND', 'D1.K', 'D2.K')
+    expect(of(c)).toEqual(['D2.A: S1 | S1 est ouvert.'])
+  })
   it('never closes a contact that makes a short circuit', () => {
     const c = row(withPi('3V3'), 'RPI1.11', 'GND')
     c.add('S1', 'switch')
@@ -408,6 +434,28 @@ describe('when the circuit itself is wrong', () => {
     rgb.power('GND', 'D1.COM')
     expect(of(rgb)).toEqual(['D1.G: - | Sur le même fil, le rouge prend tout le courant.', 'D1.B: - | Sur le même fil, le rouge prend tout le courant.'])
   })
+  it('says when the grounds are not joined', () => {
+    const c = withPi()
+    c.add('BT1', 'battery', '9')
+    c.add('Q1', 'nmos', 'IRLZ44N')
+    row(c, 'BT1.+', 'Q1.D', '1k')
+    c.net('MOINS', 'BT1.-', 'Q1.S')
+    c.net('CMD', 'Q1.G', 'RPI1.11')
+    expect(reason(c)).toBe('Les masses de RPI1 et BT1 ne sont pas reliées.')
+  })
+  it('takes a RGB LED away for one color without losing the others', () => {
+    const c = withPi('3V3')
+    c.add('D1', 'led', 'rouge')
+    c.add('D2', 'led_rgb_cc')
+    c.add('R1', 'resistor', '220')
+    c.add('R2', 'resistor', '220')
+    c.power('3V3', 'D1.K', 'D2.COM')
+    c.net('N', 'D1.A', 'D2.R', 'R1.1')
+    c.power('GND', 'R1.2')
+    c.net('B', 'D2.B', 'R2.1')
+    c.net('H', 'R2.2', 'RPI1.11')
+    expect(of(c)).toHaveLength(4)
+  })
   it('says which side leads nowhere', () => {
     const back = withPi('5V')
     back.add('R9', 'resistor', '1k')
@@ -431,6 +479,39 @@ describe('when the circuit itself is wrong', () => {
 })
 
 describe('on random circuits', () => {
+  const PINS: Readonly<Record<string, readonly string[]>> = {
+    resistor: ['1', '2'], led: ['A', 'K'], button: ['1', '2'], switch: ['1', '2'], npn: ['C', 'B', 'E'], nmos: ['D', 'G', 'S'], diode: ['A', 'K'],
+    led_rgb_ca: ['COM', 'R', 'G', 'B'], led_rgb_cc: ['COM', 'R', 'G', 'B'], potentiometer: ['1', 'W', '2'], battery: ['+', '-'], capacitor: ['1', '2'], 'conn:2': ['1', '2'],
+    yl69: ['VCC', 'GND', 'AO', 'DO'], bmp280_6: ['VCC', 'GND', 'SDA', 'SCL'], servo: ['VCC', 'GND', 'PWM'],
+    rpi: ['1', '2', '6', '3', '11', '13'], uno: ['5V', '3V3', 'GND', 'VIN', 'A4', 'D2'], esp32_30: ['5V', '3V3', 'GND', '21', '4', '34'], pico: ['39', '40', '36', '38', '1', '4'],
+  }
+  const VALUES: Readonly<Record<string, readonly string[]>> = {
+    resistor: ['220', '1k', '47', '100k', ''], led: ['rouge', 'bleue', 'constructor', ''], npn: ['2N2222', 'BC547'], nmos: ['2N7000', 'IRLZ44N', 'IRF520'],
+    diode: ['1N4148', '1N5819', 'BZX55C5V1', 'Zener'], potentiometer: ['10k', ''], battery: ['9', '1.5', ''],
+  }
+  it('never throws, whatever is on the sheet, and says it in whole words', { timeout: 60_000 }, () => {
+    let seed = 2 // the seeds 2 and 3 used to throw
+    const next = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32
+    const pick = <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)]!
+    const nets = ['N1', 'N2', 'N3', 'N4', 'N5'], LEDS = ['led', 'led_rgb_ca', 'led_rgb_cc'], BOARDS = ['rpi', 'uno', 'esp32_30', 'pico']
+    for (let n = 0; n < 250; n++) {
+      const c = circuit()
+      const kinds = [...Array.from({ length: Math.floor(next() * 3) }, () => pick(BOARDS)), ...Array.from({ length: 2 }, () => pick(LEDS)), ...Array.from({ length: 2 + Math.floor(next() * 6) }, () => pick(Object.keys(PINS).filter((k) => !BOARDS.includes(k))))]
+      for (const [i, kind] of kinds.entries()) {
+        c.add(`X${i}`, kind, pick(VALUES[kind] ?? ['']))
+        for (const pin of PINS[kind]!) {
+          const spot = pick([...nets, ...nets, '3V3', '5V', 'GND', 'GND', 'GND', '9V', ''])
+          if (/V|GND/.test(spot)) c.power(spot, `X${i}.${pin}`)
+          else if (spot) c.net(spot, `X${i}.${pin}`)
+        }
+        if (kind === 'switch' && next() < 0.5) set(c, `X${i}`, { closed: true })
+      }
+      const pressed = new Set(Object.values(c.doc.components).filter((p) => p.kind === 'button' && next() < 0.5).map((p) => p.id))
+      const sim = simulate(c.doc, pressed)
+      const texts = [...c.issues().flatMap((i) => [i.title, i.detail]), sim.problem ?? '', ...sim.warnings.map((w) => w.text), ...explain(c.doc, pressed).dark.map((a) => a.reason)]
+      for (const text of texts) expect(text).not.toMatch(/undefined|\bnull\b|NaN|Infinity/)
+    }
+  })
   /** Every set of one or two settings of the whole sheet, tried one by one. */
   function lightable(doc: SchematicDoc, channel: { component: Id; color: string }): number {
     const sim = simulate(doc)
@@ -440,7 +521,7 @@ describe('on random circuits', () => {
     ]
     const works = (actions: Action[]) => {
       const then = withActions(doc, new Set(), actions), s = simulate(then.doc, then.pressed)
-      return (s.lights.get(channel.component)?.[channel.color] ?? 0) > 0 && kinds(s).every((w) => kinds(sim).includes(w))
+      return (s.lights.get(channel.component)?.[channel.color] ?? 0) > 0 && !added(sim, s).length
     }
     if (options.some((o) => works([o]))) return 1
     return options.some((a, i) => options.slice(i + 1).some((b) => !(a.type === 'gpio' && b.type === 'gpio' && a.component === b.component && a.pin === b.pin) && works([a, b]))) ? 2 : 3

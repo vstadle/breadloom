@@ -8,7 +8,7 @@ import { U } from '../store/editor.ts'
 const LED_FILL: Record<string, string> = { rouge: '#e5484d', verte: '#30a46c', bleue: '#3e8bff', jaune: '#f5c400', blanche: '#ffffff' }
 
 function ShapeView({ shape, value }: { shape: Shape; value: string }) {
-  const fill = (f: 'ink' | 'body' | 'value' | undefined) => (f === 'value' ? LED_FILL[value] ?? 'none' : f ? undefined : 'none')
+  const fill = (f: 'ink' | 'body' | 'value' | undefined) => (f === 'value' ? Object.hasOwn(LED_FILL, value) ? LED_FILL[value] : 'none' : f ? undefined : 'none')
   const cls = (f: string | undefined) => (f === 'ink' ? 'shape ink' : f === 'body' ? 'shape body' : 'shape')
   if (shape.t === 'rect') {
     const { x1, y1, x2, y2 } = shape.r

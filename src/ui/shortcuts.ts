@@ -26,7 +26,7 @@ export function onShortcut(e: KeyboardEvent): void {
   const control = e.ctrlKey || e.metaKey
   if (name === 'enter' && target.closest?.('button, a, summary')) return // it presses the button
   if (e.altKey) return
-  const action = control ? (e.shiftKey && CONTROL_SHIFT[name]) || CONTROL[name] : PLAIN[name]
+  const action = control ? (e.shiftKey ? CONTROL_SHIFT : CONTROL)[name] : PLAIN[name] // the browser has uses of its own for Ctrl + Shift + C
   if (!action) return
   e.preventDefault()
   action(e)

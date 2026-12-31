@@ -70,6 +70,9 @@ h2, h3, p, dl, dd, ul { margin: 0; padding: 0; }
 .menu small { font-size: 13px; color: var(--muted); }
 .menu-title { margin: 8px 10px 4px; font-size: 13px; color: var(--muted); }
 .menu-list { max-height: 50vh; overflow: auto; }
+/* A menu is a part of the bar, but not of its colors. Inside the rows: the list would cut the ring off. */
+.menu :focus-visible { outline-color: var(--accent); }
+.menu-list :focus-visible { outline-offset: -2px; }
 /* A saved schematic, and the bin that shows on its row */
 .docs { list-style: none; }
 .docs li { display: flex; align-items: center; border-radius: 6px; }
@@ -200,6 +203,8 @@ dialog.question { width: min(420px, calc(100vw - 32px)); }
 .question .dialog-actions { margin-top: 20px; }
 .dialog-body { padding: 22px 24px; }
 .dialog-body h2 { margin-bottom: 16px; font-size: 20px; }
+.dialog-close { position: absolute; top: 18px; right: 24px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; background: none; font-size: 14px; }
+.dialog-close:hover { background: var(--accent-soft); }
 .module-form { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 24px; }
 .module-form > div:first-child { display: grid; gap: 12px; align-content: start; }
 .module-preview { display: grid; place-items: center; min-height: 220px; border-radius: 8px; background: var(--sheet); }

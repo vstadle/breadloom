@@ -1,15 +1,16 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { defOf } from '../catalog/index.ts'
 import { emptyDoc } from '../core/commands.ts'
-import { computeNets } from '../core/nets.ts'
+import { computeNets, drawnNets, pinKey } from '../core/nets.ts'
+import { MAX_TEXT } from '../core/text.ts'
 import type { Id, SchematicDoc } from '../core/types.ts'
 import { plantGptNode } from '../examples/plantgpt.ts'
-import { commitWiring, loadDoc, select, showSheet, undo, useEditor } from '../store/editor.ts'
+import { commitWiring, loadDoc, NO_ROOM, select, showSheet, undo, useEditor } from '../store/editor.ts'
 import { addBoard, addToWiring, moveInWiring, selfShorts } from '../wiring/edit.ts'
 import { currentSeries, drop } from '../wiring/moves.ts'
 import { contactsOf } from '../wiring/nets.ts'
 import { sameCircuit } from '../wiring/sync.ts'
-import { nudge, rotate } from './actions.ts'
+import { copy, duplicate, insert, insertLabel, nudge, paste, pinPosition, renameNet, rotate, selectAll, setRef, setValue } from './actions.ts'
 
 const state = useEditor.getState
 const idOf = (ref: string): Id => Object.values(state().doc.components).find((c) => c.ref === ref)!.id
@@ -81,7 +82,7 @@ describe('moving a part on the breadboard, step by step', () => {
   it('keeps what the board connects where the part stays', () => {
     select([idOf('D1')])
     drop(currentSeries(), { x: 2, y: 0 })
-    expect(state().info).toContain('Relié par la plaque')
+    expect(state().info).toContain('Relié par la breadboard')
     const joined = circuit()
     select([idOf('U3')])
     drop(currentSeries(), { x: 0, y: -40 })
@@ -144,5 +145,99 @@ describe('a place where the board would join the pins of a part', () => {
     for (let i = 0; i < 40; i++) nudge(2, 0)
     expect(selfShorts(emptyDoc(), state().doc)).toEqual([])
     expect(state().notice).toContain('Impossible ici')
+  })
+})
+
+describe('copies on the schematic', () => {
+  beforeEach(() => {
+    loadDoc(plantGptNode())
+    showSheet('schematic')
+  })
+  /** Pins joined by the wires alone: names connect on purpose. */
+  const drawn = (doc: SchematicDoc) => drawnNets(doc).nets.map((n) => n.pins.map((p) => pinKey(p.component, p.pin.id)).sort().join(' ')).filter(Boolean).sort()
+
+  it('made with Ctrl + D touch nothing, wherever their model is', () => {
+    const start = state().doc, before = drawn(start)
+    for (const c of Object.values(start.components)) {
+      loadDoc(start)
+      select([c.id])
+      duplicate()
+      const { doc, selection } = state()
+      const [copy] = selection
+      expect(doc.components[copy!]!.kind, c.ref).toBe(c.kind)
+      const [own, others] = [true, false].map((mine) => drawn(doc).filter((n) => n.includes(copy!) === mine)) as [string[], string[]]
+      expect(others, c.ref).toEqual(before)
+      expect(own.join(' ').split(' ').every((p) => p.startsWith(`${copy!}/`)), c.ref).toBe(true)
+      for (const w of Object.values(start.wires)) expect(doc.wires[w.id]).toEqual(w)
+    }
+  })
+
+  it('keep the wires between them', () => {
+    const start = state().doc, two = [idOf('U3'), idOf('U4')]
+    select(two)
+    duplicate()
+    const copies = [...state().selection].filter((id) => state().doc.components[id])
+    const between = (doc: SchematicDoc, ids: Id[]) => drawn(doc).filter((n) => ids.every((id) => n.includes(id))).length
+    expect(between(state().doc, copies)).toBe(between(start, two))
+    expect(between(start, two)).toBeGreaterThan(0)
+  })
+
+  it('go beside what is under the pointer, and are refused when there is no room', () => {
+    const start = state().doc, before = drawn(start), adc = idOf('U3')
+    select([idOf('#PWR4')])
+    copy()
+    const pin = pinPosition(adc, 'SDA')!
+    paste(pin)
+    const [symbol] = state().selection
+    const { pos } = state().doc.components[symbol!]!
+    expect(Math.hypot(pos.x - pin.x, pos.y - pin.y)).toBeLessThan(16)
+    expect(drawn(state().doc).filter((n) => !n.includes(symbol!))).toEqual(before)
+
+    loadDoc(start)
+    selectAll()
+    copy()
+    const doc = state().doc
+    paste(doc.components[adc]!.pos)
+    expect(state().doc).toBe(doc)
+    expect(state().notice).toBe(NO_ROOM)
+    paste({ x: 0, y: 400 })
+    expect(Object.keys(state().doc.components)).toHaveLength(2 * Object.keys(start.components).length)
+    expect(state().notice).toBeNull()
+  })
+})
+
+describe('what is typed or drawn and can’t be done', () => {
+  const LONG = 'x'.repeat(MAX_TEXT + 1)
+  beforeEach(() => {
+    loadDoc(plantGptNode())
+    showSheet('schematic')
+  })
+
+  it('is said for a net name that is too long, and changes nothing', () => {
+    const { doc } = state(), at = pinPosition(idOf('U4'), 'DO')!, symbol = Object.values(doc.components).find((c) => c.kind === 'supply')!.id
+    renameNet(at, LONG)
+    expect([state().doc, state().notice]).toEqual([doc, expect.stringContaining('trop long')])
+    expect(setValue(symbol, LONG)).toContain('trop long')
+    const box = { at: { x: 0, y: 200 }, wire: { from: pinPosition(idOf('U3'), 'A3')!, via: [] } }
+    useEditor.setState({ quickAdd: box })
+    insertLabel(LONG, box)
+    expect(state().doc).toBe(doc)
+    expect(state().quickAdd).toBe(box) // what was typed can still be shortened
+    expect(state().notice).toContain('trop long')
+  })
+
+  it('never gives two parts the same reference once it is cut', () => {
+    expect(setRef(idOf('U3'), `${LONG}1`)).toBeNull()
+    expect(setRef(idOf('U4'), `${LONG}2`)).toContain('déjà utilisé')
+  })
+
+  it('is said for a wire that can’t be drawn to a new part or a name', () => {
+    const { doc } = state(), from = pinPosition(idOf('R1'), '2')!, over = pinPosition(idOf('R1'), '1')!
+    const box = { at: { x: -62, y: 80 }, wire: { from, via: [over] } }
+    insertLabel('ESSAI', box)
+    expect([state().doc, state().notice]).toEqual([doc, NO_ROOM])
+    insert({ kind: 'resistor', value: '1k' }, box)
+    expect(Object.keys(state().doc.components)).toHaveLength(Object.keys(doc.components).length + 1)
+    expect(state().notice).toContain('sans son fil')
   })
 })

@@ -200,6 +200,22 @@ function settleWire(id: Id): void {
   const p = inPixels(w.points)
   drawWire(id, scene!.sheet === 'wiring' ? jumperPathData(w.points) : pathOf(w.points), p[0]!, p.at(-1)!, true)
 }
+/** Ends a move early, where it was going. */
+function finish(key: string): void {
+  if (!stopMoving(key)) return
+  if (isWireKey(key)) settleWire(key.slice(5))
+  else writePart(key, STILL)
+}
+/** Puts everything in its place, and down. */
+function finishAll(): void {
+  const held = [...lifted.keys()]
+  lifted.clear()
+  for (const id of held) {
+    elementOf(id)?.removeAttribute('data-lifted')
+    writePart(id, STILL)
+  }
+  for (const key of movingKeys()) finish(key)
+}
 /** Where a pin is drawn while its part turns: a straight way to its new place would come apart from it. */
 function pinOnTheWay(part: Id, pin: Point): Point {
   const o = nowOf(part)?.offsets, p = o && scene && placeOf(scene.sheet, scene.doc, part)
@@ -385,8 +401,9 @@ function change(was: Memory, is: Memory, s: Scene): void {
     if (layers) movePart(id, 'quick', with_({ [SIZE]: -0.05, [FADE]: -1 }))
     else if (cause.type === 'placed') {
       movePart(id, 'lively', with_({ [X]: ghost ? ghost.x - at.x : 0, [Y]: (ghost ? ghost.y - at.y : 0) - 7, [SIZE]: 0.07, [FADE]: -0.3 }))
-      items.get(id)?.toggleAttribute('data-lifted', true)
-      setTimeout(() => { if (!lifted.has(id)) elementOf(id)?.removeAttribute('data-lifted') }, 60) // the shadow closes under it
+      const el = items.get(id)
+      el?.toggleAttribute('data-lifted', true)
+      setTimeout(() => { if (!lifted.has(id)) el?.removeAttribute('data-lifted') }, 60) // the shadow closes under it
     } else if (cause.type === 'added' && cause.at) movePart(id, 'lively', with_({ [X]: (cause.at.x * U - middle.x) * 0.8, [Y]: (cause.at.y * U - middle.y) * 0.8, [SIZE]: -0.75, [FADE]: -1 }))
     else if (copied) movePart(id, 'base', with_({ [X]: copied.x, [Y]: copied.y, [FADE]: -0.6 }))
     else movePart(id, 'base', with_({ [SIZE]: -0.35, [FADE]: -1 }))
@@ -416,14 +433,17 @@ function change(was: Memory, is: Memory, s: Scene): void {
     // On the schematic a wire is cut in two or joined all the time: what runs over the same line has not moved.
     const drawnBefore = sheet === 'schematic' ? coverOf(Object.values(old).map((w) => w.points)) : () => false
     const drawnAfter = sheet === 'schematic' ? coverOf(Object.values(now).map((w) => w.points)) : () => false
+    // Unless a part that moves holds its end: a wire that gets shorter runs over its old line, but must not leave the part.
+    const carried = new Set(sheet === 'schematic' ? moved.flatMap(({ id }) => pinsOn(sheet, b, id).map(key)) : [])
     for (const w of Object.values(now)) {
       const o = old[w.id]
       if (o === w) continue
       const points = inPixels(w.points)
       const changed = o ? o.points !== w.points && (o.points.length !== w.points.length || o.points.some((p, i) => p.x !== w.points[i]!.x || p.y !== w.points[i]!.y)) : true
-      const still = !changed || (!layers && drawnBefore(w.points))
+      const follows = o !== undefined && [w.points[0]!, w.points.at(-1)!].some((p) => carried.has(key(p)))
+      const still = !changed || (!layers && !follows && drawnBefore(w.points))
       if (still || left <= 0 || !seen(points)) {
-        if (stopMoving(wireKey(w.id)) || threads.has(w.id)) settleWire(w.id)
+        finish(wireKey(w.id))
         continue
       }
       left--
@@ -547,7 +567,7 @@ function hold(was: Memory, is: Memory, s: Scene): void {
   const { sheet, doc } = s
   if (!was.draft && !is.ghost) {
     const ids = [...is.selection].filter((id) => itemOn(sheet, doc, id))
-    for (const id of ids) stopMoving(id)
+    for (const id of ids) finish(id)
     if (ids.length <= 12) {
       for (const id of ids) {
         // Two pixels at most around a large board, whose wires would come apart.
@@ -561,22 +581,13 @@ function hold(was: Memory, is: Memory, s: Scene): void {
   for (const key of movingKeys()) {
     const id = isWireKey(key) ? key.slice(5) : key
     if (isWireKey(key) ? wires[id] === before[id] : itemOn(sheet, doc, id) === itemOn(sheet, was.seen.doc, id) || lifted.has(id)) continue
-    stopMoving(key)
-    if (isWireKey(key)) settleWire(id)
-    else writePart(id, STILL)
+    finish(key)
   }
 }
 
 /** Ends every move where it was going, and clears what passes. */
 function putDown(): void {
-  for (const id of lifted.keys()) elementOf(id)?.removeAttribute('data-lifted')
-  lifted.clear()
-  for (const key of movingKeys()) {
-    stopMoving(key)
-    if (isWireKey(key)) settleWire(key.slice(5))
-    else writePart(key, STILL)
-  }
-  threads.clear()
+  finishAll()
   scene?.over.replaceChildren()
   scene?.under.replaceChildren()
   scene = null
@@ -590,6 +601,8 @@ const outlinesOf = (items: ReadonlyMap<Id, SVGElement>, selection: ReadonlySet<I
 /** `over` and `under` are two empty groups at both ends of the drawing, for what passes or goes. React never fills them. */
 export function useSheetMotion(sheet: Sheet, seen: Seen, shown: SchematicDoc, over: RefObject<SVGGElement | null>, under: RefObject<SVGGElement | null>, active: boolean): void {
   const selection = useEditor((s) => s.selection), notice = useEditor((s) => s.notice)
+  // Told apart from the document: what is dropped may be exactly what was shown, or have come back to its place.
+  const dragged = useEditor((s) => s.sheet === sheet && s.draft !== null)
   const memory = useRef<Memory | null>(null)
 
   useEffect(() => useEditor.subscribe((s, was) => {
@@ -612,43 +625,41 @@ export function useSheetMotion(sheet: Sheet, seen: Seen, shown: SchematicDoc, ov
 
   useLayoutEffect(() => {
     if (!active) return
-    const was = memory.current, { draft, ghost, view } = useEditor.getState()
+    const was = memory.current, { ghost, view } = useEditor.getState()
     const world = over.current?.parentElement
     if (!world || !under.current) return
-    const start = opened !== shown.id
+    const start = opened !== shown.id && was?.shown.components !== shown.components // the same one may go on under another name
     opened = shown.id
     const on = motionOn()
     // While something is dragged, a step only costs what is under the pointer.
-    const dragging = draft !== null && was !== null
+    const dragging = dragged && was !== null
     const items = !on || dragging ? was?.items ?? new Map<Id, SVGElement>() : new Map([...world.querySelectorAll<SVGElement>('[data-id]')].map((el) => [el.dataset.id!, el]))
     const is: Memory = {
-      seen, shown, selection, draft: draft !== null, ghost, notice, items,
+      seen, shown, selection, draft: dragged, ghost, notice, items,
       outlines: on ? dragging ? was.outlines : outlinesOf(items, selection) : new Map(), ghostItem: on && ghost ? world.querySelector<SVGElement>('.ghost') : null,
     }
     memory.current = is
     scene = { sheet, doc: seen.doc, over: over.current!, under: under.current, items, zoom: view.zoom }
     if (!on || !was) {
-      for (const key of movingKeys()) stopMoving(key)
-      lifted.clear()
-      threads.clear()
+      finishAll()
       if (on && start) open(scene)
       return
     }
     if (start) {
-      for (const key of movingKeys()) stopMoving(key)
+      finishAll()
       open(scene)
     } else if (dragging) hold(was, is, scene)
     else {
+      for (const id of [...lifted.keys()]) setLift(id, 0)
       if (was.seen !== seen) {
         endPassage() // each one moves the parts from the place it finds them at
-        for (const id of [...lifted.keys()]) setLift(id, 0)
         change(was, is, scene)
         pulseTexts(was.shown, shown, scene)
       } else if (notice !== was.notice && /^(Impossible|Pas assez de place)/.test(notice ?? '')) shake([...selection].filter((id) => itemOn(sheet, shown, id)))
       crossFade(was, is, scene)
       choose(was, is, scene)
     }
-  }, [sheet, seen, shown, selection, notice, over, under, active])
+  }, [sheet, seen, shown, selection, notice, dragged, over, under, active])
 }
 
 /** What lights up with the net under the pointer does so from the pointer outwards. */

@@ -3,6 +3,7 @@ import { isBoard } from '../checks/issues.ts'
 import { docBounds } from '../core/commands.ts'
 import { dirBetween, key, onSegment, snap } from '../core/geometry.ts'
 import { computeNets, pinKey, untiedNets, WireIndex, type Net, type NetPin } from '../core/nets.ts'
+import { cleanText } from '../core/text.ts'
 import type { Component, Dir, Id, NetLabel, PinDef, PinType, Point, SchematicDoc, Shape, SymbolDef } from '../core/types.ts'
 import { footprintOf } from '../wiring/footprints.ts'
 
@@ -16,7 +17,7 @@ import { footprintOf } from '../wiring/footprints.ts'
 const UNIT = 1.27
 const mm = (units: number): string => String(Number((units * UNIT).toFixed(4)))
 /** In KiCad, ${VALUE} stands for something else: such a name would be replaced, and connect other things. */
-const quote = (text: string): string => `"${text.replace(/\$\{([^}]*)\}?/g, '$($1)').replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/[\r\n]+/g, ' ')}"`
+const quote = (text: string): string => `"${cleanText(text).replace(/\$\{([^}]*)\}?/g, '$($1)').replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
 const list = (tag: string, ...items: readonly string[]): string => `(${[tag, ...items.filter(Boolean)].join(' ')})`
 const at = (p: Point, angle?: number): string => list('at', mm(p.x), mm(p.y), angle === undefined ? '' : String(angle))
 const effects = (size = 1.27, justify = '', hide = false): string => list('effects', `(font (size ${size} ${size}))`, justify && `(justify ${justify})`, hide ? '(hide yes)' : '')
@@ -263,7 +264,8 @@ export function toKicad(doc: SchematicDoc, date = new Date()): string {
     const id = power === null ? c.kind : `${c.kind}/${power}`
     let lib = libs.get(id)
     if (!lib) {
-      const base = (power ?? def.name).replace(/[^\p{L}\p{N}.+-]+/gu, '_').replace(/^_+|_+$/g, '') || 'Symbole'
+      // Shorter than a text can be: what is added to it must not be cut.
+      const base = (power ?? def.name).replace(/[^\p{L}\p{N}.+-]+/gu, '_').slice(0, 100).replace(/^_+|_+$/g, '') || 'Symbole'
       let name = base
       for (let n = 2; names.has(name); n++) name = `${base}_${n}`
       names.add(name)

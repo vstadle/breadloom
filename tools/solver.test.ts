@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { currentsOf, GMIN, solve, type Element } from '../src/simulation/solver.ts'
+import { currentsOf, GMIN, solve, VT, type Element } from '../src/simulation/solver.ts'
 
 /** Random numbers that are the same at every run, so that a failure can be replayed. */
 function dice(seed: number) {
@@ -75,6 +75,17 @@ describe('solver', () => {
         currentsOf(e, v!).forEach((i, end) => { sum[ends[end]!]! += i; largest = Math.max(largest, Math.abs(i)) })
       }
       for (const s of sum.slice(1)) expect(Math.abs(s), `circuit ${seed}`).toBeLessThan(1e-9 + largest * 1e-6)
+    }
+  })
+
+  it('settles when only the leak holds a part of the circuit, like a battery behind an open switch', () => {
+    const red = { is: 0.01 / Math.exp((1.95 - 0.06) / (2 * VT)), n: 2 }
+    for (const volts of [1.5, 3, 4.5, 9, 12]) {
+      for (const ohms of [47, 220, 1e3, 1e4]) {
+        // The battery first, as in the application: the order of the nodes changes the rounding.
+        const parts: Element[] = [{ t: 'V', plus: 0, minus: 1, volts, ohms: 0.1 }, { t: 'R', a: 0, b: 2, ohms }, { t: 'R', a: 2, b: 4, ohms: 6 }, { t: 'D', a: 4, k: 3, ...red }]
+        for (const leak of [GMIN, 1e-9]) expect(solve(5, new Set([3]), parts, leak), `${volts} V, ${ohms} Ω`).not.toBeNull()
+      }
     }
   })
 

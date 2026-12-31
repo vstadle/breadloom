@@ -12,7 +12,15 @@ function apply(dark: boolean): void {
   for (const tell of listeners) tell()
 }
 
-let chosen = isDark() !== system.matches
+/** A choice is stored as long as it stands, even when the system happens to say the same. */
+const stored = (): boolean => {
+  try {
+    return localStorage.getItem('theme') !== null
+  } catch { // storage is blocked
+    return false
+  }
+}
+let chosen = stored()
 system.addEventListener('change', () => { if (!chosen) apply(system.matches) })
 
 /** The new theme spreads from the button: the browser holds a picture of the old one and uncovers the page in a growing circle. */

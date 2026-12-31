@@ -70,7 +70,31 @@ function randomSheet(seed: number): SchematicDoc {
   return toggleNoConnect(doc, pin())
 }
 
+/** A schematic whose texts hold what is pasted by mistake: control characters, and far too long a name. */
+function badTexts(): SchematicDoc {
+  const c = circuit()
+  c.add('R1', 'resistor', '1k')
+  c.add('U1', 'bmp280', `BMP\u0002\n280${'x'.repeat(500)}`)
+  c.net('S\u0007IG', 'R1.1', 'U1.SDA')
+  c.power('3V3\u0000', 'R1.2')
+  c.change((d) => ({ ...updateComponent(d, c.ids.R1!, { ref: 'R\u00011' }), name: 'Essai\u0002' }))
+  return c.doc
+}
+describe('KiCad file', () => {
+  it('holds no control character, and no endless text', () => {
+    const text = toKicad(badTexts())
+    expect(text.replaceAll('\n', '')).not.toMatch(/\p{Cc}/u)
+    expect([...text.matchAll(/"((?:[^"\\]|\\.)*)"/g)].filter((m) => m[1]!.length > 200)).toEqual([])
+    expect(text).toContain('(title "Essai ")')
+  })
+})
+
 describe.skipIf(!installed)('KiCad', () => {
+  it('reads a schematic whose texts were damaged', async () => {
+    const doc = badTexts()
+    expect(await kicadNets(doc)).toEqual(ourNets(doc))
+  })
+
   it('finds the connections of the Plant-GPT node, and no mistake in it', async () => {
     const doc = plantGptNode()
     expect(await kicadNets(doc)).toEqual(ourNets(doc))

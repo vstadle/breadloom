@@ -1,11 +1,13 @@
 import { jsPDF } from 'jspdf'
 import { svg2pdf } from 'svg2pdf.js'
+import { cleanText } from '../core/text.ts'
 import { faceOf, FACES, type Drawing } from './drawing.tsx'
 import medium from './fonts/Barlow-Medium.ttf?url'
 import bold from './fonts/Barlow-SemiBold.ttf?url'
 import semiMedium from './fonts/BarlowSemiCondensed-Medium.ttf?url'
 import semiBold from './fonts/BarlowSemiCondensed-SemiBold.ttf?url'
 import { canvasOf, dataUrl, read, toPng } from './images.ts'
+import { load } from './load.ts'
 import { layoutPage, MARGIN, wrap } from './page.ts'
 import { measurer, svg, textElement } from './svg.ts'
 
@@ -61,7 +63,7 @@ function named(file: ArrayBuffer): Uint8Array<ArrayBuffer> {
 
 /** One A4 page: the drawing as large as it fits, then its name, the view, the date and the credits. Lines and texts stay sharp. */
 export async function toPdf(drawing: Drawing, title: string, view: string, date: string): Promise<Blob> {
-  const fonts = await Promise.all(FILES.map(async (f) => (await dataUrl(await read(f), 'font/ttf')).split(',')[1]!))
+  const fonts = await Promise.all(FILES.map(async (f) => (await dataUrl(await load(read(f)), 'font/ttf')).split(',')[1]!))
   const measure = measurer(SMALL, SMALL_SIZE)
   const creditLines = (width: number) => drawing.credits.flatMap((c) => wrap(c, width, measure))
   const { x, y, w, h } = drawing.box
@@ -77,13 +79,13 @@ export async function toPdf(drawing: Drawing, title: string, view: string, date:
   const bottom = page.h - MARGIN, base = bottom - credits.length * LINE
   const about = `${view} · ${date}`
   const nameWidth = width - measure(about) - GAP
-  let name = title
+  let name = cleanText(title)
   while (name.length > 1 && measurer(NAME, NAME_SIZE)(name) > nameWidth) name = `${name.replace(/…$/, '').slice(0, -1)}…`
   root.append(place, textElement(name, MARGIN, base, NAME, NAME_SIZE, '#15272e'), textElement(about, page.w - MARGIN, base, SMALL, SMALL_SIZE, '#5b6f77', 'end'),
     ...credits.map((l, i) => textElement(l, MARGIN, base + (i + 1) * LINE, SMALL, SMALL_SIZE, '#5b6f77')))
 
   const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: page.landscape ? 'landscape' : 'portrait', compress: true, putOnlyUsedFonts: true })
-  pdf.setProperties({ title, creator: 'BreadLoom' })
+  pdf.setProperties({ title: cleanText(title), creator: 'BreadLoom' })
   const glyphs = FACES.map((f, i) => {
     const file = `${f.family.replace(/ /g, '')}-${f.weight}.ttf`
     pdf.addFileToVFS(file, fonts[i]!)

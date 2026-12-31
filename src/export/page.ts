@@ -1,4 +1,5 @@
 import { defOf } from '../catalog/index.ts'
+import { cleanText } from '../core/text.ts'
 import type { SchematicDoc } from '../core/types.ts'
 import { realPart } from '../wiring/footprints.ts'
 
@@ -32,7 +33,7 @@ export function creditsOf(doc: SchematicDoc): string[] {
     const credit = c && realPart(doc, c.kind)?.credit
     if (!credit) continue
     const by = [credit.author, credit.license ? credit.source : ''].filter((t, i, all) => t && all.indexOf(t) === i).join(', ')
-    const part = defOf(doc, c.kind).name + (by && ` (${by})`)
+    const part = cleanText(defOf(doc, c.kind).name) + (by && ` (${cleanText(by)})`)
     byLicense.set(credit.license, (byLicense.get(credit.license) ?? new Set()).add(part))
   }
   return [...byLicense].map(([license, parts]) => license

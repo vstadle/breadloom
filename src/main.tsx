@@ -12,7 +12,8 @@ import './motion/panels.css'
 import './motion/sheet.css'
 import './motion/current.css'
 import { App } from './App.tsx'
+import { SafeApp } from './ui/Crash.tsx'
 
-createRoot(document.getElementById('root')!).render(<StrictMode><App /></StrictMode>)
+createRoot(document.getElementById('root')!).render(<StrictMode><SafeApp><App /></SafeApp></StrictMode>)
 
 if (import.meta.env.DEV || import.meta.env.MODE === 'test') void import('./testHook.ts').then(({ testHook }) => Object.assign(window, { testHook }))

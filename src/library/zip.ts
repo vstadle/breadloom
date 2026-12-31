@@ -1,12 +1,21 @@
+/** Ten times what a part has. */
+const MAX_FILES = 100
+/** Twice the heaviest part known, in bytes, once everything is out. */
+const MAX_SIZE = 12_000_000
+export class TooLarge extends Error {}
+
 /** Reads the files of a .zip archive. Enough for .fzpz parts: no encryption, no archive over 4 GB. */
-export async function readZip(data: Uint8Array<ArrayBuffer>, wanted: (name: string) => boolean, limit = 30_000_000): Promise<Map<string, Uint8Array>> {
+export async function readZip(data: Uint8Array<ArrayBuffer>, wanted: (name: string) => boolean): Promise<Map<string, Uint8Array>> {
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength)
   let end = data.length - 22
-  while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--
-  if (end < 0) throw new Error('Not a zip archive')
+  const first = Math.max(0, end - 0xffff) // only a comment can follow, and it isn't longer
+  while (end >= first && view.getUint32(end, true) !== 0x06054b50) end--
+  if (end < first) throw new Error('Not a zip archive')
   const files = new Map<string, Uint8Array>()
-  let at = view.getUint32(end + 16, true)
-  for (let left = view.getUint16(end + 10, true); left > 0; left--) {
+  const count = view.getUint16(end + 10, true)
+  if (count > MAX_FILES) throw new TooLarge()
+  let at = view.getUint32(end + 16, true), room = MAX_SIZE
+  for (let left = count; left > 0; left--) {
     if (view.getUint32(at, true) !== 0x02014b50) throw new Error('Damaged zip archive')
     const method = view.getUint16(at + 10, true), size = view.getUint32(at + 20, true)
     const nameLength = view.getUint16(at + 28, true), header = view.getUint32(at + 42, true)
@@ -15,9 +24,11 @@ export async function readZip(data: Uint8Array<ArrayBuffer>, wanted: (name: stri
     if (!wanted(name)) continue
     const start = header + 30 + view.getUint16(header + 26, true) + view.getUint16(header + 28, true)
     const packed = data.subarray(start, start + size)
-    if (method === 0) files.set(name, packed)
-    else if (method === 8) files.set(name, await inflate(packed, limit))
-    else throw new Error('Unknown zip compression')
+    if (method !== 0 && method !== 8) throw new Error('Unknown zip compression')
+    const file = method === 0 ? packed : await inflate(packed, room)
+    room -= file.length // for all of them together: a few bytes of the archive can be listed again and again
+    if (room < 0) throw new TooLarge()
+    files.set(name, file)
   }
   return files
 }
@@ -31,7 +42,7 @@ async function inflate(packed: Uint8Array<ArrayBuffer>, limit: number): Promise<
     size += r.value.length
     if (size > limit) {
       await reader.cancel()
-      throw new Error('File too large')
+      throw new TooLarge()
     }
     chunks.push(r.value)
   }

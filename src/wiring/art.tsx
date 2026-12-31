@@ -42,7 +42,7 @@ const Dome = ({ fill, edge }: { fill: string; edge: string }) => (
 )
 
 function Led({ value }: { value: string }) {
-  const [fill, edge] = LED_TINT[value] ?? LED_TINT.rouge!
+  const [fill, edge] = Object.hasOwn(LED_TINT, value) ? LED_TINT[value]! : LED_TINT.rouge! // the value comes from a file
   return (
     <>
       <Lead points={[[0, 0], [0, -10], [3, -14], [3, -24]]} /><Lead points={[[20, 0], [20, -24]]} />

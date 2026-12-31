@@ -21,7 +21,7 @@ function Tile({ id, image, name, detail, pressed, onPick, onNear }: { id: string
         e.currentTarget.releasePointerCapture?.(e.pointerId)
         onPick()
       }}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(); showCursor() } }}>
+      onClick={(e) => { if (e.detail === 0) { onPick(); showCursor() } }}>
       <img className="thumb real" src={image} alt="" loading="lazy" draggable={false} onLoad={(e) => play(e.currentTarget, 'seen', { opacity: 0 }, 'quick')} />
       <span className="clamp">{name}</span>
     </button>

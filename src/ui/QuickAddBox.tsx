@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState, type CSSProperties } from 'react'
 import { customItems, displayValue, findDef, searchCatalog, type SearchHit } from '../catalog/index.ts'
+import { MAX_TEXT } from '../core/text.ts'
 import { insert, insertLabel, withLibraryPart } from '../editor/actions.ts'
 import { Thumb } from '../editor/Thumb.tsx'
 import type { LibraryItem } from '../library/library.ts'
@@ -71,7 +72,7 @@ export function QuickAddBox({ box, leaving }: { box: QuickAdd; leaving: boolean 
       <input autoFocus type="text" role="combobox" aria-expanded="true" aria-controls="quick-list" aria-activedescendant={`quick-${active}`}
         aria-label={box.wire ? 'Relier ce fil à' : 'Ajouter un composant'}
         placeholder={sheet === 'wiring' ? (box.wire ? 'Relier à…' : 'Ajouter : res 220, led verte, breadboard…') : box.wire ? 'Relier à… ou nommer le fil (SDA)' : 'Ajouter : res 220, led verte, gnd…'}
-        value={query} onChange={(e) => { setQuery(e.target.value); setActive(0) }}
+        value={query} maxLength={box.wire ? undefined /* it may be a name: see setLabel */ : MAX_TEXT} onChange={(e) => { setQuery(e.target.value); setActive(0) }}
         onKeyDown={(e) => {
           if (e.key === 'ArrowDown') move(active + 1)
           else if (e.key === 'ArrowUp') move(active - 1)
@@ -81,7 +82,7 @@ export function QuickAddBox({ box, leaving }: { box: QuickAdd; leaving: boolean 
           e.preventDefault()
           e.stopPropagation()
         }} />
-      <ul id="quick-list" role="listbox" ref={list}>
+      <ul id="quick-list" role="listbox" aria-label="Résultats" ref={list}>
         {entries.map((e, i) => (
           <li key={e.type === 'part' ? `${e.hit.item.id}:${e.hit.value}` : e.type === 'library' ? e.item.id : 'label'} data-glide={e.type === 'part' ? `${e.hit.item.id}:${e.hit.value}` : e.type === 'library' ? e.item.id : 'label'} id={`quick-${i}`} role="option" aria-selected={i === active}
             onPointerMove={() => setActive(i)} onClick={() => choose(e)}>

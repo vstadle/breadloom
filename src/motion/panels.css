@@ -37,6 +37,7 @@
 
 .forget { opacity: 0; scale: 0.6; transition: opacity var(--fade), scale var(--press), color var(--fade); }
 .slot:hover .forget, .slot:focus-within .forget { opacity: 1; scale: 1; }
+@media (hover: none) { .forget { opacity: 1; scale: 1; } }
 .new-module, .more { transition: border-color var(--fade), color var(--fade), background-color var(--fade); }
 
 /* Where the results are about to be. Still: the wait is short, and nothing should blink. */

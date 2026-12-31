@@ -9,5 +9,5 @@ export default defineConfig(({ mode }) => ({
   server: { port: 5173, strictPort: true },
   preview: { port: 5173, strictPort: true },
   // Long random series take a few seconds, and much more on a busy machine.
-  test: { testTimeout: 20_000, include: ['src/**/*.test.ts', 'tools/**/*.test.ts'], environment: 'node' },
+  test: { testTimeout: 20_000, setupFiles: ['src/wiring/agree.setup.ts'], include: ['src/**/*.test.ts', 'tools/**/*.test.ts'], environment: 'node' },
 }))

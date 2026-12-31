@@ -1,6 +1,7 @@
 import type { SchematicDoc } from '../core/types.ts'
 import type { Sheet } from '../wiring/sync.ts'
 import { takeDrawing, type LayerView } from './drawing.tsx'
+import { load } from './load.ts'
 import { fileName } from './page.ts'
 import { toPngFile, toSvg } from './picture.ts'
 
@@ -20,6 +21,6 @@ export async function exportView(doc: SchematicDoc, sheet: Sheet, format: Format
   const view = sheet === 'wiring' ? 'Câblage' : 'Schéma'
   const blob = format === 'svg' ? new Blob([(await toSvg(drawing, doc.name)).text], { type: 'image/svg+xml' })
     : format === 'png' ? await toPngFile(drawing, doc.name)
-    : await (await import('./pdf.ts')).toPdf(drawing, doc.name, view, new Date().toLocaleDateString('fr', { dateStyle: 'long' }))
+    : await (await load(import('./pdf.ts'))).toPdf(drawing, doc.name, view, new Date().toLocaleDateString('fr', { dateStyle: 'long' }))
   return { file: fileName(doc.name, view.toLowerCase(), format), blob, missing: drawing.missing }
 }

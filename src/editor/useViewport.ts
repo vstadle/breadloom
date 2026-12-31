@@ -121,6 +121,25 @@ export function useViewport(svg: RefObject<SVGSVGElement | null>, active: boolea
   return { at, panning, setPanning, spaceHeld }
 }
 
+/**
+ * Escape gives up what the pointer has started on the sheet. It is heard before the shortcuts, which would let it go on at
+ * the next move. `giveUp` answers false when there is nothing to give up: Escape then does what it does elsewhere.
+ */
+export function useGivingUp(active: boolean, giveUp: () => boolean): void {
+  const latest = useRef(giveUp)
+  useEffect(() => { latest.current = giveUp })
+  useEffect(() => {
+    if (!active) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || !latest.current()) return
+      e.preventDefault()
+      e.stopPropagation()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [active])
+}
+
 /** Room a label needs on the right of the pointer, in pixels. */
 const LABEL_ROOM = 260
 /** Place of the label shown beside a point of the screen: on its left near the right edge, where it would be cut. */

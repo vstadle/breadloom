@@ -1,5 +1,5 @@
 import type { Point } from '../core/types.ts'
-import { settleTime, springAt, SPRINGS, type Rhythm } from './motion.ts'
+import { springAt, SPRINGS, timing, type Rhythm } from './motion.ts'
 
 /**
  * Moves things on the sheet by springs that can be interrupted: a new move starts from the place and with the speed that
@@ -17,6 +17,9 @@ interface Run {
 }
 const runs = new Map<string, Run>()
 let frame = 0
+/** One time for all that is done until the next frame: what starts together stays together, however long the rest takes. */
+let clock = 0
+const time = (): number => (clock ||= performance.now())
 
 /** Where a run is: a spring is linear, so two numbers are enough for all its offsets. */
 function where({ rhythm, start, offsets, speeds }: Run, now: number): { offsets: number[]; speeds: number[] } {
@@ -28,24 +31,26 @@ function where({ rhythm, start, offsets, speeds }: Run, now: number): { offsets:
 
 function tick(now: number): void {
   frame = 0
+  clock = now
   for (const [key, run] of runs) {
-    if (now - run.start > settleTime(SPRINGS[run.rhythm]) * 1200) {
+    if (now - run.start > timing(run.rhythm).duration * 1.2) {
       runs.delete(key)
       run.end()
     } else run.write(where(run, now).offsets)
   }
+  clock = 0
   if (runs.size) frame = requestAnimationFrame(tick)
 }
 
 export const isMoving = (key: string): boolean => runs.has(key)
 export const nowOf = (key: string): { offsets: number[]; speeds: number[] } | null => {
   const run = runs.get(key)
-  return run ? where(run, performance.now()) : null
+  return run ? where(run, time()) : null
 }
 
 /** Brings the offsets back to 0. The first position is written at once: nothing shows at its final place before. */
 export function moveBack(key: string, rhythm: Rhythm, offsets: readonly number[], speeds: readonly number[] | null, write: Run['write'], end: () => void, delay = 0): void {
-  runs.set(key, { rhythm, start: performance.now() + delay, offsets, speeds: speeds ?? offsets.map(() => 0), write, end })
+  runs.set(key, { rhythm, start: time() + delay, offsets, speeds: speeds ?? offsets.map(() => 0), write, end })
   write(offsets)
   frame ||= requestAnimationFrame(tick)
 }

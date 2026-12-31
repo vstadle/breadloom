@@ -11,8 +11,9 @@ There is no account and no server: schematics are saved in the browser. The inte
 - **Two views in sync:** « Schéma » for the symbols, « Câblage » for the breadboard.
 - **Over 2,300 illustrated parts**, plus boards and modules drawn for this project: Raspberry Pi 5 and Pico, ESP32, Arduino
   Uno, sensors, an OLED screen, a servo…
-- **Circuit checks as you draw:** short circuits, 5 V on a 3.3 V pin, two devices at the same I2C address, modules without
-  power… Click an alert to see where it is, or ignore it for good.
+- **Circuit checks as you draw:** short circuits, 5 V on a 3.3 V pin even through a resistor, reversed supplies, grounds that
+  aren't joined, two devices at the same I2C address, modules without power… Click an alert to see where it is, or ignore it
+  for good. No alert means that nothing known is wrong, not that everything is right: check your circuit before you power it.
 - **Simulation (« Simuler »):** steady-state voltages and currents. LEDs light up, and the current runs in the wires in its
   real direction, faster when it is stronger. Set each GPIO to high, low or input, press the buttons, and when a LED stays
   off, the panel says why and offers to light it. Values are typical ones; parts without an electrical model are listed.
@@ -48,7 +49,7 @@ Keep port 5173: browsers store data per address, so your schematics would not sh
   join), `sync.ts` (keeps both views in agreement), `art.tsx` (drawings).
 - `src/layers/`: layers and groups of wires (`groups.ts`). `seen.ts` tells what is visible, hidden or faint; the circuit
   itself stays whole.
-- `src/checks/issues.ts`: circuit checks, one function per family of rules.
+- `src/checks/`: circuit checks. `issues.ts` has one function per family of rules, `computed.ts` those that take a calculation.
 - `src/simulation/`: voltages and currents. `solver.ts` (calculation), `models.ts` (electrical values of the parts),
   `simulate.ts` (from the schematic to the calculation), `explain.ts` (why a LED is off), `flow.ts` (current in each wire).
 - `src/motion/`: animations. The rules and rhythms are in `motion.ts`; everything is immediate when they are turned off.

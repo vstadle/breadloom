@@ -1,10 +1,12 @@
 import { useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { defOf, MAX_CONNECTOR_PINS } from '../catalog/index.ts'
 import { computeNets, pinKey, type Net, type Netlist } from '../core/nets.ts'
+import { MAX_TEXT } from '../core/text.ts'
 import type { Component, Id, SchematicDoc, Wire, WireGroup } from '../core/types.ts'
 import { bringToFront, describe, duplicate, groupSelection, labelAt, mirror, remove, renameNet, rotate, setRef, setValue, ungroupSelection } from '../editor/actions.ts'
 import { groupOf, membersOf, renameGroup, wireOf } from '../layers/groups.ts'
-import { chosenLayer, followerOf, layerOf, movable, moveToLayer, NO_LAYER } from '../layers/layers.ts'
+import { chosenLayer, followerOf, layerOf, MAX_LAYER_NAME, movable, moveToLayer, NO_LAYER } from '../layers/layers.ts'
 import { modelsOf } from '../parts/index.ts'
 import { commit, select, useEditor } from '../store/editor.ts'
 import { WIRE_COLORS } from '../wiring/colors.ts'
@@ -20,7 +22,11 @@ import { Icon } from './Icon.tsx'
 import { Live, Pill, useTurn } from './Moving.tsx'
 import { Controls, Measures, SimulationPanel } from './SimulationPanel.tsx'
 
-function TextField({ label, value, onApply, hint }: { label: string; value: string; onApply: (v: string) => string | null; hint?: string }) {
+function TextField({ label, value, onApply, hint, max }: {
+  label: string; value: string; onApply: (v: string) => string | null; hint?: string
+  /** Longest text. None for the name of a wire, which is refused whole: cut, two long ones could become the same, and join. */
+  max?: number
+}) {
   const [text, setText] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const apply = () => {
@@ -34,10 +40,13 @@ function TextField({ label, value, onApply, hint }: { label: string; value: stri
   return (
     <label className="form-row">
       <span>{label}</span>
-      <input value={text ?? value} placeholder={hint} aria-invalid={error !== null} onChange={(e) => { setText(e.target.value); setError(null) }} onBlur={apply}
+      <input value={text ?? value} placeholder={hint} maxLength={max} aria-invalid={error !== null} onChange={(e) => { setText(e.target.value); setError(null) }} onBlur={apply}
         onKeyDown={(e) => {
           if (e.key === 'Enter') apply()
-          if (e.key === 'Escape') { setText(null); setError(null); e.currentTarget.blur() }
+          if (e.key === 'Escape') {
+            flushSync(() => { setText(null); setError(null) }) // before the field is left, which applies what it holds
+            e.currentTarget.blur()
+          }
           e.stopPropagation()
         }} />
       {error && <em role="alert">{error}</em>}
@@ -57,7 +66,7 @@ function netSummary(net: Net, self: Id): string {
 function setKind(doc: SchematicDoc, id: Id, kind: string): void {
   const next = changeKind(doc, id, kind)
   if (next) commit(next)
-  else useEditor.setState({ info: null, notice: 'Pas assez de place à côté de cette pièce sur la plaque. Éloigne d’abord sa voisine, puis recommence.' })
+  else useEditor.setState({ info: null, notice: 'Pas assez de place à côté de ce composant sur la breadboard. Éloigne d’abord son voisin, puis recommence.' })
 }
 
 /**
@@ -93,13 +102,13 @@ function ComponentPanel({ doc, c, nets, sim }: { doc: SchematicDoc; c: Component
     <>
       <h2>{def.name}</h2>
       {sim && !def.netName && <><Measures doc={doc} sim={sim} c={c} /><Controls doc={doc} sim={sim} only={c.id} /></>}
-      {!def.netName && <TextField key={`ref-${c.id}`} label="Repère" value={c.ref} onApply={(v) => setRef(c.id, v)} />}
+      {!def.netName && <TextField key={`ref-${c.id}`} label="Repère" value={c.ref} max={MAX_TEXT} onApply={(v) => setRef(c.id, v)} />}
       {def.value.type === 'choice' ? (
         <label className="form-row"><span>Couleur</span>
           <select value={c.value} onChange={(e) => setValue(c.id, e.target.value)}>{def.value.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
         </label>
       ) : def.value.type !== 'none' && (
-        <TextField key={`value-${c.id}`} label={def.netName ? 'Nom' : def.value.type === 'quantity' ? `Valeur (${def.value.unit})` : 'Valeur'} value={c.value} onApply={(v) => setValue(c.id, v)} />
+        <TextField key={`value-${c.id}`} label={def.netName ? 'Nom' : def.value.type === 'quantity' ? `Valeur (${def.value.unit})` : 'Valeur'} value={c.value} max={def.netName ? undefined : MAX_TEXT} onApply={(v) => setValue(c.id, v)} />
       )}
       {connector && (
         <label className="form-row"><span>Broches</span>
@@ -243,7 +252,7 @@ export function Inspector() {
         : label ? <><h2>Étiquette</h2><TextField key={label.id} label="Nom du fil" value={label.name} onApply={(v) => { renameNet(label.pos, v); return null }} /></>
         : <h2>{selection.size > 1 ? `${selection.size} éléments` : 'Broche non utilisée'}</h2>}
       {group && (
-        <TextField key={group.id} label="Groupe" value={group.name} onApply={(v) => {
+        <TextField key={group.id} label="Groupe" value={group.name} max={MAX_LAYER_NAME} onApply={(v) => {
           if (!v.trim()) return 'Donne un nom au groupe'
           commit(renameGroup(doc, group.id, v))
           return null
@@ -253,7 +262,7 @@ export function Inspector() {
       <div className="actions">
         {hasParts && <button type="button" onClick={rotate} title="Tourner (R)"><Icon name="rotate" /> Tourner</button>}
         {hasParts && !wiring && <button type="button" onClick={mirror} title="Miroir (M)"><Icon name="mirror" /> Miroir</button>}
-        {hasParts && <button type="button" onClick={duplicate} title="Dupliquer (Ctrl+D)"><Icon name="copy" /> Dupliquer</button>}
+        {hasParts && <button type="button" onClick={duplicate} title="Dupliquer (Ctrl + D)"><Icon name="copy" /> Dupliquer</button>}
         {parts.length > 0 && (
           <button type="button" className="wide" onClick={() => bringToFront(!inFront)} title={inFront ? 'Les fils passeront devant' : 'Les fils passeront derrière'}>
             <Icon name="layers" /> {inFront ? 'Mettre à l’arrière-plan' : 'Mettre au premier plan'}

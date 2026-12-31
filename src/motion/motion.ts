@@ -10,19 +10,23 @@ import { useSyncExternalStore } from 'react'
 
 // --------------------------------------------------------------------------------------------- full or reduced
 
-/** On the root element, set by index.html before anything is drawn. It follows the system until the switch is used. */
 const inPage = typeof document !== 'undefined'
 const system = inPage ? matchMedia('(prefers-reduced-motion: reduce)') : null
 const listeners = new Set<() => void>()
 
-/** False when motion is reduced, and outside a page. */
+/**
+ * False when motion is reduced, and outside a page. The answer is on the root element, set by index.html before anything is
+ * drawn. It follows the system until the switch is used.
+ */
 export const motionOn = (): boolean => inPage && document.documentElement.dataset.motion !== 'reduced'
 
 function apply(on: boolean): void {
   document.documentElement.dataset.motion = on ? 'full' : 'reduced'
   for (const tell of listeners) tell()
 }
-let chosen = inPage && motionOn() === system!.matches
+/** A choice holds as long as it is stored, also while the system happens to say the same. */
+const isStored = (): boolean => { try { return localStorage.getItem('motion') !== null } catch { return false } }
+let chosen = inPage && isStored()
 system?.addEventListener('change', () => { if (!chosen) apply(!system.matches) })
 
 export function setMotion(on: boolean): void {

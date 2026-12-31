@@ -7,18 +7,20 @@ import type { WiringHit } from './edit.ts'
 import { contactsOf, wiringNets } from './nets.ts'
 import type { Sheet } from './sync.ts'
 
-/** Name of a breadboard, with a number when there are several of its kind. */
+/** Name of a breadboard, with a number when there are several of its kind. Empty when it is gone. */
 export function boardWords(doc: SchematicDoc, id: Id): string {
-  const { kind } = doc.wiring.boards[id]!
+  const kind = doc.wiring.boards[id]?.kind
+  if (!kind) return ''
   const alike = Object.values(doc.wiring.boards).filter((b) => b.kind === kind)
   return BOARDS[kind].name + (alike.length > 1 ? ` nº ${alike.findIndex((b) => b.id === id) + 1}` : '')
 }
 
-/** What is under the pointer, in words. */
+/** What is under the pointer, in words. Empty for something that is gone: the pointer may rest where it was. */
 export function nameOf(doc: SchematicDoc, hit: WiringHit): string {
   if (hit.type === 'leg') {
-    const c = doc.components[hit.component]!
-    const pin = defOf(doc, c.kind).pins.find((p) => p.id === hit.pin)!
+    const c = doc.components[hit.component]
+    const pin = c && defOf(doc, c.kind).pins.find((p) => p.id === hit.pin)
+    if (!pin) return ''
     const number = pin.number && pin.number !== pin.name ? `, broche ${pin.number}` : ''
     return `${c.ref} · ${pin.name}${number}`
   }

@@ -58,12 +58,12 @@ export function turnInWiring(): void {
       const turned = { ...s, turns, inPlace }, next = arranged(turned)
       if (selfShorts(s.base, next).length || (checked && !sameCircuit(next))) continue
       if (show(turned, next) && quarters > 1) {
-        useEditor.setState({ info: `Tourné de ${90 * quarters}° : à ${90 * (quarters - 1)}°, la plaque relierait des broches qui ne doivent pas l’être.` })
+        useEditor.setState({ info: `Tourné de ${90 * quarters}° : à ${90 * (quarters - 1)}°, la breadboard relierait des broches qui ne doivent pas l’être.` })
       }
       return
     }
   }
-  useEditor.setState({ ...QUIET, notice: 'Impossible de tourner ici : la plaque relierait des broches qui ne doivent pas l’être. Déplace d’abord la pièce.' })
+  useEditor.setState({ ...QUIET, notice: 'Impossible de tourner ici : la breadboard relierait des broches qui ne doivent pas l’être. Déplace d’abord le composant.' })
 }
 
 /** Enough steps to get over the rails or a column, where a row of pins can't stop. */

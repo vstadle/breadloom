@@ -23,7 +23,7 @@ const MIX: Readonly<Record<string, Rgb>> = { R: [255, 40, 40], G: [40, 235, 80],
 /** Color and strength of a LED. The colors of a RGB one add up as they do for the eye. */
 export function lightOf(c: Component, levels: Readonly<Record<string, number>>): { color: string; level: number } {
   const level = Math.max(0, ...Object.values(levels))
-  if (c.kind === 'led' || level === 0) return { color: `rgb(${(LIGHT[c.value] ?? LIGHT.rouge!).join(' ')})`, level }
+  if (c.kind === 'led' || level === 0) return { color: `rgb(${LIGHT[Object.hasOwn(LIGHT, c.value) ? c.value : 'rouge']!.join(' ')})`, level }
   const sum = [0, 1, 2].map((i) => Object.entries(levels).reduce((s, [name, l]) => s + l * l * MIX[name]![i]!, 0))
   const top = Math.max(...sum)
   // White light would not show on a light sheet: the closer to white, the colder, like the white LEDs.

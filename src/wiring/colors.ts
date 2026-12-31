@@ -18,6 +18,8 @@ export const WIRE_COLORS: Readonly<Record<string, { readonly label: string; read
   white: { label: 'Blanc', core: '#fbfbfb', edge: '#8d979c' },
   brown: { label: 'Marron', core: '#9c6b43', edge: '#5b3a1f' },
 }
+/** Color of a wire by its name. The name comes from a file: one that isn't known gives green. */
+export const jumperColor = (name: string): { readonly core: string; readonly edge: string } => (Object.hasOwn(WIRE_COLORS, name) ? WIRE_COLORS[name]! : WIRE_COLORS.green!)
 /** For the signals without a usual color, in this order. */
 const FREE = ['green', 'orange', 'purple', 'white', 'brown', 'yellow', 'blue'] as const
 

@@ -1,3 +1,4 @@
+import { cleanText } from '../core/text.ts'
 import type { ModuleDef, ModulePin, PinDef, PinType, SymbolDef } from '../core/types.ts'
 
 const CHAR = 0.72 // average width of a pin-name character, in grid units
@@ -56,7 +57,7 @@ function pinType(name: string): PinType {
 }
 
 /** Turns "VCC, GND, SDA, SCL" into the pins of a module. */
-export const pinsFromText = (text: string): ModulePin[] => arrangePins(text.split(/[\n,;]+/).map((s) => ({ name: s.trim() })).filter((p) => p.name))
+export const pinsFromText = (text: string): ModulePin[] => arrangePins(text.split(/[\n,;]+/).map((s) => ({ name: cleanText(s).trim() })).filter((p) => p.name))
 
 /** Supplies on top, grounds at the bottom, signals on the sides. */
 export function arrangePins(names: readonly { readonly name: string; readonly id?: string }[]): ModulePin[] {

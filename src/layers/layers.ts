@@ -1,4 +1,5 @@
 import { defOf } from '../catalog/index.ts'
+import { cleanText } from '../core/text.ts'
 import type { Breadboard, Component, Id, SchematicDoc, Wire } from '../core/types.ts'
 import { newId } from '../core/wires.ts'
 import { allWires, changeWires, groupOf, membersOf, wireOf } from './groups.ts'
@@ -87,7 +88,7 @@ export function movable(doc: SchematicDoc, ids: Iterable<Id>): Id[] {
 }
 
 export const MAX_LAYER_NAME = 60
-export const cleanName = (name: string): string => name.trim().slice(0, MAX_LAYER_NAME)
+export const cleanName = (name: string): string => cleanText(name).trim().slice(0, MAX_LAYER_NAME)
 
 /** Adds a layer, with some parts in it already. */
 export function addLayer(doc: SchematicDoc, ids: Iterable<Id> = [], name = ''): { doc: SchematicDoc; id: Id } {

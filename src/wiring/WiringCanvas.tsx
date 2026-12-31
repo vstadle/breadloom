@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { defOf } from '../catalog/index.ts'
 import { closestOnPolyline, key, rectOf, same, snapPoint } from '../core/geometry.ts'
 import type { Id, Jumper, Point, Rect, SchematicDoc } from '../core/types.ts'
@@ -11,7 +11,7 @@ import { handAt, holdInWiring, pointer, reachOf, targetAt, toggleContact } from 
 import { showCursor, useSheetKeys } from '../editor/cursor.ts'
 import { KeyCursor } from '../editor/KeyCursor.tsx'
 import { useSheet } from '../editor/useSheet.ts'
-import { besidePoint, stayed, usePlacing, useViewport } from '../editor/useViewport.ts'
+import { besidePoint, stayed, useGivingUp, usePlacing, useViewport } from '../editor/useViewport.ts'
 import { commit, commitWiring, editInline, openQuickAdd, panBy, seenDoc, select, setDraft, setMode, toScreen, U, useEditor } from '../store/editor.ts'
 import { partWords, pinVolts, useSimulation } from '../simulation/readings.ts'
 import type { Simulation } from '../simulation/simulate.ts'
@@ -28,16 +28,19 @@ const DRAG_THRESHOLD = 4 // pixels
 const SLOW = 25
 const PAUSE = 120
 
+/** A drag starts from the circuit `base`, and has last shown `shown`. */
 type Gesture =
   | { type: 'pan'; x: number; y: number }
-  | { type: 'press'; x: number; y: number; start: Point; hit: WiringHit | null; add: boolean; alone: boolean }
-  | { type: 'move'; start: Point; from: Series; delta: Point; slow: boolean; pause?: number }
-  | { type: 'bend'; start: Point; base: SchematicDoc; ids: ReadonlySet<Id>; wire: Id; segment: number; horizontal: boolean; delta: number }
-  | { type: 'replug'; wire: Id; end: 0 | 1; base: SchematicDoc }
+  | { type: 'press'; base: SchematicDoc; x: number; y: number; start: Point; hit: WiringHit | null; add: boolean; alone: boolean }
+  | { type: 'move'; start: Point; base: SchematicDoc; shown: SchematicDoc | null; from: Series; delta: Point; slow: boolean; pause?: number }
+  | { type: 'bend'; start: Point; base: SchematicDoc; shown: SchematicDoc | null; ids: ReadonlySet<Id>; wire: Id; segment: number; horizontal: boolean; delta: number }
+  | { type: 'replug'; wire: Id; end: 0 | 1; base: SchematicDoc; shown: SchematicDoc | null }
   | { type: 'select'; start: Point; before: ReadonlySet<Id> }
   | { type: 'wire' }
 
 interface Hover {
+  /** The circuit it was found in: it may be gone from another one. */
+  readonly doc: SchematicDoc
   readonly hit: WiringHit | null
   readonly at: Point
 }
@@ -59,7 +62,8 @@ export function WiringCanvas() {
   const over = useRef<SVGGElement>(null), under = useRef<SVGGElement>(null)
   const gesture = useRef<Gesture | null>(null)
   const { at, panning, setPanning, spaceHeld } = useViewport(svg, active)
-  const [hover, setHover] = useState<Hover | null>(null)
+  const [found, setHover] = useState<Hover | null>(null)
+  const hover = found?.doc === doc ? found : null
   const [band, setBand] = useState<Rect | null>(null)
   const [preview, setPreview] = useState<{ points: readonly Point[]; target: Point | null; at: Point } | null>(null)
   // What the pointer had started ends with the view: this sheet comes back as new.
@@ -119,21 +123,28 @@ export function WiringCanvas() {
       if (target) setMode({ type: 'wire', from: target.pos, via: [] })
       return
     }
-    if (target && same(target.pos, from)) setMode({ type: 'idle' })
+    if (target && same(target.pos, from)) {
+      if (!released) setMode({ type: 'idle' }) // otherwise the hand shook during a click: the wire has started, as after any click
+    }
     else if (target) {
       const wired = connectPoints(s.doc, from, target.pos, via)
       commit(wired, [])
       setMode({ type: 'idle' })
-      if (wired === s.doc) useEditor.setState({ notice: 'Ces deux trous sont déjà reliés sous la plaque.' })
+      if (wired === s.doc) useEditor.setState({ notice: 'Ces deux trous sont déjà reliés sous la breadboard.' })
     } else if (released) openQuickAdd({ at: snapPoint(p, 2), wire: { from, via } })
     else if (!same(snapPoint(p), via.at(-1) ?? from)) useEditor.setState({ mode: { type: 'wire', from, via: [...via, snapPoint(p)] } })
+  }
+
+  const show = (g: Extract<Gesture, { type: 'move' | 'bend' | 'replug' }>, shown: SchematicDoc) => {
+    g.shown = shown
+    setDraft(shown)
   }
 
   const onPointerDown = (e: ReactPointerEvent<SVGSVGElement>) => {
     const p = at(e)
     pointer.world = p
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur() // first: a field that is left applies what it holds
     const s = useEditor.getState()
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     if (s.quickAdd || s.inline) useEditor.setState({ quickAdd: null, inline: null })
     if (e.button === 1 || e.button === 2 || spaceHeld.current) {
       gesture.current = { type: 'pan', x: e.clientX, y: e.clientY }
@@ -151,10 +162,10 @@ export function WiringCanvas() {
     const only = s.selection.size === 1 ? s.doc.wiring.wires[[...s.selection][0]!] : undefined
     const end = only ? ([only.points[0]!, only.points.at(-1)!] as const).findIndex((q) => Math.hypot(q.x - p.x, q.y - p.y) < 0.95) : -1
     if (only && end >= 0) {
-      gesture.current = { type: 'replug', wire: only.id, end: end as 0 | 1, base: s.doc }
+      gesture.current = { type: 'replug', wire: only.id, end: end as 0 | 1, base: s.doc, shown: null }
       return
     }
-    gesture.current = { type: 'press', x: e.clientX, y: e.clientY, start: p, hit: hitWiring(seenDoc(), p, reachOf(s.view.zoom)), add: e.shiftKey || e.ctrlKey || e.metaKey, alone: e.altKey }
+    gesture.current = { type: 'press', base: s.doc, x: e.clientX, y: e.clientY, start: p, hit: hitWiring(seenDoc(), p, reachOf(s.view.zoom)), add: e.shiftKey || e.ctrlKey || e.metaKey, alone: e.altKey }
   }
 
   const onPointerMove = (e: ReactPointerEvent<SVGSVGElement>) => {
@@ -189,10 +200,10 @@ export function WiringCanvas() {
       const delta = Math.round(g.horizontal ? p.y - g.start.y : p.x - g.start.x)
       if (delta === g.delta) return
       g.delta = delta
-      setDraft(bendTogether(g.base, g.ids, g.wire, g.segment, delta))
+      show(g, bendTogether(g.base, g.ids, g.wire, g.segment, delta))
     } else if (g.type === 'replug') {
       const target = targetAt(p)
-      setDraft(target ? replug(g.base, g.wire, g.end, target.pos) : g.base)
+      show(g, target ? replug(g.base, g.wire, g.end, target.pos) : g.base)
     } else if (g.type === 'select') {
       const r = rectOf([g.start, p])
       setBand(r)
@@ -205,14 +216,40 @@ export function WiringCanvas() {
     g.delta = delta
     clearTimeout(g.pause)
     if (g.slow) {
-      setDraft(dragged(g.from, delta, true))
-      g.pause = window.setTimeout(() => { if (gesture.current === g && useEditor.getState().draft) setDraft(dragged(g.from, delta)) }, PAUSE)
+      show(g, dragged(g.from, delta, true))
+      g.pause = window.setTimeout(() => { if (gesture.current === g && useEditor.getState().draft) show(g, dragged(g.from, delta)) }, PAUSE)
       return
     }
     const start = performance.now()
-    setDraft(dragged(g.from, delta))
+    show(g, dragged(g.from, delta))
     g.slow = performance.now() - start > SLOW
   }
+
+  // A key has acted during a drag, or had nothing to do: both take away what was shown. The drag goes on from the circuit as it
+  // is now, so that R turns the part in hand. It ends when what was held is gone, or when something else has started.
+  useLayoutEffect(() => {
+    const g = gesture.current, s = useEditor.getState()
+    if (!active || !g || !('base' in g)) return
+    const changed = s.doc !== g.base
+    if (s.mode.type !== 'idle' || s.quickAdd || (changed && (g.type !== 'move' || !s.selection.size))) {
+      gesture.current = null
+      if (s.draft) setDraft(null)
+    } else if (g.type === 'press') return
+    else if (changed && g.type === 'move') {
+      g.base = s.doc
+      g.from = currentSeries()
+      if (g.shown) moveTo(g, g.delta)
+    } else if (g.shown && !s.draft) setDraft(g.shown)
+  }, [active, doc, draft, mode, quickAdd])
+  useGivingUp(active, () => {
+    const g = gesture.current
+    if (!g || g.type === 'pan' || g.type === 'press' || g.type === 'wire') return false
+    gesture.current = null
+    setBand(null)
+    setDraft(null)
+    if (g.type === 'select') select(g.before)
+    return true
+  })
 
   /** The button is held and the pointer has moved: decide what is being dragged. */
   const begin = (g: Extract<Gesture, { type: 'press' }>) => {
@@ -225,10 +262,10 @@ export function WiringCanvas() {
     } else if (hit?.type === 'wire') {
       const w = s.doc.wiring.wires[hit.id]!
       if (g.alone || !s.selection.has(hit.id)) select(taken(g))
-      gesture.current = { type: 'bend', start: g.start, base: s.doc, ids: useEditor.getState().selection, wire: hit.id, segment: hit.segment, horizontal: w.points[hit.segment]!.y === w.points[hit.segment + 1]!.y, delta: 0 }
+      gesture.current = { type: 'bend', start: g.start, base: s.doc, shown: null, ids: useEditor.getState().selection, wire: hit.id, segment: hit.segment, horizontal: w.points[hit.segment]!.y === w.points[hit.segment + 1]!.y, delta: 0 }
     } else if (hit) {
       if (!s.selection.has(hit.id)) select([hit.id])
-      gesture.current = { type: 'move', start: g.start, from: currentSeries(), delta: { x: 0, y: 0 }, slow: false }
+      gesture.current = { type: 'move', start: g.start, base: s.doc, shown: null, from: currentSeries(), delta: { x: 0, y: 0 }, slow: false }
     } else gesture.current = { type: 'select', start: g.start, before: g.add ? s.selection : new Set() }
   }
 
@@ -240,7 +277,7 @@ export function WiringCanvas() {
     if (g.type === 'pan') setPanning(spaceHeld.current)
     else if (g.type === 'wire') wireTo(at(e), true)
     else if (g.type === 'move') { if (s.draft) drop(g.from, g.delta) }
-    else if (g.type === 'bend' || g.type === 'replug') commitWiring(s.draft ?? s.doc)
+    else if (g.type === 'bend' || g.type === 'replug') commit(s.draft ?? s.doc) // no part has moved: the breadboard joins nothing new
     else if (g.type === 'select') setBand(null)
     else click(g)
   }
@@ -276,8 +313,14 @@ export function WiringCanvas() {
   const hoverAt = (p: Point) => {
     const s = useEditor.getState()
     const hit = hitWiring(seenDoc(), p, reachOf(s.view.zoom))
-    setHover((h) => (h && JSON.stringify(h.hit) === JSON.stringify(hit) ? h : { hit, at: p }))
+    setHover((h) => (h?.doc === s.doc && JSON.stringify(h.hit) === JSON.stringify(hit) ? h : { doc: s.doc, hit, at: p }))
   }
+
+  // The circuit has changed under a pointer that rests: what is there now?
+  useLayoutEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- no pointer move tells it
+    if (active && found && found.doc !== doc && mode.type === 'idle' && !gesture.current && pointer.world) hoverAt(pointer.world)
+  }, [active, doc, found, mode.type])
 
   useSheetKeys({
     point: (p) => {
@@ -295,7 +338,7 @@ export function WiringCanvas() {
         else wireTo(p, false)
       } else {
         const under = hitWiring(seenDoc(), p, reachOf(s.view.zoom))
-        if (under) click({ type: 'press', x: 0, y: 0, start: p, hit: under, add, alone: false })
+        if (under) click({ type: 'press', base: s.doc, x: 0, y: 0, start: p, hit: under, add, alone: false })
         else openQuickAdd({ at: p })
       }
     },

@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { ModuleDef } from '../core/types.ts'
+import { parseModule } from '../store/schema.ts'
 import { deleteImport, listImports, saveImport } from '../store/storage.ts'
 import { convertPart, PartError } from './convert.ts'
 import { drawingOf, unpackPart } from './import.ts'
@@ -32,10 +33,12 @@ export async function importPart(file: File): Promise<ModuleDef> {
   const { drawing, type } = await drawingOf(part.svg, part.art)
   const src = type === 'webp' ? `data:image/webp;base64,${drawing}` : `data:image/svg+xml;base64,${base64(drawing)}`
   if (src.length > MAX_DRAWING) throw new PartError('Le dessin de ce composant est trop lourd.')
-  const module: ModuleDef = {
+  // Checked like any part read again later: one that is refused then would take the whole schematic with it.
+  const module = parseModule({
     id: await idOf(data), name: part.module.name, pins: part.module.pins, ...(part.module.ties && { ties: part.module.ties }),
     real: { ...part.module.real, art: { src, ...part.art }, credit: { author: part.author, source: 'Fichier importé', ...(part.url && { url: part.url }), license: '' } },
-  }
+  } satisfies ModuleDef)
+  if (!module) throw new PartError('Ce composant est abîmé et n’a pas pu être importé.')
   await saveImport(module)
   await readImports()
   return module

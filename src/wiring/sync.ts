@@ -316,14 +316,29 @@ function joinOnSheet(doc: SchematicDoc, keys: readonly string[]): SchematicDoc {
       next = wired
       continue
     }
-    // No room for a wire: give both ends the same name.
+    // No room for a wire: give both ends the same name. The one of a power symbol comes first, since it can't be changed.
     const names = [a, b].map((k) => list.nets[list.ofPin.get(k)!]!.names[0])
-    const shared = names[0] ?? names[1] ?? freeName(next, a, b)
+    const shared = names.find((n) => n && symbolOf(next, n)) ?? names[0] ?? names[1] ?? freeName(next, a, b)
     const before = next
-    for (const [i, k] of [a, b].entries()) if (names[i] !== shared) next = setLabel(next, freeAnchor(next, sets.find((s) => s.includes(k))!, placed), shared)
+    for (const [i, k] of [a, b].entries()) if (names[i] !== shared) next = nameNet(next, names[i], shared, () => freeAnchor(next, sets.find((s) => s.includes(k))!, placed))
     if (next === before) return next
   }
   return next
+}
+
+const symbolOf = (doc: SchematicDoc, name: string): Component | undefined => Object.values(doc.components).find((c) => {
+  const { netName } = defOf(doc, c.kind)
+  return netName !== undefined && (netName === 'value' ? c.value : netName) === name
+})
+
+/**
+ * Gives a name to a net. The one it had on labels changes everywhere: on a single pin, it would leave the others behind. A
+ * power symbol keeps its own, and takes the new one beside it.
+ */
+function nameNet(doc: SchematicDoc, old: string | undefined, name: string, anchor: () => Point): SchematicDoc {
+  const symbol = old === undefined ? undefined : symbolOf(doc, old)
+  if (old === undefined || symbol) return setLabel(doc, symbol?.pos ?? anchor(), name)
+  return { ...doc, labels: Object.fromEntries(Object.entries(doc.labels).map(([id, l]) => [id, l.name === old ? { ...l, name } : l])) }
 }
 
 /** Pin of a group that carries no label yet: a second name at the same place would replace the first one. */
@@ -371,7 +386,7 @@ function freeName(doc: SchematicDoc, ...pins: readonly string[]): string {
     const def = defOf(doc, c.kind).pins.find((d) => d.id === p.pin)!
     return def.role ? def.role.toUpperCase() : `${c.ref}_${(def.name || def.id).split(' ')[0]}`
   })
-  const base = named.find((n) => n === 'SDA' || n === 'SCL') ?? named[0]!
+  const base = [...(named.find((n) => n === 'SDA' || n === 'SCL') ?? named[0]!)].slice(0, 60).join('') // a name that is too long is refused
   let name = base
   for (let n = 2; used.has(name); n++) name = `${base}_${n}`
   return name
@@ -382,5 +397,8 @@ export type Sheet = 'schematic' | 'wiring'
 /** Both views show the same circuit: a change made in one is carried over to the other. */
 export function syncViews(before: SchematicDoc | null, doc: SchematicDoc, changed: Sheet): SchematicDoc {
   if (before && before.components === doc.components && before.wiring === doc.wiring && before.wires === doc.wires && before.labels === doc.labels) return doc
-  return before && changed === 'wiring' ? syncSchematic(before, doc) : syncWiring(before, doc)
+  const next = before && changed === 'wiring' ? syncSchematic(before, doc) : syncWiring(before, doc)
+  // Never expected. The next change would undo in one view what the other one shows, without a word: say it while developing.
+  if (import.meta.env?.DEV && !sameCircuit(next)) console.error(`The two views disagree after a change of the ${changed} view.`)
+  return next
 }

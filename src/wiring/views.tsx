@@ -3,7 +3,7 @@ import type { Breadboard, Component, Jumper, Point, Rect, SchematicDoc, WiringPa
 import { U } from '../store/editor.ts'
 import { BoardArt, PartArt } from './art.tsx'
 import { boardRect } from './boards.ts'
-import { WIRE_COLORS } from './colors.ts'
+import { jumperColor } from './colors.ts'
 import { partRect } from './footprints.ts'
 
 /** What the wiring view is made of, shared by the screen and the exports. */
@@ -25,7 +25,7 @@ export function jumperPathData(points: readonly Point[], radius = 7): string {
 }
 
 export const JumperView = memo(function JumperView({ wire, lit = false, selected = false }: { wire: Jumper; lit?: boolean; selected?: boolean }) {
-  const c = WIRE_COLORS[wire.color] ?? WIRE_COLORS.green!
+  const c = jumperColor(wire.color)
   const d = jumperPathData(wire.points)
   return (
     <g className={`jumper ${wire.color}`} data-id={wire.id}>
@@ -64,4 +64,4 @@ export const BoardView = memo(function BoardView({ board: b, selected = false, g
 
 /** End of a wire attached to a pin that is drawn above it. */
 export const PlugView = ({ wire, at }: { wire: Jumper; at: Point }) =>
-  <circle data-plug={wire.id} cx={at.x * U} cy={at.y * U} r={3.6} fill={WIRE_COLORS[wire.color]?.core} stroke={WIRE_COLORS[wire.color]?.edge} strokeWidth={1.4} pointerEvents="none" />
+  <circle data-plug={wire.id} cx={at.x * U} cy={at.y * U} r={3.6} fill={jumperColor(wire.color).core} stroke={jumperColor(wire.color).edge} strokeWidth={1.4} pointerEvents="none" />

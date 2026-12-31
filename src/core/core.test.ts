@@ -2,12 +2,19 @@ import { describe, expect, it } from 'vitest'
 import { bodyOf, findDef, pinsOf, searchCatalog } from '../catalog/index.ts'
 import { pinsFromText } from '../catalog/module.ts'
 import { plantGptNode } from '../examples/plantgpt.ts'
+import { groupWires, renameGroup } from '../layers/groups.ts'
+import { addLayer, renameLayer } from '../layers/layers.ts'
+import { parseDoc } from '../store/schema.ts'
+import { deleteFromWiring } from '../wiring/edit.ts'
+import { syncSchematic, syncViews } from '../wiring/sync.ts'
 import {
-  addModule, addPart, connect, connectToNewPart, copySelection, deleteSelection, emptyDoc, isTangled, mirrorSelection, moveSegment, moveSelection, paste,
-  rotateSelection, setLabel, settle, snapPart, stretch,
+  addModule, addPart, clearOf, connect, connectToNewPart, copySelection, deleteSelection, emptyDoc, isTangled, mirrorSelection, moveSegment, moveSelection, paste,
+  rotateSelection, setLabel, settle, snapPart, stretch, toggleNoConnect, updateComponent,
 } from './commands.ts'
-import { key, onPolyline, simplify } from './geometry.ts'
+import { contains, key, onPolyline, overlaps, simplify } from './geometry.ts'
+import { labelRect } from './labels.ts'
 import { computeNets, pinKey, sameNets } from './nets.ts'
+import { MAX_TEXT } from './text.ts'
 import type { Id, Point, Rot, SchematicDoc, Wire } from './types.ts'
 import { formatQuantity, parseQuantity } from './units.ts'
 import { normalizeWires } from './wires.ts'
@@ -38,6 +45,22 @@ function netText(doc: SchematicDoc): string[] {
     .filter((n) => new Set(n.pins.map((p) => p.component)).size > 1) // not the supply pins joined inside a board
     .map((n) => n.pins.map((p) => `${doc.components[p.component]!.ref}.${p.pin.id}`).sort().join(' '))
     .filter((t) => t.includes(' ')).sort()
+}
+
+/** Links between the real parts, as pairs of pins. Names and drawing don't matter, only what is joined. */
+function links(doc: SchematicDoc, among = doc): Set<string> {
+  const real = (id: Id) => among.components[id] && !findDef(doc, doc.components[id]!.kind)!.netName
+  return new Set(computeNets(doc).nets.flatMap((n) => {
+    const pins = n.pins.filter((p) => real(p.component)).map((p) => pinKey(p.component, p.pin.id)).sort()
+    return pins.slice(1).map((p) => `${pins[0]!} ${p}`)
+  }))
+}
+
+/** What any command must leave: a schematic that opens again as it is, with nothing in the middle of its wires. */
+function expectSound(doc: SchematicDoc, what = ''): void {
+  expect(parseDoc(JSON.parse(JSON.stringify(doc))), what).toStrictEqual(doc)
+  expect(normalizeWires(doc), what).toBe(doc)
+  expect(orthogonal(doc), what).toBe(true)
 }
 
 const orthogonal = (doc: SchematicDoc) => Object.values(doc.wires).every((w) => w.points.every((p, i) => i === 0 || p.x === w.points[i - 1]!.x || p.y === w.points[i - 1]!.y))
@@ -167,6 +190,44 @@ describe('gestures', () => {
     expect(nets.join()).toContain('D1.A')
     expect(s.doc.components[led]!.rot % 180).toBe(0)
   })
+  it('leaves the rest of a wire as it was drawn when a part goes in series', () => {
+    const { s, part, pin } = build()
+    const a = part('resistor', '1k', 0, 0), b = part('resistor', '1k', 60, 0)
+    s.doc = connect(s.doc, pin(a, '2'), pin(b, '1'), [P(10, 0), P(10, 20), P(50, 20), P(50, 0)])
+    s.doc = addPart(s.doc, snapPart(s.doc, { kind: 'led', value: 'rouge', pos: P(20, 20) })).doc
+    expect(Object.values(s.doc.wires)).toEqual([
+      expect.objectContaining({ auto: false, points: [P(4, 0), P(10, 0), P(10, 20), P(16, 20)] }),
+      expect.objectContaining({ auto: false, points: [P(24, 20), P(50, 20), P(50, 0), P(56, 0)] }),
+    ])
+  })
+  it('redraws no other wire for a part in series, unless it is in the way', () => {
+    const doc = plantGptNode()
+    let drops = 0
+    for (const w of Object.values(doc.wires)) {
+      w.points.slice(1).forEach((b, i) => {
+        const a = w.points[i]!
+        if (Math.abs(a.x - b.x) + Math.abs(a.y - b.y) < 12) return
+        const added = addPart(doc, snapPart(doc, { kind: 'resistor', value: '1k', pos: P(Math.round((a.x + b.x) / 2), Math.round((a.y + b.y) / 2)) }))
+        const body = bodyOf(added.doc, added.doc.components[added.id]!)
+        for (const o of Object.values(doc.wires)) {
+          if (o === w || o.points.slice(1).some((q, n) => overlaps(body, { x1: Math.min(q.x, o.points[n]!.x), y1: Math.min(q.y, o.points[n]!.y), x2: Math.max(q.x, o.points[n]!.x), y2: Math.max(q.y, o.points[n]!.y) }))) continue
+          expect(added.doc.wires[o.id]).toEqual(o)
+        }
+        drops++
+      })
+    }
+    expect(drops).toBeGreaterThan(3)
+  })
+  it('pushes away a wire that crosses right where the pin of a part in series goes', () => {
+    const { s, part, pin, linked } = build()
+    const a = part('resistor', '1k', 0, 0), b = part('resistor', '1k', 60, 0), c = part('resistor', '1k', 34, -30, 90), d = part('resistor', '1k', 34, 30, 90)
+    s.doc = connect(s.doc, pin(a, '2'), pin(b, '1'))
+    s.doc = connect(s.doc, pin(c, '2'), pin(d, '1'))
+    expect(linked(a, '2', c, '2')).toBe(false)
+    const added = addPart(s.doc, { kind: 'resistor', value: '1k', pos: P(30, 0) })
+    s.doc = added.doc
+    expect([linked(a, '2', added.id, '1'), linked(added.id, '2', b, '1'), linked(c, '2', d, '1'), linked(c, '2', b, '1')]).toEqual([true, true, true, false])
+  })
   it('turns the part to follow a vertical wire', () => {
     const { s, part, link } = build()
     const a = part('supply', '3V3', 0, 0), g = part('gnd', '', 0, 30)
@@ -186,6 +247,20 @@ describe('gestures', () => {
       expect(netText(rotateSelection(doc, sel)), `rotate ${c.ref}`).toEqual(before)
       expect(netText(mirrorSelection(doc, sel)), `mirror ${c.ref}`).toEqual(before)
     }
+  })
+  it('turns the name of a pin with its part, clear of its body', () => {
+    const { s, part, pin } = build()
+    const id = part('ads1015', '', 0, 0), sel = new Set([id])
+    for (const p of ['SDA', 'A0', 'VDD', 'GND']) s.doc = setLabel(s.doc, pin(id, p), `NOM_${p}`)
+    const turned = [rotateSelection(s.doc, sel), rotateSelection(rotateSelection(s.doc, sel), sel), mirrorSelection(s.doc, sel), mirrorSelection(rotateSelection(s.doc, sel), sel)]
+    for (const doc of turned) {
+      const c = doc.components[id]!, body = bodyOf(doc, c)
+      for (const l of Object.values(doc.labels)) {
+        expect(l.dir).toBe(pinsOf(doc, c).find((p) => key(p.pos) === key(l.pos))!.dir)
+        expect(overlaps(labelRect(l), body)).toBe(false)
+      }
+    }
+    expect(moveSelection(s.doc, sel, P(4, 4)).labels).toEqual(Object.fromEntries(Object.values(s.doc.labels).map((l) => [l.id, { ...l, pos: P(l.pos.x + 4, l.pos.y + 4) }])))
   })
   it('comes back to the same nets after a move and its opposite', () => {
     const doc = plantGptNode()
@@ -251,12 +326,58 @@ describe('gestures', () => {
     expect(linked(r, '2', out.id, 'A')).toBe(true)
     expect(pin(out.id, 'K')).toEqual(P(24, 0))
   })
+  it('says when a new part could not get its wire, and leaves clean wires', () => {
+    const { s, part, pin, linked } = build()
+    const r = part('resistor', '1k', 0, 0), far = part('resistor', '1k', -40, 30)
+    s.doc = connect(s.doc, pin(far, '2'), P(60, 30), [P(-20, 30)])
+    // Over the other pin of the resistor: there is no way to draw this one.
+    const out = connectToNewPart(s.doc, pin(r, '2'), P(20, 22), { kind: 'resistor', value: '1k' }, [P(-4, 0), P(20, 0)])
+    expect(out.blocked).toBe(true)
+    expect(out.doc.components[out.id]).toBeDefined()
+    expectSound(out.doc)
+    s.doc = out.doc
+    expect(linked(r, '2', out.id, '1')).toBe(false)
+    expect(connectToNewPart(s.doc, pin(r, '2'), P(16, 0), { kind: 'led', value: 'rouge' }).blocked).toBe(false)
+  })
   it('deletes the wires of a deleted part only', () => {
     const doc = plantGptNode()
     const r1 = Object.values(doc.components).find((c) => c.ref === 'R1')!
     const after = deleteSelection(doc, new Set([r1.id]))
     expect(netText(after)).toEqual(netText(doc).filter((t) => !/\bR1\./.test(t)))
     expect(Object.values(after.labels).filter((l) => l.name === 'LED_R')).toHaveLength(1)
+  })
+  it('keeps joined the wires that met at a pin of a deleted part', () => {
+    const { s, part, linked } = build()
+    const [a, b, c, d] = [part('resistor', '1k', 0, 0), part('resistor', '1k', 20, 0), part('resistor', '1k', 40, -10), part('resistor', '1k', 40, 10)]
+    const lines = [wire('ab', P(4, 0), P(16, 0)), wire('bc', P(24, 0), P(24, -10), P(36, -10)), wire('bd', P(24, 0), P(24, 10), P(36, 10))]
+    s.doc = { ...s.doc, wires: Object.fromEntries(lines.map((w) => [w.id, w])) }
+    expectSound(s.doc)
+    s.doc = deleteSelection(s.doc, new Set([b]))
+    expect(linked(c, '1', d, '1')).toBe(true)
+    expect(linked(a, '2', c, '1')).toBe(false)
+    expect(computeNets(s.doc).openWireEnds).toEqual([]) // what led from the first one to the deleted one is gone
+    expect(Object.values(s.doc.wires).map((w) => w.points)).toEqual([[P(36, -10), P(24, -10), P(24, 10), P(36, 10)]])
+    expectSound(s.doc)
+    s.doc = deleteSelection(s.doc, new Set([c]))
+    expect(s.doc.wires).toEqual({})
+  })
+  it('keeps the name that a deleted part shared with others, and drops one that is left alone', () => {
+    const { s, part, pin, linked } = build()
+    const [a, b, c] = [part('resistor', '1k', 0, 0), part('resistor', '1k', 20, 0), part('resistor', '1k', 0, 40)]
+    s.doc = setLabel(connect(s.doc, pin(a, '2'), pin(b, '1')), pin(b, '1'), 'BUS')
+    const alone = deleteSelection(s.doc, new Set([b]))
+    expect([alone.wires, alone.labels]).toEqual([{}, {}])
+    s.doc = setLabel(s.doc, pin(c, '1'), 'BUS')
+    s.doc = deleteSelection(s.doc, new Set([b]))
+    expect(linked(a, '2', c, '1')).toBe(true)
+  })
+  it('clears all that led only to deleted parts', () => {
+    const { s, part, pin } = build()
+    const [a, b, c] = [part('resistor', '1k', 0, 0), part('resistor', '1k', 40, -10), part('resistor', '1k', 40, 10)]
+    s.doc = connect(s.doc, pin(a, '2'), pin(b, '1'))
+    s.doc = connect(s.doc, pin(c, '1'), pin(b, '1'))
+    expect(computeNets(s.doc).junctions).toHaveLength(1)
+    expect(deleteSelection(s.doc, new Set([b, c])).wires).toEqual({})
   })
   it('copies a group with its inner wires and new references', () => {
     const { s, part, link } = build()
@@ -266,6 +387,106 @@ describe('gestures', () => {
     const pasted = paste(s.doc, clip, P(0, 20))
     expect(netText(pasted.doc)).toEqual(['D1.A R1.2', 'D2.A R2.2'])
     expect(pasted.ids).toHaveLength(3)
+  })
+})
+
+describe('a copy', () => {
+  it('finds where it would touch nothing', () => {
+    const doc = plantGptNode()
+    for (const c of Object.values(doc.components)) {
+      const clip = copySelection(doc, new Set([c.id]))!, isClear = clearOf(doc, clip)
+      expect(isClear(P(0, 0)), c.ref).toBe(false)
+      expect(isClear(P(0, 400)), c.ref).toBe(true)
+      for (let y = -60; y <= 60; y += 6) {
+        if (!isClear(P(0, y))) continue
+        const pasted = paste(doc, clip, P(0, y))
+        for (const w of Object.values(doc.wires)) expect(pasted.doc.wires[w.id]).toBe(w)
+        const own = new Set(pasted.ids), nets = computeNets({ ...pasted.doc, labels: {} }).nets
+        for (const n of nets.filter((v) => !v.named)) expect(new Set(n.pins.map((p) => own.has(p.component))).size, c.ref).toBeLessThan(2)
+      }
+    }
+  })
+  it('does not lie along a wire, nor over a part', () => {
+    const line = withWires(wire('a', P(0, 0), P(20, 0), P(20, 20)))
+    const clip = { ...line, wires: { b: wire('b', P(0, 0), P(0, 10), P(30, 10)) } }
+    expect(clearOf(line, clip)(P(5, -10))).toBe(false) // both turn on the way: no end touches anything
+    expect(clearOf(line, clip)(P(5, -9))).toBe(true) // they only cross
+    const { s, part } = build()
+    const big = part('ads1015', '', 0, 0), small = part('gnd', '', 60, 60)
+    const symbol = copySelection(s.doc, new Set([small]))!
+    expect(contains(bodyOf(s.doc, s.doc.components[big]!), P(0, 2))).toBe(true)
+    expect(clearOf(s.doc, symbol)(P(-60, -58))).toBe(false)
+  })
+})
+
+describe('texts', () => {
+  const LONG = 'x'.repeat(MAX_TEXT + 1)
+  it('never make a schematic that can no longer be opened', () => {
+    const { s, part, pin } = build()
+    const r = part('nmos', LONG, 0, 0)
+    s.doc = updateComponent(s.doc, r, { ref: LONG })
+    expect(s.doc.components[r]).toMatchObject({ ref: LONG.slice(1), value: LONG.slice(1) })
+    s.doc = setLabel(updateComponent(s.doc, r, { value: 'BS170\u0000\n' }), pin(r, 'G'), 'SD\u0002A\n')
+    expect(Object.values(s.doc.labels)[0]!.name).toBe('SD A')
+    s.doc = addModule(s.doc, { name: `\u0007${LONG}`, pins: pinsFromText(`VCC, ${LONG}\r\nG\u0000`) }).doc
+    s.doc = connect(s.doc, pin(r, 'D'), P(30, 30))
+    s.doc = connect(s.doc, pin(r, 'S'), P(30, 40))
+    const group = groupWires(s.doc, Object.keys(s.doc.wires), `\u0001${LONG}`)!, layer = addLayer(group.doc, [r], `\u0001${LONG}`)
+    expectSound(layer.doc)
+    const named = renameLayer(renameGroup(layer.doc, group.id, 'I2C\u0000'), layer.id, 'Moteur\u0000')
+    expect([named.groups[0]!.name, named.layers[0]!.name]).toEqual(['I2C', 'Moteur'])
+    expectSound(named)
+  })
+  it('refuse a net name that is too long: cut, two of them could become one', () => {
+    const { s, part, pin, linked } = build()
+    const a = part('resistor', '1k', 0, 0), b = part('resistor', '1k', 0, 40), v = part('supply', '3V3', 40, 0)
+    s.doc = setLabel(setLabel(s.doc, pin(a, '1'), `${LONG}1`), pin(b, '1'), `${LONG}2`)
+    expect(linked(a, '1', b, '1')).toBe(false)
+    expect(setLabel(s.doc, pin(a, '1'), LONG)).toBe(s.doc)
+    expect(updateComponent(s.doc, v, { value: LONG })).toBe(s.doc)
+    expect(Object.values(setLabel(s.doc, pin(a, '1'), LONG.slice(1)).labels)).toHaveLength(1)
+  })
+})
+
+describe('any series of commands', () => {
+  const random = (seed: number) => (n: number) => (seed = (seed * 48271) % 2147483647) % n
+  it.each([1, 2, 3, 4, 5, 6])('leaves a sound schematic, and never joins or cuts anything else (series %i)', (series) => {
+    const next = random(series * 7919), pick = <T>(list: readonly T[]): T => list[next(list.length)]!
+    let doc = plantGptNode()
+    for (let i = 0; i < 40; i++) {
+      const pin = (): Point => pick(pinsOf(doc, pick(Object.values(doc.components)))).pos
+      const at = () => P(next(120) - 90, next(90) - 45), step = () => 2 * (next(15) - 7)
+      const one = new Set([pick(Object.keys(doc.components))])
+      const what = pick(['connect', 'name', 'add', 'module', 'delete', 'cut', 'move', 'rotate', 'mirror', 'end', 'paste', 'mark'])
+      const move = (moved: SchematicDoc) => (isTangled(doc, moved) ? doc : settle(moved, one))
+      const changed = what === 'connect' ? connect(doc, pin(), pin(), next(2) ? [at()] : []) : what === 'name' ? setLabel(doc, pin(), pick(['A', 'SDA', 'LED_R', '']))
+        : what === 'add' ? addPart(doc, snapPart(doc, { kind: pick(['resistor', 'led', 'gnd']), value: '1k', pos: at() })).doc
+        : what === 'module' ? addPart(doc, { kind: 'bh1750', value: '', pos: P(2 * next(50) - 80, 2 * next(40) - 40) }).doc
+        : what === 'delete' ? deleteSelection(doc, one) : what === 'cut' ? deleteSelection(doc, new Set([pick([...Object.keys(doc.wires), ...Object.keys(doc.labels)])]))
+        : what === 'move' ? move(moveSelection(doc, one, P(step(), step()))) : what === 'rotate' ? move(rotateSelection(doc, one)) : what === 'mirror' ? move(mirrorSelection(doc, one))
+        : what === 'end' ? connectToNewPart(doc, pin(), at(), { kind: pick(['resistor', 'gnd', 'bh1750']), value: '1k' }, next(2) ? [at()] : []).doc
+        : what === 'mark' ? toggleNoConnect(doc, pin()) : paste(doc, copySelection(doc, one)!, P(0, 150)).doc
+      expectSound(changed, `${what}, step ${i}`)
+      if (what === 'delete') {
+        const [gone] = one, wasReal = !findDef(doc, doc.components[gone!]!.kind)!.netName
+        if (wasReal) expect(links(changed), `delete ${doc.components[gone!]!.ref}, step ${i}`).toEqual(links(doc, changed))
+      }
+      if (Object.keys(changed.components).length < 25) doc = changed
+    }
+  })
+  it.each([1, 2, 3, 4])('deletes a part the same way in both views (series %i)', (series) => {
+    const next = random(series * 104729), pick = <T>(list: readonly T[]): T => list[next(list.length)]!
+    for (let round = 0; round < 6; round++) {
+      let doc = plantGptNode()
+      for (let i = 0; i < 6; i++) {
+        const pin = (): Point => pick(pinsOf(doc, pick(Object.values(doc.components)))).pos
+        doc = connect(doc, pin(), pin())
+      }
+      doc = syncViews(null, doc, 'schematic')
+      const gone = new Set([pick(Object.keys(doc.wiring.parts))])
+      const drawn = deleteSelection(doc, gone), wired = syncSchematic(doc, deleteFromWiring(doc, gone))
+      expect(links(drawn), doc.components[[...gone][0]!]!.ref).toEqual(links(wired))
+    }
   })
 })
 

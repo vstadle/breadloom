@@ -1,11 +1,11 @@
 import { pinsOf } from '../catalog/index.ts'
-import { absentGiver, Circuit } from '../checks/issues.ts'
+import { absentGiver, apartGrounds, Circuit, noSourceId } from '../checks/issues.ts'
 import { same } from '../core/geometry.ts'
 import { pinKey, UnionFind, type Net } from '../core/nets.ts'
 import type { Component, Id, Point, Rot, SchematicDoc } from '../core/types.ts'
 import { formatQuantity, formatVolts, parseQuantity } from '../core/units.ts'
 import { isClosed, PIN_STATES, wiper } from './models.ts'
-import { run, simulate, type GpioPin, type Simulation } from './simulate.ts'
+import { run, sameWarning, simulate, type GpioPin, type Simulation } from './simulate.ts'
 
 /**
  * Why a LED is off, and what lights it. Found by trying: each setting is changed in a copy of the circuit, which is
@@ -223,15 +223,18 @@ const roundsFor = (options: number): readonly (readonly Pass[])[] => (options <=
 
 /** What a set of settings costs, when it lights a LED but overloads something. */
 function priceOf(lab: Lab, island: Island, sim: Simulation): string | null {
-  const plain = (w: Simulation['warnings'][number]) => `${w.component} ${w.text.replace(/[\d.,]+ .?A/g, '')}` // the same one with another current isn't new
-  const known = new Set(lab.now.sim.warnings.map(plain))
+  const { x } = lab.now
   for (const w of sim.warnings) {
-    if (known.has(plain(w))) continue
-    const c = lab.doc.components[w.component]!
-    if (island.channels.some((l) => l.component === c.id && (l.color === 'A' || w.text.includes(` sur ${l.color},`)))) return `Mais ${c.ref} recevrait trop de courant : il lui faut une résistance plus forte.`
-    if (c.kind === 'resistor' && island.parts.some((p) => p.id === c.id)) return `Mais ${c.ref} chaufferait trop.`
-    const g = island.gpios.find((p) => p.component === c.id && w.text.startsWith(`${p.name} `))
+    if (lab.now.sim.warnings.some((known) => sameWarning(known, w))) continue
+    const c = lab.doc.components[w.component]!, mine = island.parts.some((p) => p.id === c.id)
+    if (w.cause === 'light' && island.channels.some((l) => l.component === c.id && l.color === w.pin)) return `Mais ${c.ref} recevrait trop de courant : il lui faut une résistance plus forte.`
+    if (w.cause === 'heat' && mine) return `Mais ${c.ref} chaufferait trop.`
+    if (w.cause === 'part' && mine) return `Mais ${c.ref} serait trop chargé.`
+    const g = w.cause === 'load' && island.gpios.find((p) => p.component === c.id && p.pin === w.pin)
     if (g) return `Mais ${g.name} serait trop chargé : il faut une résistance plus forte.`
+    if (w.cause !== 'volts') continue
+    const net = x.net(c.id, w.pin!)
+    if (island.parts.some((p) => net.pins.some((q) => q.component === p.id))) return `Mais ${pinName(x, c.id, w.pin!)} de ${x.name(c.id)} recevrait une tension trop forte.`
   }
   return null
 }
@@ -427,9 +430,13 @@ function* diagnose(lab: Lab, island: Island, channel: Channel, best: { volts: nu
 
   for (const net of x.nets.nets) {
     // A supply symbol that the board in use should feed, but doesn't.
-    const giver = net.named ? absentGiver(x, net) : null
+    const absent = net.named ? absentGiver(x, net) : null
+    const giver = absent && !doc.ignoredIssues.includes(noSourceId(absent)) ? absent : null
     const from = giver && x.net(giver.c.id, giver.pin.id).pins.find((p) => p.component === giver.c.id && p.pin.id === giver.pin.id)!.pos
     if (giver && (yield* lights(join(`source ${net.name}`, from!, net.pins[0]!.pos), true))) return `${giver.pin.name} de ${x.name(giver.c.id)} n’est pas relié à ${net.name}.`
+  }
+  for (const { a, b } of apartGrounds(x)) {
+    if (yield* lights(join('masses', a.pos, b.pos), true)) return `Les masses de ${x.name(a.component)} et ${x.name(b.component)} ne sont pas reliées.`
   }
   for (const s of parts.filter((p) => (p.kind === 'button' ? pressed.has(p.id) : p.kind === 'switch' && isClosed(p)))) {
     if (yield* lights(drop(s))) return `${s.ref} est ${s.kind === 'button' ? 'appuyé' : 'fermé'} : c’est ce qui empêche ${c.ref} de s’allumer.`
@@ -449,7 +456,8 @@ function* diagnose(lab: Lab, island: Island, channel: Channel, best: { volts: nu
     }
   }
   for (const p of parts.filter((q) => PATHS[q.kind]!.some((pins) => [plus, minus].every((n) => pins.some((pin) => x.net(q.id, pin) === n))))) {
-    if (yield* lights(drop(p))) return `${p.ref} est branché en parallèle et prend tout le courant.`
+    // The island of another color of a RGB LED still needs it.
+    if (yield* lights(drop(p), p.kind.startsWith('led_rgb'))) return `${p.ref} est branché en parallèle et prend tout le courant.`
   }
   const other = reversed(doc, c)
   if (other && (yield* lights(change(other, {}), shared))) {

@@ -23,7 +23,7 @@ function wireHint(doc: SchematicDoc, selection: ReadonlySet<Id>, wiring: boolean
   const one = selection.size === 1
   if (keyboard) return `Flèches : déplacer ${one ? 'le fil' : 'les fils ensemble'} (Maj : plus loin) · ${whole || one ? '' : 'Ctrl + G : grouper · '}Suppr effacer · Échap : retrouver le curseur`
   if (one) return `Glisse le fil pour le déplacer${wiring ? ', ou un de ses bouts pour le brancher ailleurs' : ' · Double-clic : le nommer'} · ${group !== undefined && !whole ? 'Clic : reprendre son groupe · ' : 'Maj + clic : en ajouter un · '}Suppr effacer`
-  if (whole) return `Glisse pour déplacer le groupe · ${wiring ? 'Double-clic' : 'Alt + clic'} : prendre un seul fil · Ctrl + Maj + G : dégrouper · Suppr effacer`
+  if (whole) return `Glisse pour déplacer le groupe · ${wiring ? 'Double-clic' : 'Alt + clic'} : prendre un seul fil · Ctrl + Maj + G : dissocier · Suppr effacer`
   return 'Glisse un de ces fils pour les déplacer ensemble · Ctrl + G : grouper · Suppr effacer'
 }
 

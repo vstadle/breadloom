@@ -196,13 +196,13 @@ export function commitWiring(next: SchematicDoc, selection?: Iterable<Id>): bool
   const contacts = changed ? newContacts(doc, next) : []
   const shorts = changed ? selfShorts(doc, next) : []
   if (shorts.length) {
-    set({ draft: null, ghost: null, ...QUIET, notice: `Impossible ici : la plaque relierait entre elles des broches de ${shorts.map((id) => describePart(next, id)).join(', ')}. Tourne la pièce ou choisis une autre place.` })
+    set({ draft: null, ghost: null, ...QUIET, notice: `Impossible ici : la breadboard relierait entre elles des broches de ${shorts.map((id) => describePart(next, id)).join(', ')}. Tourne le composant ou choisis une autre place.` })
     return false
   }
   commit(next, selection)
   if (!contacts.length) return true
   const names = [...new Set(contacts.map((pair) => pair.map((id) => describePart(next, id)).join(' – ')))]
-  set({ info: `Relié par la plaque : ${names.slice(0, 3).join(', ')}${names.length > 3 ? '…' : ''}` })
+  set({ info: `Relié par la breadboard : ${names.slice(0, 3).join(', ')}${names.length > 3 ? '…' : ''}` })
   return true
 }
 
@@ -272,6 +272,12 @@ export function loadDoc(loaded: SchematicDoc): void {
   fit()
 }
 
+/** The schematic on screen goes on as its copy, with its whole history, so that an undo doesn't lead back to the first one. */
+export function continueAs(copy: SchematicDoc, original: SchematicDoc): void {
+  const renamed = (d: SchematicDoc): SchematicDoc => (d === original ? copy : { ...d, id: copy.id, name: d.name === original.name ? copy.name : d.name })
+  set(({ doc, draft, tuned, past, future }) => ({ doc: renamed(doc), draft: draft && renamed(draft), tuned: tuned && renamed(tuned), past: past.map(renamed), future: future.map(renamed) }))
+}
+
 // ------------------------------------------------------------------------------------------------------------ view
 
 export const toWorld = (v: View, sx: number, sy: number): Point => ({ x: (sx - v.x) / (U * v.zoom), y: (sy - v.y) / (U * v.zoom) })
@@ -282,7 +288,6 @@ export const camera = createCamera(() => get().view, (view) => set({ view }))
 /** While the parts go from one view to the other, they head for the final place: the sheet must not move under them. */
 const moveView = (to: View): void => (morphing() ? camera.jump : camera.glide)(to)
 
-/** Moves with the hand, or under the fingers. */
 /** Pixels left between a part in hand and the edge of the sheet. */
 const EDGE = 12
 /** Shift that brings a rectangle wholly in sight. None along a side where it is larger than the sheet. */
@@ -297,6 +302,7 @@ export function intoSight(r: Rect): Point {
   return { x: shift(r.x1, r.x2, from.x, to.x), y: shift(r.y1, r.y2, from.y, to.y) }
 }
 
+/** Moves with the hand, or under the fingers. */
 export const panBy = (dx: number, dy: number): void => camera.pan(dx, dy)
 
 /** Zooms at once while keeping the given screen point still: under the fingers. */

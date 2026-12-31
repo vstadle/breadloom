@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import { defOf } from '../catalog/index.ts'
+import { MAX_TEXT } from '../core/text.ts'
 import { labelAt, renameNet, setRef, setValue } from '../editor/actions.ts'
 import { play } from '../motion/motion.ts'
 import { toScreen, useEditor, type InlineEdit } from '../store/editor.ts'
@@ -20,7 +21,8 @@ export function InlineEditor({ edit, leaving }: { edit: InlineEdit; leaving: boo
   const p = toScreen(view, edit.at)
   const out = { inert: leaving, 'aria-hidden': leaving || undefined, style: { left: p.x, top: p.y } }
   const gone = leaving ? ' closing' : ''
-  const field = component && defOf(doc, component.kind).value
+  const def = component && defOf(doc, component.kind), field = def?.value
+  const isWireName = edit.type === 'label' || Boolean(def?.netName) // too long, it is refused and not cut: see setLabel
 
   if (edit.type === 'value' && field?.type === 'choice') {
     return (
@@ -45,7 +47,7 @@ export function InlineEditor({ edit, leaving }: { edit: InlineEdit; leaving: boo
   const names = edit.type === 'label' ? [...new Set(Object.values(doc.labels).map((l) => l.name))].sort() : []
   return (
     <div ref={box} className={`inline-edit${gone}`} {...out}>
-      <input autoFocus list={names.length ? 'net-names' : undefined} value={text} aria-invalid={error !== null}
+      <input autoFocus list={names.length ? 'net-names' : undefined} value={text} maxLength={isWireName ? undefined : MAX_TEXT} aria-invalid={error !== null}
         aria-label={edit.type === 'label' ? 'Nom du fil' : edit.type === 'ref' ? 'Repère' : 'Valeur'}
         placeholder={edit.type === 'label' ? 'Nom du fil, ex. SDA' : ''} size={Math.max(text.length + 2, edit.type === 'label' ? 18 : 8)}
         onFocus={(e) => e.target.select()} onChange={(e) => { setText(e.target.value); setError(null) }}

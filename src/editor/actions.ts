@@ -1,10 +1,11 @@
 import { boundsOf, defOf, describePart, fieldsOf, pinsOf, textRect } from '../catalog/index.ts'
 import {
-  addPart, connect, connectToNewPart, copySelection, clipBounds, deleteSelection, isTangled, mirrorSelection, moveSelection, paste as pasteClip,
+  addPart, clearOf, connect, connectToNewPart, copySelection, clipBounds, deleteSelection, isLongName, isTangled, mirrorSelection, moveSelection, paste as pasteClip,
   pinNear, rotateSelection, setLabel, settle, snapPart, toggleNoConnect, updateComponent, wireNear, withModule, type Clip,
 } from '../core/commands.ts'
 import type { Issue } from '../checks/issues.ts'
-import { key, rectOf, rectToSheet, same, snapPoint, union } from '../core/geometry.ts'
+import { add, key, rectOf, rectToSheet, same, snapPoint, union } from '../core/geometry.ts'
+import { cleanText, MAX_TEXT } from '../core/text.ts'
 import { parseQuantity } from '../core/units.ts'
 import type { Id, ModuleDef, Point, Rot, SchematicDoc } from '../core/types.ts'
 import { withActions, type Action } from '../simulation/explain.ts'
@@ -97,6 +98,11 @@ function pasteWiring(source: { doc: SchematicDoc; ids: ReadonlySet<Id> }, at: Po
   commitWiring(result.doc, result.ids)
 }
 
+/** Places to try for a copy when its own is taken, the nearest first: two units at a time, as parts go. */
+const NEARBY: readonly Point[] = Array.from({ length: 21 * 21 }, (_, i) => ({ x: 2 * (i % 21) - 20, y: 2 * Math.floor(i / 21) - 20 }))
+  .sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y))
+
+/** On the schematic, a copy never connects to what is already there: it goes beside, and is refused when there is no room. */
 export function paste(at: Point | null = pointer.world): void {
   if (onWiring()) {
     if (wiringClipboard) pasteWiring(wiringClipboard, at)
@@ -106,7 +112,13 @@ export function paste(at: Point | null = pointer.world): void {
   const r = clipBounds(clipboard)
   const center = { x: (r.x1 + r.x2) / 2, y: (r.y1 + r.y2) / 2 }
   const offset = at ? snapPoint({ x: at.x - center.x, y: at.y - center.y }, 2) : { x: 4, y: 4 }
-  const result = pasteClip(get().doc, clipboard, offset)
+  const isClear = clearOf(get().doc, clipboard)
+  const place = NEARBY.map((p) => add(offset, p)).find(isClear)
+  if (!place) {
+    useEditor.setState({ notice: NO_ROOM })
+    return
+  }
+  const result = pasteClip(get().doc, clipboard, place)
   commit(result.doc, result.ids)
 }
 
@@ -118,8 +130,10 @@ export function duplicate(): void {
   }
   const clip = copySelection(doc, selection)
   if (!clip) return
-  const r = clipBounds(clip)
-  const result = pasteClip(doc, clip, { x: 0, y: Math.ceil((r.y2 - r.y1 + 4) / 2) * 2 })
+  const r = clipBounds(clip), isClear = clearOf(doc, clip)
+  let y = Math.ceil((r.y2 - r.y1 + 4) / 2) * 2
+  while (!isClear({ x: 0, y })) y += 2 // ends below the schematic at the latest
+  const result = pasteClip(doc, clip, { x: 0, y })
   commit(result.doc, result.ids)
 }
 
@@ -212,9 +226,9 @@ export function insert(part: Chosen, box: QuickAdd): void {
   }
   const added = box.wire
     ? connectToNewPart(doc, box.wire.from, box.at, part, box.wire.via)
-    : addPart(doc, snapPart(doc, { ...part, pos: box.at }))
+    : { ...addPart(doc, snapPart(doc, { ...part, pos: box.at })), blocked: false }
   commit(added.doc, [added.id])
-  useEditor.setState({ quickAdd: null })
+  useEditor.setState({ quickAdd: null, ...(added.blocked && { notice: 'Composant posé sans son fil : ce fil toucherait une autre broche. Éloigne-le un peu, puis relie-le.' }) })
 }
 
 /** In the wiring view, a part drawn upright is turned at once the way it fits a breadboard. */
@@ -236,15 +250,26 @@ export async function withLibraryPart(id: string, then: (part: Chosen) => void):
 }
 export const placeFromLibrary = (id: string): Promise<void> => withLibraryPart(id, startPlacing)
 
+const TOO_LONG = `Ce nom est trop long. Raccourcis-le à ${MAX_TEXT} caractères au plus.`
+
 /** Ends the wire being drawn with a net name instead of a part. */
 export function insertLabel(name: string, box: QuickAdd): void {
   if (!box.wire) return
-  const at = snapPoint(box.at)
-  commit(setLabel(connect(get().doc, box.wire.from, at, box.wire.via), at, name), [])
-  useEditor.setState({ quickAdd: null })
+  if (isLongName(name)) {
+    useEditor.setState({ notice: TOO_LONG })
+    return
+  }
+  const { doc } = get(), { from, via } = box.wire
+  const at = snapPoint(box.at), wired = connect(doc, from, at, via)
+  const blocked = wired === doc && !same(from, at) // the name would be written beside, on nothing
+  commit(blocked ? doc : setLabel(wired, at, name), [])
+  useEditor.setState({ quickAdd: null, ...(blocked && { notice: NO_ROOM }) })
 }
 
-export const renameNet = (at: Point, name: string): void => commit(setLabel(get().doc, at, name))
+export function renameNet(at: Point, name: string): void {
+  commit(setLabel(get().doc, at, name))
+  if (isLongName(name)) useEditor.setState({ notice: TOO_LONG })
+}
 export const labelAt = (at: Point): string => Object.values(get().doc.labels).find((l) => key(l.pos) === key(at))?.name ?? ''
 
 /** Checks a value typed by the user. Returns an explanation when it can't be used. */
@@ -253,18 +278,19 @@ export function setValue(id: Id, value: string): string | null {
   const c = doc.components[id]
   if (!c) return null
   const def = defOf(doc, c.kind)
-  const clean = value.trim()
+  const clean = cleanText(value).trim()
   if (def.value.type === 'quantity' && parseQuantity(clean) === null) {
     return { Ω: 'Écris par exemple 220, 4k7 ou 10k', F: 'Écris par exemple 100n ou 10u', V: 'Écris par exemple 5 ou 3,3' }[def.value.unit] ?? 'Valeur non reconnue'
   }
   if (def.netName === 'value' && !clean) return 'Donne un nom, par exemple 3V3'
+  if (def.netName && isLongName(value)) return TOO_LONG
   commit(updateComponent(doc, id, { value: clean }))
   return null
 }
 
 export function setRef(id: Id, ref: string): string | null {
   const { doc } = get()
-  const clean = ref.trim()
+  const clean = cleanText(ref).trim()
   if (!clean) return 'Le repère ne peut pas être vide'
   if (Object.values(doc.components).some((c) => c.id !== id && c.ref === clean)) return `${clean} est déjà utilisé`
   commit(updateComponent(doc, id, { ref: clean }))

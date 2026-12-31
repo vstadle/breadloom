@@ -31,11 +31,11 @@ function NameInput({ label, name, apply, onDone }: { label: string; name: string
       }}
       onKeyDown={(e) => {
         e.stopPropagation()
-        const input = e.currentTarget, row = input.parentElement
+        const input = e.currentTarget, list = input.closest('.layers-list'), row = input.closest<HTMLElement>('[data-glide]')!.dataset.glide!
         if (e.key === 'Escape') input.value = name
         else if (e.key !== 'Enter') return
         flushSync(() => input.blur())
-        row?.querySelector<HTMLElement>('[aria-pressed]')?.focus() // the keyboard stays on the row
+        list?.querySelector<HTMLElement>(`[data-glide="${CSS.escape(row)}"] > [aria-pressed]`)?.focus() // the keyboard stays on the row, which may be a new one
       }} />
   )
 }
@@ -63,7 +63,7 @@ export function LayerPanel() {
   /** Layer or group whose name is being typed. */
   const [renaming, setRenaming] = useState<Id | null>(null)
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
-  const list = useRef<HTMLUListElement>(null)
+  const list = useRef<HTMLUListElement>(null), adder = useRef<HTMLButtonElement>(null)
   const toggle = useCallback((row: string) => setOpen((before) => {
     const next = new Set(before)
     if (!next.delete(row)) next.add(row)
@@ -93,10 +93,13 @@ export function LayerPanel() {
     list.current?.querySelector('.current')?.scrollIntoView({ block: 'nearest' })
   }
   const drop = (id: Id) => {
-    commit(removeLayer(doc, id))
-    chooseLayer(NO_LAYER)
-    setLevel(NO_LAYER, 'full') // its parts must not vanish with it
-    keepOthers()
+    flushSync(() => {
+      commit(removeLayer(doc, id))
+      chooseLayer(NO_LAYER)
+      setLevel(NO_LAYER, 'full') // its parts must not vanish with it
+      keepOthers()
+    })
+    ;(list.current?.querySelector<HTMLElement>('.current .layer-name') ?? adder.current)?.focus() // the keyboard was on what is gone
   }
   const nameField = (group: Id, name: string) => renaming === group && <NameInput label="Nom du groupe" name={name} apply={(d, text) => renameGroup(d, group, text)} onDone={() => setRenaming(null)} />
 
@@ -104,7 +107,7 @@ export function LayerPanel() {
     <section className="layers" aria-label="Calques">
       <div className="layers-title">
         <h2>Calques</h2>
-        <button type="button" className="layer-tool" aria-label="Nouveau calque" title={chosen.length ? 'Nouveau calque avec la sélection' : 'Nouveau calque'} onClick={add}><Icon name="plus" size={16} /></button>
+        <button ref={adder} type="button" className="layer-tool" aria-label="Nouveau calque" title={chosen.length ? 'Nouveau calque avec la sélection' : 'Nouveau calque'} onClick={add}><Icon name="plus" size={16} /></button>
       </div>
       {doc.layers.length === 0 && <p className="note">Sélectionne des composants, puis + pour les ranger dans un calque.</p>}
       <ul ref={list} className={`layers-list${listed === sheet ? '' : ' stale'}`}>

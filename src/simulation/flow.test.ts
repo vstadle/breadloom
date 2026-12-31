@@ -12,6 +12,7 @@ import { contactsOf } from '../wiring/nets.ts'
 import { sameCircuit, syncViews } from '../wiring/sync.ts'
 import { flowOf } from './flow.ts'
 import { simulate, type Simulation } from './simulate.ts'
+import { lightOf } from './SimulationLayer.tsx'
 
 /** A circuit with real wires on both views: parts placed apart, then pins joined two by two. "BT1.+", "GND". */
 function build(parts: Record<string, readonly [kind: string, value?: string, props?: Record<string, PropValue>]>, links: readonly (readonly [string, string])[]) {
@@ -212,4 +213,9 @@ describe('the current in the wires', () => {
     for (let i = 1; i < times.length; i++) expect(times[i]).toBeGreaterThan(times[i - 1]!)
     expect(times.at(-1)).toBeLessThan(1)
   })
+})
+
+it('a LED of an unknown color shines red, even when JavaScript knows the word', () => {
+  const led = Object.values(build({ D1: ['led', 'constructor'] }, []).doc.components)[0]!
+  expect(lightOf(led, { A: 1 })).toEqual(lightOf({ ...led, value: 'rouge' }, { A: 1 }))
 })

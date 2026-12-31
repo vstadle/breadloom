@@ -2,8 +2,10 @@ import medium from '@fontsource/barlow/files/barlow-latin-500-normal.woff2?url'
 import bold from '@fontsource/barlow/files/barlow-latin-600-normal.woff2?url'
 import semiMedium from '@fontsource/barlow-semi-condensed/files/barlow-semi-condensed-latin-500-normal.woff2?url'
 import semiBold from '@fontsource/barlow-semi-condensed/files/barlow-semi-condensed-latin-600-normal.woff2?url'
+import { cleanText } from '../core/text.ts'
 import { faceOf, type Drawing, type Face } from './drawing.tsx'
 import { canvasOf, dataUrl, loadImage, read } from './images.ts'
+import { load } from './load.ts'
 import { wrap } from './page.ts'
 import { measurer, svg, textElement } from './svg.ts'
 
@@ -22,13 +24,13 @@ export async function toSvg(drawing: Drawing, title: string): Promise<{ text: st
   const left = x - (w - drawing.box.w) / 2
   const root = svg('svg', { viewBox: `${left} ${y} ${w} ${height}`, width: w, height })
   const name = svg('title', {})
-  name.textContent = title
+  name.textContent = cleanText(title)
   root.append(name, svg('rect', { x: left, y, width: w, height, fill: '#ffffff' }), drawing.content.cloneNode(true),
     ...lines.map((l, i) => textElement(l, left + 20, y + h + CREDIT_SIZE + i * CREDIT_SIZE * 1.35, CREDIT, CREDIT_SIZE, '#5b6f77')))
   const faces = new Map<string, Face>()
   for (const t of root.querySelectorAll('text')) faces.set(`${faceOf(t).family} ${faceOf(t).weight}`, faceOf(t))
   const rules = await Promise.all([...faces].map(async ([id, f]) =>
-    `@font-face{font-family:'${f.family}';font-weight:${f.weight};src:url(${await dataUrl(await read(FONT_FILES[id]!), 'font/woff2')}) format('woff2')}`))
+    `@font-face{font-family:'${f.family}';font-weight:${f.weight};src:url(${await dataUrl(await load(read(FONT_FILES[id]!)), 'font/woff2')}) format('woff2')}`))
   if (rules.length) {
     const style = svg('style', {})
     style.textContent = rules.join('\n')

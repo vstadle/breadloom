@@ -1,17 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import { pinsOf } from '../catalog/index.ts'
-import { addPart, connect, crosses, deleteSelection, emptyDoc, setLabel } from '../core/commands.ts'
+import { CATALOG, pinsOf } from '../catalog/index.ts'
+import { addPart, connect, crosses, deleteSelection, emptyDoc, setLabel, updateComponent } from '../core/commands.ts'
 import { contains } from '../core/geometry.ts'
 import { computeNets } from '../core/nets.ts'
 import type { Id, Point, SchematicDoc } from '../core/types.ts'
 import { plantGptNode } from '../examples/plantgpt.ts'
-import { BOARDS } from './boards.ts'
-import { addBoard, addToWiring, connectPoints, deleteFromWiring, moveInWiring, newContacts, rotateInWiring, selfShorts, setFront } from './edit.ts'
+import { modelsOf } from '../parts/index.ts'
+import { BOARDS, holesOf } from './boards.ts'
+import { addBoard, addToWiring, bendTogether, connectPoints, copyInWiring, deleteFromWiring, moveInWiring, newContacts, replug, rotateInWiring, selfShorts, setFront } from './edit.ts'
 import { coverRect, legsOf, partRect } from './footprints.ts'
-import { isFront, wiringNets } from './nets.ts'
+import { changeKind } from './model.ts'
+import { contactsOf, isFront, wiringNets } from './nets.ts'
 import { capacitorCode, resistorBands } from './codes.ts'
 import { parseDoc } from '../store/schema.ts'
-import { sameCircuit, syncSchematic, syncWiring } from './sync.ts'
+import { sameCircuit, syncSchematic, syncViews, syncWiring } from './sync.ts'
+import { boardWords, nameOf } from './words.ts'
 
 const wire = (doc: SchematicDoc, a: Id, pinA: string, b: Id, pinB: string): SchematicDoc => {
   const at = (id: Id, pin: string): Point => pinsOf(doc, doc.components[id]!).find((p) => p.def.id === pin)!.pos
@@ -41,7 +44,24 @@ describe('codes printed on the parts', () => {
   })
   it('gives the code of a ceramic capacitor', () => {
     expect([100e-9, 22e-12, 4.7e-9, 10e-9].map(capacitorCode)).toEqual(['104', '22', '472', '103'])
+    expect([994e-12, 995e-12, 999e-12, 1e-9, 99.6e-12].map(capacitorCode)).toEqual(['991', '102', '102', '102', '101']) // rounded up to the next power of ten
   })
+})
+
+it('has no words for what is no longer there', () => {
+  // The pointer can rest on a part or a breadboard that a key has just deleted.
+  const doc = syncWiring(null, plantGptNode())
+  const board = Object.keys(doc.wiring.boards)[0]!, part = Object.keys(doc.wiring.parts)[0]!, jumper = Object.keys(doc.wiring.wires)[0]!
+  const { pin, pos } = contactsOf(doc).legs.find((l) => l.component === part)!
+  const [hole] = holesOf(doc.wiring.boards[board]!)
+  const hits = [
+    { type: 'board', id: board }, { type: 'part', id: part }, { type: 'leg', component: part, pin, pos }, { type: 'wire', id: jumper, segment: 0 }, { type: 'hole', ...hole! },
+  ] as const
+  expect(hits.slice(0, 4).map((hit) => nameOf(doc, hit)).every(Boolean)).toBe(true)
+  expect(hits.map((hit) => nameOf(emptyDoc(), hit))).toEqual(['', '', '', '', ''])
+  expect(boardWords(emptyDoc(), board)).toBe('')
+  const other = { ...doc, components: { ...doc.components, [part]: { ...doc.components[part]!, kind: 'resistor' } } }
+  expect(nameOf(other, { type: 'leg', component: part, pin: 'GONE', pos })).toBe('') // the part has another model since
 })
 
 describe('from the schematic to the wiring view', () => {
@@ -168,6 +188,35 @@ describe('from the wiring view to the schematic', () => {
     expect(sameCircuit(doc)).toBe(true)
     expect(Object.values(doc.wiring.wires).map((w) => w.color)).toEqual(['red', 'black', 'blue'])
   })
+  // Pins too far apart for a wire are joined by a name, but each of them already has one. Power symbols hold the supplies.
+  it.each(['A B B', 'B B A', 'A A B B', '3V3 3V3 B B', 'B B 3V3 3V3', '3V3 3V3 5V 5V'])('joins two nets that already have a name (%s)', (text) => {
+    const names = text.split(' ')
+    let doc = emptyDoc()
+    const ids = names.map((name, i) => {
+      const r = addPart(doc, { kind: 'resistor', value: '1k', pos: { x: 130 * i, y: 0 } })
+      const { pos } = pinsOf(r.doc, r.doc.components[r.id]!).find((p) => p.def.id === '1')!
+      doc = setLabel(r.doc, pos, name)
+      if (/V/.test(name) && names.indexOf(name) === i) doc = addPart(doc, { kind: 'supply', value: name, pos }).doc
+      return r.id
+    })
+    doc = syncWiring(null, doc)
+    const other = names.findIndex((n) => n !== names[0])
+    const joined = inWiring(doc, (d) => connectPoints(d, leg(d, ids[0]!, '1'), leg(d, ids[other]!, '1')))
+    expect(wired(joined)).toEqual([ids.map((_, i) => `R${i + 1}.1`).join(' ')])
+    expect(sameCircuit(joined)).toBe(true)
+    // The wire is still there once the file is open again.
+    expect(syncWiring(null, parseDoc(JSON.parse(JSON.stringify(joined)))!).wiring.wires).toEqual(joined.wiring.wires)
+  })
+  it('gives a name of a reasonable length to parts that have a long one', () => {
+    let doc = emptyDoc()
+    const ids = [0, 1].map((i) => {
+      const r = addPart(doc, { kind: 'resistor', value: '1k', pos: { x: 130 * i, y: 0 } })
+      doc = updateComponent(r.doc, r.id, { ref: `${i}`.repeat(200) })
+      return r.id
+    })
+    doc = syncWiring(null, doc)
+    expect(sameCircuit(inWiring(doc, (d) => connectPoints(d, leg(d, ids[0]!, '1'), leg(d, ids[1]!, '1'))))).toBe(true)
+  })
   it('keeps the circuit when the breadboard is deleted', () => {
     const doc = syncWiring(null, plantGptNode())
     const before = wired(doc)
@@ -184,46 +233,68 @@ describe('both views always show the same circuit', () => {
     seed = (seed * 1664525 + 1013904223) >>> 0
     return seed / 2 ** 32
   }
-  const KINDS = ['resistor', 'led', 'capacitor', 'npn', 'bmp280', 'ads1015', 'battery', 'button', 'led_rgb_ca', 'rpi', 'uno', 'conn:4']
+  const KINDS = CATALOG.flatMap((g) => g.items).filter((i) => !i.only).map((i) => i.kind)
+  type Change = readonly [label: string, doc: SchematicDoc]
 
-  it.each([1, 2, 3, 4, 5, 6])('after random changes on either side (series %i)', (seed) => {
+  // Series 52 once joined two nets that both had a name, and one view lost it.
+  it.each([1, 2, 3, 4, 5, 6, 7, 52])('after random changes on either side (series %i)', (seed) => {
     const next = random(seed)
     const pick = <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)]!
     const around = (n: number) => 2 * Math.floor((next() - 0.5) * n)
-    let doc = seed % 2 ? syncWiring(null, plantGptNode()) : addBoard(emptyDoc(), 'bb400', { x: 0, y: 0 }).doc
-    for (let step = 0; step < 60; step++) {
-      const before = doc
-      const real = Object.keys(doc.wiring.parts)
-      const wiringSide = next() < 0.5
+
+    const inWiringView = (doc: SchematicDoc): Change => {
+      const { parts, boards, wires } = doc.wiring
+      const real = Object.keys(parts), all = [...real, ...Object.keys(boards)], jumpers = Object.keys(wires)
+      const legs = contactsOf(doc).legs.filter((l) => l.pin), holes = Object.values(boards).flatMap((b) => [...holesOf(b)])
+      const spot = () => pick<{ readonly pos: Point }>(holes.length && next() < 0.4 ? holes : legs).pos
       const what = real.length < 3 ? 0 : next()
-      let label = ''
-      let changed: SchematicDoc
-      if (wiringSide) {
-        const legs = [...wiringNets(doc).pinsOf.values()].flat()
-        if (what < 0.2) [label, changed] = ['add', addToWiring(doc, { kind: pick(KINDS), value: '' }, { x: around(60), y: around(40) }).doc]
-        else if (what < 0.5) [label, changed] = ['connect', connectPoints(doc, pick(legs).pos, pick(legs).pos)]
-        else if (what < 0.75) {
-          label = 'move'
-          changed = moveInWiring(doc, new Set([pick([...real, ...Object.keys(doc.wiring.boards)])]), { x: around(30), y: around(20) })
-        } else if (what < 0.85) [label, changed] = ['rotate', rotateInWiring(doc, new Set([pick(real)]))]
-        else [label, changed] = ['delete', deleteFromWiring(doc, new Set([pick([...real, ...Object.keys(doc.wiring.wires)])]))]
-        if (label === 'move' || label === 'rotate') {
-          const now = wiringNets(changed).ofPin
-          for (const legs of wiringNets(before).pinsOf.values()) {
-            if (new Set(legs.map((l) => now.get(`${l.component}/${l.pin}`))).size > 1) throw new Error(`Step ${step}: "${label}" cut a connection`)
-          }
-        }
-        doc = syncSchematic(before, changed)
-      } else {
-        const parts = Object.values(doc.components)
-        const pin = () => pick(pinsOf(doc, pick(parts))).pos
-        if (what < 0.2) [label, changed] = ['add', addPart(doc, { kind: pick([...KINDS, 'gnd', 'supply']), value: '3V3', pos: { x: around(120), y: around(80) } }).doc]
-        else if (what < 0.55) [label, changed] = ['connect', connect(doc, pin(), pin())]
-        else if (what < 0.7) [label, changed] = ['label', setLabel(doc, pin(), pick(['A', 'B', 'SDA']))]
-        else [label, changed] = ['delete', deleteSelection(doc, new Set([pick([...Object.keys(doc.components), ...Object.keys(doc.wires), ...Object.keys(doc.labels)])]))]
-        doc = syncWiring(before, changed)
+      if (what < 0.18) return ['add', addToWiring(doc, { kind: pick(KINDS), value: '' }, holes.length && next() < 0.7 ? pick(holes).pos : { x: around(60), y: around(40) }).doc]
+      if (what < 0.4) return ['connect', connectPoints(doc, spot(), spot(), next() < 0.2 ? [{ x: around(40), y: around(40) }] : [])]
+      if (what < 0.52) return ['move', moveInWiring(doc, new Set([pick(all), pick(all)]), { x: around(30), y: around(20) })]
+      if (what < 0.6) return ['rotate', rotateInWiring(doc, new Set([pick(all)]), { turns: pick([1, 2, 3]), inPlace: next() < 0.5 })]
+      if (what < 0.68) return ['delete', deleteFromWiring(doc, new Set([pick([...all, ...jumpers])]))]
+      if (what < 0.76) return ['copy', copyInWiring(doc, new Set(all.filter(() => next() < 0.3)), doc, { x: around(60), y: around(60) }).doc]
+      if (what < 0.82) return ['add a breadboard', addBoard(doc, pick(['bb400', 'bb170']), { x: around(80), y: around(80) }, pick([0, 90])).doc]
+      if (what < 0.88) {
+        const c = doc.components[pick(real)]!
+        const kinds = c.kind.startsWith('conn:') ? ['conn:2', 'conn:6', 'conn:8'] : modelsOf(c.kind).map((m) => m.kind)
+        return ['change the model', (kinds.length ? changeKind(doc, c.id, pick(kinds)) : null) ?? doc]
       }
-      if (!sameCircuit(doc)) throw new Error(`Step ${step}: "${label}" in the ${wiringSide ? 'wiring view' : 'schematic'} left the two views different`)
+      if (!jumpers.length) return ['nothing', doc]
+      if (what < 0.95) return ['replug', replug(doc, pick(jumpers), pick([0, 1] as const), spot())]
+      const id = pick(jumpers)
+      return ['bend', bendTogether(doc, [id, pick(jumpers)], id, Math.floor(next() * (wires[id]!.points.length - 1)), around(10))]
+    }
+    const inSchematicView = (doc: SchematicDoc): Change => {
+      const parts = Object.values(doc.components)
+      const pin = () => pick(pinsOf(doc, pick(parts))).pos
+      const what = parts.length < 3 ? 0 : next()
+      if (what < 0.2) return ['add', addPart(doc, { kind: pick([...KINDS, 'gnd', 'supply']), value: '3V3', pos: { x: around(400), y: around(80) } }).doc] // far enough for names
+      if (what < 0.5) return ['connect', connect(doc, pin(), pin())]
+      if (what < 0.7) return ['label', setLabel(doc, pin(), pick(['A', 'B', 'SDA', '3V3']))]
+      return ['delete', deleteSelection(doc, new Set([pick([...Object.keys(doc.components), ...Object.keys(doc.wires), ...Object.keys(doc.labels)])]))]
+    }
+
+    let doc = seed % 3 ? addBoard(emptyDoc(), 'bb400', { x: 0, y: 0 }).doc : syncWiring(null, plantGptNode())
+    for (let step = 0; step < 45; step++) {
+      const before = doc
+      const side = next() < 0.6 ? 'wiring' : 'schematic'
+      const [label, changed] = side === 'wiring' ? inWiringView(doc) : inSchematicView(doc)
+      const fail = (what: string) => { throw new Error(`Step ${step}: "${label}" in the ${side} view ${what}`) }
+      if (['move', 'rotate', 'copy', 'bend', 'change the model'].includes(label)) {
+        const now = wiringNets(changed).ofPin
+        for (const legs of wiringNets(before).pinsOf.values()) {
+          const nets = legs.map((l) => now.get(`${l.component}/${l.pin}`)).filter((n) => n !== undefined) // a smaller model has fewer pins
+          if (new Set(nets).size > 1) fail('cut a connection')
+        }
+        if (label === 'copy' && newContacts(before, changed).length) fail('connected something')
+      }
+      doc = syncViews(before, changed, side)
+      if (!sameCircuit(doc)) fail('left the two views different')
+      const { nodeAt, legsAtNode } = contactsOf(doc)
+      const inTheAir = (p: Point) => nodeAt(p).startsWith('@') && !legsAtNode.has(nodeAt(p))
+      if (Object.values(doc.wiring.wires).some((w) => inTheAir(w.points[0]!) || inTheAir(w.points.at(-1)!))) fail('left a wire in the air')
+      if (step % 10 === 9 && !parseDoc(JSON.parse(JSON.stringify(doc)))) fail('made a file that can’t be opened again')
     }
   })
 })

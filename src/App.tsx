@@ -7,6 +7,7 @@ import { followButtons } from './motion/acts.ts'
 import { useLeaving, useLeavingOne } from './motion/lists.ts'
 import { fit, useEditor } from './store/editor.ts'
 import { startAutosave } from './store/storage.ts'
+import { SafeSheet } from './ui/Crash.tsx'
 import { HelpDialog, ModuleDialog } from './ui/Dialogs.tsx'
 import { HintBar } from './ui/HintBar.tsx'
 import { InlineEditor } from './ui/InlineEditor.tsx'
@@ -40,7 +41,7 @@ export function App() {
   const [storageFailed, setStorageFailed] = useState(false)
 
   useEffect(() => {
-    void startAutosave(() => setStorageFailed(true)).then(() => setReady(true))
+    void startAutosave(setStorageFailed).then(() => setReady(true))
     readImports().catch(() => undefined) // without storage there is nothing to show
     window.addEventListener('keydown', onShortcut)
     return () => window.removeEventListener('keydown', onShortcut)
@@ -60,8 +61,8 @@ export function App() {
       <Palette />
       <main className="sheet">
         <div className="stages">
-          <div className={`stage${sheet === 'schematic' ? ' front' : ''}`}><Canvas /></div>
-          <div className={`stage${sheet === 'wiring' ? ' front' : ''}`}><WiringCanvas /></div>
+          <div className={`stage${sheet === 'schematic' ? ' front' : ''}`}><SafeSheet sheet="schematic"><Canvas /></SafeSheet></div>
+          <div className={`stage${sheet === 'wiring' ? ' front' : ''}`}><SafeSheet sheet="wiring"><WiringCanvas /></SafeSheet></div>
         </div>
         {boxes.map(({ item, key, leaving }) => <QuickAddBox key={key} box={item} leaving={leaving} />)}
         {edits.map(({ item, key, leaving }) => <InlineEditor key={key} edit={item} leaving={leaving} />)}

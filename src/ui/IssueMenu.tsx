@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react'
+import { flushSync } from 'react-dom'
 import { findIssues, ignoreIssue, restoreIssue, type Issue, type Level } from '../checks/issues.ts'
 import { showIssue } from '../editor/actions.ts'
 import { SHAKE } from '../motion/acts.ts'
@@ -33,15 +34,21 @@ export function IssueMenu() {
   const listed = useLeaving(issues, (i) => i.id)
   const holdPlaces = useClosingGap(list, 'li, .menu-title, details', listed.length)
 
+  /** The row that is used goes away with the keyboard on it: the next one takes it, or the one before. */
+  const alter = (used: HTMLElement, change: typeof ignoreIssue, id: string) => {
+    const stops = () => [...list.current!.querySelectorAll<HTMLElement>('.issue, summary')]
+    const here = (el: HTMLElement) => el.isConnected && !el.closest('[inert]')
+    const before = stops(), at = before.indexOf(used)
+    holdPlaces()
+    flushSync(() => commit(change(useEditor.getState().doc, id)))
+    ;([...before.slice(at + 1), ...before.slice(0, at).reverse()].find(here) ?? stops().find(here))?.focus()
+  }
   const row = (issue: Issue, action: string, change: typeof ignoreIssue, leaving = false) => (
     <li key={issue.id} className={`${issue.level}${leaving ? ' leaving' : ''}`} inert={leaving}>
       <button type="button" className="issue" onClick={() => { menu.current?.hidePopover(); showIssue(issue) }}>
         <strong>{issue.title}</strong><small>{issue.detail}</small>
       </button>
-      <button type="button" className="aside" aria-label={`${action} : ${issue.title}`} onClick={() => {
-        holdPlaces()
-        commit(change(useEditor.getState().doc, issue.id))
-      }}>{action}</button>
+      <button type="button" className="aside" aria-label={`${action} : ${issue.title}`} onClick={(e) => alter(e.currentTarget.previousElementSibling as HTMLElement, change, issue.id)}>{action}</button>
     </li>
   )
   return (
@@ -58,7 +65,7 @@ export function IssueMenu() {
           })}
           {ignored.length > 0 && <details><summary>{ignored.length > 1 ? `${ignored.length} alertes ignorées` : '1 alerte ignorée'}</summary><ul>{ignored.map((i) => row(i, 'Rétablir', restoreIssue))}</ul></details>}
         </div>
-        <p className="note">Ces contrôles ne voient pas tout : relis ton montage avant de le brancher.</p>
+        <p className="note">Ces contrôles ne voient pas tout&nbsp;: relis ton montage avant de le brancher.</p>
       </div>
     </>
   )

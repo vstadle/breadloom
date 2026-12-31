@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { emptyDoc } from '../core/commands.ts'
+import { cleanText, MAX_TEXT } from '../core/text.ts'
 import type { Id, SchematicDoc } from '../core/types.ts'
 import { plantGptNode } from '../examples/plantgpt.ts'
 import { act } from '../motion/acts.ts'
@@ -104,9 +106,13 @@ function DocMenu() {
     deletions.current = removed.length
   }, [removed])
 
+  /** When what is stored can't be opened, openDoc says why. Here, the storage itself has failed. */
+  const openSaved = ({ id, name }: SavedDoc) => openDoc(id).catch(() => useEditor.setState({ info: null, notice: `« ${name} » n’a pas pu être ouvert. Recharge la page, puis réessaie.` }))
   const openFile = async (file: File) => {
+    useEditor.setState({ notice: null })
     const opened = file.size <= MAX_BACKUP && await file.text().then(openBackup).catch(() => false)
-    useEditor.setState(opened ? { notice: null, info: `Ouvert : ${useEditor.getState().doc.name}` } : { notice: `${file.name} : ce fichier n’est pas un schéma BreadLoom, ou il est abîmé.` })
+    if (opened) useEditor.setState({ notice: null, info: `Ouvert : ${useEditor.getState().doc.name}` })
+    else if (!useEditor.getState().notice) useEditor.setState({ notice: `${file.name} : ce fichier n’est pas un schéma BreadLoom, ou il est abîmé.` }) // openBackup may have said better
   }
   return (
     <>
@@ -119,7 +125,7 @@ function DocMenu() {
         <ul className="menu-list docs" ref={list}>
           {listed.map(({ item: d, leaving }) => (
             <li key={d.id} data-doc={d.id} className={leaving ? 'leaving' : undefined} inert={leaving}>
-              <button type="button" aria-current={d.id === current} onClick={open(() => openDoc(d.id))}>
+              <button type="button" aria-current={d.id === current} onClick={open(() => openSaved(d))}>
                 <span className="grow">{d.name}</span>
                 <time>{new Date(d.savedAt).toLocaleString('fr', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</time>
               </button>
@@ -211,15 +217,18 @@ export function TopBar({ storageFailed }: { storageFailed: boolean }) {
     shown.current = id
   }, [id])
   const rename = () => {
-    const clean = text?.trim()
-    if (clean && clean !== name) commit({ ...useEditor.getState().doc, name: clean.slice(0, 200) })
+    const clean = cleanText(text ?? '').trim()
+    if (clean && clean !== name) commit({ ...useEditor.getState().doc, name: clean })
     setText(null)
   }
   return (
     <header className="top-bar">
-      <input ref={title} className="doc-name" aria-label="Nom du schéma" value={text ?? name} size={Math.max((text ?? name).length, 8)}
+      <input ref={title} className="doc-name" aria-label="Nom du schéma" value={text ?? name} maxLength={MAX_TEXT} size={Math.max((text ?? name).length, 8)}
         onChange={(e) => setText(e.target.value)} onBlur={rename}
-        onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur() }} />
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') flushSync(() => setText(null)) // before the field is left, which applies what it holds
+          if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur()
+        }} />
       <DocMenu />
       <Saved failed={storageFailed} />
       <div className="sheets" role="group" aria-label="Vue">
@@ -227,8 +236,8 @@ export function TopBar({ storageFailed }: { storageFailed: boolean }) {
         <button type="button" aria-pressed={sheet === 'wiring'} onClick={() => showSheet('wiring')} title="Vrais composants sur breadboard (V pour changer de vue)"><Icon name="breadboard" size={17} /> Câblage</button>
       </div>
       <span className="grow" />
-      <button ref={undoButton} type="button" className="bar-button" onClick={undo} disabled={!canUndo} title="Annuler (Ctrl+Z)" aria-label="Annuler"><Icon name="undo" /></button>
-      <button ref={redoButton} type="button" className="bar-button" onClick={redo} disabled={!canRedo} title="Refaire (Ctrl+Y)" aria-label="Refaire"><Icon name="redo" /></button>
+      <button ref={undoButton} type="button" className="bar-button" onClick={undo} disabled={!canUndo} title="Annuler (Ctrl + Z)" aria-label="Annuler"><Icon name="undo" /></button>
+      <button ref={redoButton} type="button" className="bar-button" onClick={redo} disabled={!canRedo} title="Refaire (Ctrl + Y)" aria-label="Refaire"><Icon name="redo" /></button>
       <span className="bar-gap" />
       <button type="button" className="bar-button" onClick={() => zoomCenter(1 / 1.25)} title="Réduire" aria-label="Réduire"><Icon name="minus" /></button>
       <Zoom />

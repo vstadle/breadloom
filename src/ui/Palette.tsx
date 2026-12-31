@@ -1,5 +1,6 @@
 import { memo, startTransition, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CATALOG, customItems, searchCatalog, type SearchHit } from '../catalog/index.ts'
+import { MAX_TEXT } from '../core/text.ts'
 import type { SchematicDoc } from '../core/types.ts'
 import { Thumb } from '../editor/Thumb.tsx'
 import { PartThumb } from '../wiring/PartThumb.tsx'
@@ -44,7 +45,7 @@ const Tiles = memo(function Tiles({ name, hits, doc, sheet, placing, typed = fal
               e.currentTarget.releasePointerCapture?.(e.pointerId)
               pick(h)
             }}
-            onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(h); showCursor() } }}>
+            onClick={(e) => { if (e.detail === 0) { pick(h); showCursor() } }}> {/* a key or an assistive tool: the pointer has picked it already */}
             <Drawing doc={doc} sheet={sheet} kind={h.kind} value={h.value} />
             <span>{h.item.label}{typed && h.value && h.value !== h.item.value ? ` ${h.value}` : ''}</span>
           </button>
@@ -131,7 +132,7 @@ export function Palette() {
     <aside className="palette" aria-label="Composants">
       <label className="search">
         <Icon name="search" size={16} />
-        <input type="search" placeholder="Chercher : res 220, DHT22…" value={query} onChange={(e) => setQuery(e.target.value)}
+        <input type="search" placeholder="Chercher : res 220, DHT22…" value={query} maxLength={MAX_TEXT} onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
             if (e.key !== 'Enter' || !query.trim()) return
             const [first] = searchCatalog(query, customItems(doc), sheet)
@@ -144,7 +145,7 @@ export function Palette() {
       <div ref={list} className="palette-scroll">
         {query.trim() ? <Results query={query} doc={doc} sheet={sheet} searching={searching} /> : <Shelves doc={doc} sheet={sheet} />}
         {searching ? <LibraryResults search={library} shown={pages * PAGE} onMore={() => setMore({ query, pages: pages + 1 })} /> : <KnownParts />}
-        {!query.trim() && <p className="note library-note">Cherche aussi parmi plus de 2 300 composants : HC-SR04, relais, gyroscope…</p>}
+        {!query.trim() && <p className="note library-note">Cherche aussi parmi plus de 2&nbsp;300 composants&nbsp;: HC-SR04, relais, gyroscope…</p>}
         <ImportButton />
         <button type="button" className="new-module" data-glide="module" onClick={() => useEditor.setState({ moduleDialog: true })}><Icon name="plus" size={16} /> Nouveau module</button>
       </div>

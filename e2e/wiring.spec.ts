@@ -78,7 +78,7 @@ test('builds a LED circuit on a breadboard and finds it on the schematic', async
 
   await add(page, await hole(page, 8, 'c'), 'res 220') // legs in columns 6 and 10
   await add(page, await hole(page, 10, 'd'), 'led verte') // anode in column 10
-  await expect(page.getByRole('status').last()).toContainText('Relié par la plaque : R1 (220 Ω) – D1 (Verte)')
+  await expect(page.getByRole('status').last()).toContainText('Relié par la breadboard : R1 (220 Ω) – D1 (Verte)')
   expect(await circuits(page)).toEqual({ drawn: ['D1.A R1.2'], wired: ['D1.A R1.2'] })
 
   // A wire from the cathode to the other end of the resistor, then to another color.
@@ -203,7 +203,7 @@ test('gives the same wiring back when a LED is turned all the way, or dragged aw
     await page.mouse.up()
   }
   await drag(from.x, from.x + 2 * pitch)
-  await expect(page.locator('.hint-bar')).toContainText('Relié par la plaque')
+  await expect(page.locator('.hint-bar')).toContainText('Relié par la breadboard')
   expect(await wiring()).not.toEqual(start)
   await drag(from.x + 2 * pitch, from.x)
   expect(await wiring()).toEqual(start)

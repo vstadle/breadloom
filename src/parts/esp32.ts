@@ -44,7 +44,8 @@ function pinOf(kind: Kind, id: string, side: ModulePin['side']): ModulePin {
   if (id.startsWith('GND')) return { id, name: 'GND', side, type: 'ground' }
   if (id === '3V3') return { id, name: id, side, type: 'power_out' }
   // Fed by the USB socket through a diode: about 5 V comes out of it, or goes in when the board is powered from there.
-  if (id === '5V') return { id, name: printed(kind, id), side, type: 'power_in' }
+  // VIN goes to an AMS1117, which takes 15 V at most (Advanced Monolithic Systems) and gets hot well before.
+  if (id === '5V') return { id, name: printed(kind, id), side, type: 'power_in', ...(kind === 'esp32_30' && { maxVolts: 12 }) }
   if (id === 'EN') return { id, name: id, side, type: 'input', maxVolts: 3.3 }
   const number = Number(id), role = ROLES[id]
   return {

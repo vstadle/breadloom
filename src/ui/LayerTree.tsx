@@ -10,7 +10,7 @@ import { followerOf, movable, moveToLayer } from '../layers/layers.ts'
 import { commit, select, useEditor, type Sheet } from '../store/editor.ts'
 import { useLeavingOne } from '../motion/lists.ts'
 import { play } from '../motion/motion.ts'
-import { WIRE_COLORS } from '../wiring/colors.ts'
+import { jumperColor } from '../wiring/colors.ts'
 import { PartThumb } from '../wiring/PartThumb.tsx'
 import { boardWords, wireWords } from '../wiring/words.ts'
 import { Icon } from './Icon.tsx'
@@ -213,7 +213,7 @@ const BoardRow = memo(function BoardRow({ doc, id, selected }: { doc: SchematicD
 
 const WireRow = memo(function WireRow({ doc, sheet, id, selected }: { doc: SchematicDoc; sheet: Sheet; id: Id; selected: boolean }) {
   const name = sheet === 'wiring' ? doc.wiring.wires[id]!.color : ''
-  const color = name && (WIRE_COLORS[name] ?? WIRE_COLORS.green!)
+  const color = name && jumperColor(name)
   return <li><Row id={id} ids={[id]} name={wireWords(doc, sheet, id)} pressed={selected} icon={color ? <i className={`wire-dot ${name}`} style={{ background: color.core, borderColor: color.edge }} /> : <Icon name="wire" size={14} />} /></li>
 })
 

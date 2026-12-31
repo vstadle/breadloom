@@ -116,8 +116,8 @@ function ColorRow({ doc, sim, c, color, advice }: { doc: SchematicDoc; sim: Simu
 }
 
 const COMMON: Readonly<Record<string, readonly [Drive['on'], string]>> = {
-  led_rgb_ca: ['low', 'Anode commune : une couleur s’allume quand sa broche est sur Bas.'],
-  led_rgb_cc: ['high', 'Cathode commune : une couleur s’allume quand sa broche est sur Haut.'],
+  led_rgb_ca: ['low', 'Anode commune\u00a0: une couleur s’allume quand sa broche est sur Bas.'],
+  led_rgb_cc: ['high', 'Cathode commune\u00a0: une couleur s’allume quand sa broche est sur Haut.'],
 }
 
 /** What keeps a LED off and what lights it, color by color for a RGB one. */
@@ -145,7 +145,7 @@ function LightHelp({ doc, sim, c, why }: { doc: SchematicDoc; sim: Simulation; c
 export function Measures({ doc, sim, c }: { doc: SchematicDoc; sim: Simulation; c: Component }) {
   const why = useExplanation(sim)
   if (sim.problem) return <p className="note">{sim.problem}</p>
-  if (sim.skipped.includes(c.id)) return <p className="note">Pas de modèle électrique : ce composant est ignoré par la simulation.</p>
+  if (sim.skipped.includes(c.id)) return <p className="note">Pas de modèle électrique&nbsp;: ce composant est ignoré par la simulation.</p>
   const m = measureOf(sim, doc, c)
   const rows: [string, string][] = m
     ? [['Tension', m.volts === null ? 'en l’air' : formatVolts(Math.abs(m.volts))], ['Courant', formatAmps(m.amps)],
@@ -193,10 +193,10 @@ export function SimulationPanel({ sim }: { sim: Simulation }) {
       {skipped.length > 0 && (
         <details><summary>{skipped.length > 1 ? `${skipped.length} composants non simulés` : '1 composant non simulé'}</summary>
           <ul className="net-pins">{skipped.map((id) => <li key={id}><button type="button" onClick={() => select([id])}>{describePart(doc, id)}</button></li>)}</ul>
-          <p className="note">Ils n’ont pas de modèle électrique : leurs sorties restent coupées et leur consommation n’est pas comptée.</p>
+          <p className="note">Ils n’ont pas de modèle électrique&nbsp;: leurs sorties restent coupées et leur consommation n’est pas comptée.</p>
         </details>
       )}
-      {!sim.problem && <p className="note">Circuit stabilisé, avec des valeurs typiques : un vrai montage peut s’en écarter un peu.</p>}
+      {!sim.problem && <p className="note">Circuit stabilisé, avec des valeurs typiques&nbsp;: un vrai montage peut s’en écarter un peu.</p>}
     </aside>
   )
 }

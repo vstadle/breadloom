@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import { moduleSymbol, pinsFromText } from '../catalog/module.ts'
 import { addModule } from '../core/commands.ts'
 import { Thumb } from '../editor/Thumb.tsx'
@@ -7,6 +7,12 @@ import { commit, startPlacing, useEditor } from '../store/editor.ts'
 
 /** `open` turns false while the dialog is on its way out: closed for the keyboard and the reader, still fading on screen. */
 interface Shown { readonly open: boolean }
+
+/** A press on what is around the dialog. Its scroll bar is a part of it, like its backdrop: only the place tells them apart. */
+function isBeside(e: PointerEvent<HTMLDialogElement>): boolean {
+  const r = e.currentTarget.getBoundingClientRect()
+  return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom
+}
 
 function Dialog({ title, open, onClose, question, children }: Shown & { title: string; onClose: () => void; /** What the user has to know before answering. */ question?: string; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -21,7 +27,7 @@ function Dialog({ title, open, onClose, question, children }: Shown & { title: s
     }
   }, [open])
   return (
-    <dialog ref={ref} className={question ? 'question' : undefined} role={question ? 'alertdialog' : undefined} aria-label={title} aria-describedby={question ? id : undefined} onClose={onClose} onKeyDown={(e) => e.stopPropagation()} onPointerDown={(e) => { if (e.target === ref.current) ref.current?.close() }}>
+    <dialog ref={ref} className={question ? 'question' : undefined} role={question ? 'alertdialog' : undefined} aria-label={title} aria-describedby={question ? id : undefined} onClose={onClose} onKeyDown={(e) => e.stopPropagation()} onPointerDown={(e) => { if (isBeside(e)) e.currentTarget.close() }}>
       <div className="dialog-body"><h2>{title}</h2>{question && <p id={id}>{question}</p>}{children}</div>
     </dialog>
   )
@@ -30,7 +36,7 @@ function Dialog({ title, open, onClose, question, children }: Shown & { title: s
 /** Asked before a schematic is deleted. « Annuler » comes first, so that Enter alone deletes nothing. */
 export function DeleteDialog({ open, name, onClose, onDelete }: Shown & { name: string; onClose: () => void; onDelete: () => void }) {
   return (
-    <Dialog title={`Supprimer « ${name} » ?`} open={open} onClose={onClose}
+    <Dialog title={`Supprimer «\u00a0${name}\u00a0»\u00a0?`} open={open} onClose={onClose}
       question="Le schéma et son câblage seront effacés de ce navigateur. Tu pourras encore annuler tant que cette page reste ouverte.">
       <form method="dialog" className="dialog-actions">
         <button>Annuler</button>
@@ -78,10 +84,10 @@ export function ModuleDialog({ open }: Shown) {
 }
 
 const SHORTCUTS: readonly (readonly [string, readonly (readonly [string, string])[]])[] = [
-  ['Dessiner', [['Double-clic ou /', 'Ajouter un composant'], ['Glisser une broche ou un trou', 'Tracer un fil'], ['W', 'Partir d’un fil ou de n’importe où'], ['L', 'Nommer le fil sous le pointeur'], ['X', 'Marquer une broche non utilisée']]],
-  ['Modifier', [['R', 'Tourner'], ['M', 'Miroir'], ['Suppr', 'Supprimer'], ['Flèches', 'Déplacer, fils compris (Maj : loin)'], ['Ctrl + G', 'Grouper les fils (avec Maj : dégrouper)'], ['Alt + clic', 'Prendre un seul fil d’un groupe'], ['Clic sur une valeur', 'La changer']]],
-  ['Historique et copie', [['Ctrl + Z', 'Annuler'], ['Ctrl + Y', 'Refaire'], ['Ctrl + C / V', 'Copier, coller'], ['Ctrl + D', 'Dupliquer'], ['Ctrl + A', 'Tout sélectionner']]],
-  ['Voir et simuler', [['Molette ou + et −', 'Zoomer'], ['Clic droit ou espace + glisser', 'Déplacer la vue'], ['F', 'Tout voir'], ['V', 'Schéma ou câblage'], ['S', 'Lancer ou arrêter la simulation']]],
+  ['Dessiner', [['Double-clic ou /', 'Ajouter un composant'], ['Glisser une broche ou un trou', 'Tracer un fil'], ['W', 'Partir d’un fil ou de n’importe où'], ['L', 'Nommer le fil sous le pointeur'], ['X', 'Marquer une broche non utilisée'], ['Échap', 'Annuler ce qui est en cours']]],
+  ['Modifier', [['R', 'Tourner'], ['M', 'Miroir'], ['Suppr', 'Supprimer'], ['Flèches', 'Déplacer, fils compris (Maj : loin)'], ['Ctrl + G', 'Grouper les fils (avec Maj : dissocier)'], ['Alt + clic', 'Prendre un seul fil d’un groupe'], ['Clic sur une valeur', 'La changer']]],
+  ['Historique et copie', [['Ctrl + Z', 'Annuler'], ['Ctrl + Y', 'Refaire'], ['Ctrl + X', 'Couper'], ['Ctrl + C / V', 'Copier, coller'], ['Ctrl + D', 'Dupliquer'], ['Ctrl + A', 'Tout sélectionner']]],
+  ['Voir et simuler', [['Molette ou + et −', 'Zoomer'], ['Clic droit ou espace + glisser', 'Déplacer la vue'], ['F', 'Tout voir'], ['V', 'Schéma ou câblage'], ['S', 'Lancer ou arrêter la simulation'], ['?', 'Ouvrir cette aide']]],
   ['Sans souris', [['Flèches', 'Bouger le curseur'], ['N', 'Composant suivant'], ['P', 'Broche suivante'], ['Entrée', 'Choisir, tracer un fil, poser'], ['Maj + N ou P', 'Revenir au précédent']]],
 ]
 
@@ -97,8 +103,11 @@ function MotionSwitch() {
 }
 
 export function HelpDialog({ open }: Shown) {
+  const close = () => useEditor.setState({ helpDialog: false })
   return (
-    <Dialog title="Aide" open={open} onClose={() => useEditor.setState({ helpDialog: false })}>
+    <Dialog title="Aide" open={open} onClose={close}>
+      {/* First, so that the keyboard starts there: the help would open scrolled down to the switch. */}
+      <button type="button" className="dialog-close" onClick={close}>Fermer</button>
       <div className="shortcuts">
         {SHORTCUTS.map(([title, rows]) => (
           <section key={title}><h3>{title}</h3>

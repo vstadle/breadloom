@@ -6,7 +6,7 @@ import type { Breadboard, Id, Jumper, Point, Rect, Rot, SchematicDoc, Wire, Wiri
 import { isTagged, newId, tagsOf } from '../core/wires.ts'
 import { boardRect, BOARDS, holeAt, holesOf, stripHoles } from './boards.ts'
 import { supplyOf, wireColor, type PinRef } from './colors.ts'
-import { coverRect, footprintOf, legsOf, partRect, plugRotation } from './footprints.ts'
+import { coverRect, footprintOf, legsOf, partRect, plugRotation, type PlacedLeg } from './footprints.ts'
 import { contactsOf, isFront, wiringNets } from './nets.ts'
 import { jumperPath, jumperVia } from './route.ts'
 
@@ -17,6 +17,26 @@ const ends = (w: Jumper): [Point, Point] => [w.points[0]!, w.points.at(-1)!]
 
 // ------------------------------------------------------------------------------------------------------- placement
 
+/** Closest point around `start` that suits, or null when there is none within so many steps. */
+function nearest(start: Point, step: number, steps: number, suits: (p: Point) => boolean): Point | null {
+  let best: Point | null = null
+  let distanceOfBest = Infinity
+  for (let ring = 1; ring < steps; ring++) {
+    if (best && ring * step > distanceOfBest) break
+    for (let i = -ring; i <= ring; i++) {
+      for (const [dx, dy] of [[i, -ring], [i, ring], [-ring, i], [ring, i]] as const) {
+        const d = Math.hypot(dx, dy) * step
+        const p = { x: start.x + dx * step, y: start.y + dy * step }
+        if (d < distanceOfBest && suits(p)) {
+          best = p
+          distanceOfBest = d
+        }
+      }
+    }
+  }
+  return best
+}
+
 /** Closest place to `near` where a part keeps clear of the others. */
 export function freeSpot(taken: readonly Rect[], body: Rect, near: Point, gap: number, step = PITCH): Point {
   const center = { x: (body.x1 + body.x2) / 2, y: (body.y1 + body.y2) / 2 }
@@ -25,23 +45,7 @@ export function freeSpot(taken: readonly Rect[], body: Rect, near: Point, gap: n
     const r = inflate({ x1: body.x1 + p.x, y1: body.y1 + p.y, x2: body.x2 + p.x, y2: body.y2 + p.y }, gap)
     return !taken.some((t) => overlaps(t, r))
   }
-  if (free(start)) return start
-  let best: Point | null = null
-  let distanceOfBest = Infinity
-  for (let ring = 1; ring < 200; ring++) {
-    if (best && ring * step > distanceOfBest) break
-    for (let i = -ring; i <= ring; i++) {
-      for (const [dx, dy] of [[i, -ring], [i, ring], [-ring, i], [ring, i]] as const) {
-        const d = Math.hypot(dx, dy) * step
-        const p = { x: start.x + dx * step, y: start.y + dy * step }
-        if (d < distanceOfBest && free(p)) {
-          best = p
-          distanceOfBest = d
-        }
-      }
-    }
-  }
-  return best ?? start
+  return free(start) ? start : nearest(start, step, 200, free) ?? start
 }
 
 const rectsOf = (doc: SchematicDoc): Rect[] => [
@@ -218,8 +222,8 @@ function terminalsOf(doc: SchematicDoc, nodes: Iterable<string>, bodies: readonl
   return list
 }
 
-/** Adds the wires needed to join some pins, through a supply rail when several parts share a supply. */
-export function joinPins(doc: SchematicDoc, pins: readonly PinRef[]): SchematicDoc {
+/** Adds the wires needed to join some pins, through a supply rail when several parts share a supply, unless told to go straight. */
+export function joinPins(doc: SchematicDoc, pins: readonly PinRef[], straight = false): SchematicDoc {
   const supply = supplyOf(doc, pins)
   const known = Object.values(doc.wiring.wires).find((w) => {
     const nets = wiringNets(doc)
@@ -233,7 +237,7 @@ export function joinPins(doc: SchematicDoc, pins: readonly PinRef[]): SchematicD
     const nets = wiringNets(next)
     const groups = [...new Set(pins.map((p) => nets.ofPin.get(pinKey(p.component, p.pin))).filter((n) => n !== undefined))]
     if (groups.length < 2) return next
-    if (hub === undefined) hub = supply ? railFor(next, groups, supply, bodies) : null
+    if (hub === undefined) hub = supply && !straight ? railFor(next, groups, supply, bodies) : null
     const sets = new Map(groups.map((g) => [g, terminalsOf(next, nets.nodesOf.get(g)!, bodies)]))
     let pairs: [Terminal[], Terminal[]][] = []
     if (hub) {
@@ -516,38 +520,102 @@ export function dropLoneSymbols(before: SchematicDoc, doc: SchematicDoc): Schema
   return { ...doc, components: without(doc.components, (id) => gone.has(id)) }
 }
 
-/** Copies parts, breadboards and the wires between them. */
+/** The chosen parts, joined as they are by the breadboards and the wires. A pin that stays behind joins nothing any more. */
+function onlyParts(source: SchematicDoc, ids: ReadonlySet<Id>): SchematicDoc {
+  const { nodeAt, legsAtNode } = contactsOf(source)
+  const comes = (p: Point) => !nodeAt(p).startsWith('@') || (legsAtNode.get(nodeAt(p)) ?? []).some((l) => ids.has(l.component))
+  return withWiring(source, { parts: without(source.wiring.parts, (id) => !ids.has(id) || !source.components[id]), wires: without(source.wiring.wires, (_, w) => !ends(w).every(comes)) })
+}
+
+/** Shift closest to `by` where the copies of some parts and breadboards touch nothing of what is already there. */
+function shiftClear(doc: SchematicDoc, copied: SchematicDoc, boards: readonly Breadboard[], by: Point): Point {
+  const { taken } = wiringNets(doc)
+  const points = [...taken].map((k) => { const [x, y] = k.split(',').map(Number) as [number, number]; return { x, y } })
+  const used = new Set(points.map(contactsOf(doc).nodeAt))
+  const nets = wiringNets(copied), { nodeAt, legs } = contactsOf(copied)
+  const holes = new Set(boards.flatMap((b) => [...holesOf(b)].map((h) => key(h.pos))))
+  const carried = (p: Point) => boards.some((b) => nodeAt(p).startsWith(`${b.id}/`))
+  const loose = legs.filter((l) => !carried(l.pos)).map((l) => ({ ...l, plugs: footprintOf(copied, copied.components[l.component]!.kind).plugs && !l.socket }))
+
+  const apart = (s: Point): boolean => {
+    if (points.some((p) => holes.has(key(sub(p, s))))) return false
+    const strips = new Map<string, string | undefined>()
+    return loose.every((l) => {
+      const p = add(l.pos, s), strip = l.plugs && l.pin ? holeAt(doc.wiring, p)?.strip : undefined
+      if (taken.has(key(p))) return false
+      if (strip === undefined) return true
+      const net = nets.ofPin.get(pinKey(l.component, l.pin))
+      if (used.has(strip) || (strips.get(strip) ?? net) !== net) return false // nor may two of them meet that were apart
+      strips.set(strip, net)
+      return true
+    })
+  }
+  if (apart(by)) return by
+
+  // Anywhere else, they don't lie over other parts either, and go into a breadboard whole or not at all.
+  const bodies = Object.entries(doc.wiring.parts).flatMap(([id, at]) => (doc.components[id] ? [coverRect(doc, doc.components[id], at)] : []))
+  const below = Object.values(doc.wiring.boards).map(boardRect)
+  const parts = Object.entries(copied.wiring.parts).map(([id, at]) => ({ rect: coverRect(copied, copied.components[id]!, at), pins: loose.filter((l) => l.component === id && !l.socket) }))
+  const visible = (s: Point): boolean => {
+    const meets = (r: Rect, others: readonly Rect[]) => {
+      const moved = { x1: r.x1 + s.x, y1: r.y1 + s.y, x2: r.x2 + s.x, y2: r.y2 + s.y }
+      return others.some((o) => overlaps(o, moved))
+    }
+    const plugged = (pins: typeof loose) => pins.length > 0 && pins.every((l) => l.plugs && holeAt(doc.wiring, add(l.pos, s)))
+    return !boards.some((b) => meets(boardRect(b), [...bodies, ...below])) && !parts.some((p) => meets(p.rect, bodies) || (meets(p.rect, below) && !plugged(p.pins)))
+  }
+  const room = nearest(by, PITCH, 50, (s) => visible(s) && apart(s)) // the length of a breadboard and a half
+  if (room) return room
+  // Too far to look for a gap: below everything.
+  const all = wiringBounds(doc)!, r = wiringBounds(withWiring(copied, { boards: Object.fromEntries(boards.map((b) => [b.id, b])), wires: {} }))!
+  return { x: by.x, y: snapPoint({ x: 0, y: all.y2 - r.y1 + 2 * PITCH }, PITCH).y }
+}
+
+/**
+ * Copies parts, breadboards and what joins them. The copies are connected to each other like their models, and to nothing
+ * else: when `by` would bring them into strips already in use, they go to the nearest place that suits. What was joined by a
+ * breadboard that isn't copied takes wires of its own.
+ */
 export function copyInWiring(source: SchematicDoc, ids: ReadonlySet<Id>, doc: SchematicDoc, by: Point): { doc: SchematicDoc; ids: Id[] } {
-  const contacts = contactsOf(source)
+  const copied = onlyParts(source, ids)
   const boards = Object.values(source.wiring.boards).filter((b) => ids.has(b.id))
+  const shift = shiftClear(doc, copied, boards, by)
   let next: SchematicDoc = source.customModules.reduce(withModule, doc)
+  const copies = new Map<Id, Id>()
   const made: Id[] = []
-  for (const [id, at] of Object.entries(source.wiring.parts)) {
-    const c = source.components[id]
-    if (!c || !ids.has(id)) continue
+  for (const [id, at] of Object.entries(copied.wiring.parts)) {
+    const c = source.components[id]!
     const copy = { ...copyPart(doc, c), id: newId('c'), ref: Object.values(next.components).some((o) => o.ref === c.ref) ? nextRef(next, defOf(next, c.kind).refPrefix) : c.ref }
-    next = withWiring({ ...next, components: { ...next.components, [copy.id]: copy } }, { parts: { ...next.wiring.parts, [copy.id]: { ...at, pos: add(at.pos, by) } } })
+    next = withWiring({ ...next, components: { ...next.components, [copy.id]: copy } }, { parts: { ...next.wiring.parts, [copy.id]: { ...at, pos: add(at.pos, shift) } } })
+    copies.set(id, copy.id)
     made.push(copy.id)
   }
   for (const b of boards) {
     const { layer, ...rest } = b
-    const copy: Breadboard = { ...rest, id: newId('b'), pos: add(b.pos, by), ...knownLayer(doc, layer) }
+    const copy: Breadboard = { ...rest, id: newId('b'), pos: add(b.pos, shift), ...knownLayer(doc, layer) }
     next = withWiring(next, { boards: { ...next.wiring.boards, [copy.id]: copy } })
     made.push(copy.id)
   }
-  const inside = (p: Point) => {
-    const node = contacts.nodeAt(p)
-    const legs = contacts.legsAtNode.get(node) ?? []
-    return boards.some((b) => node.startsWith(`${b.id}/`)) || (legs.length > 0 && legs.every((l) => ids.has(l.component)))
+
+  const { nodeAt, legsAtNode } = contactsOf(copied), nets = wiringNets(copied), plugged = pinsPlugged(next)
+  const copyOf = (l: PlacedLeg): PinRef => ({ component: copies.get(l.component)!, pin: l.pin })
+  const led: PinsAt = (p) => (legsAtNode.get(nodeAt(p)) ?? []).map(copyOf).map((l) => pinKey(l.component, l.pin))
+  /** The end of a wire still leads there once it is moved with the parts. */
+  const holds = (p: Point) => boards.some((b) => nodeAt(p).startsWith(`${b.id}/`)) || led(p).some((k) => plugged(add(p, shift)).includes(k))
+  const wires = Object.values(copied.wiring.wires)
+  const whole = wires.filter((w) => ends(w).every(holds))
+  const lost = wires.filter((w) => !whole.includes(w) && ends(w).some((p) => led(p).length) && (nets.pinsOf.get(nets.ofWire.get(w.id)!)?.length ?? 0) > 1)
+  const drawn = copyWires(next, [...whole, ...lost], source)
+  const renewed = drawn.wires.map((w): Jumper => ({ ...w, id: newId('j'), points: w.points.map((p) => add(p, shift)) }))
+  next = withWiring(drawn.doc, { wires: { ...next.wiring.wires, ...Object.fromEntries(renewed.slice(0, whole.length).map((w) => [w.id, w])) } })
+  for (const [net, legs] of nets.pinsOf) {
+    const before = next, color = wires.find((w) => nets.ofWire.get(w.id) === net)?.color
+    next = joinPins(before, legs.map(copyOf), true)
+    if (color && next !== before) next = recolor(next, new Set(Object.keys(next.wiring.wires).filter((id) => !before.wiring.wires[id])), color)
   }
-  const wires = copyWires(next, Object.values(source.wiring.wires).filter((w) => ends(w).every(inside)), source)
-  next = wires.doc
-  for (const w of wires.wires) {
-    const copy = { ...w, id: newId('j'), points: w.points.map((p) => add(p, by)) }
-    next = withWiring(next, { wires: { ...next.wiring.wires, [copy.id]: copy } })
-    made.push(copy.id)
-  }
-  return { doc: next, ids: made }
+  const old = Object.fromEntries(renewed.slice(whole.length).map((w) => [w.id, w]))
+  next = withWiring(next, { wires: handOver(old, next.wiring.wires, (p) => led(sub(p, shift)), pinsPlugged(next)) })
+  return { doc: next, ids: [...made, ...Object.keys(next.wiring.wires).filter((id) => !doc.wiring.wires[id])] }
 }
 
 /** Parts whose own pins a change puts in the same strip: a module with a row of pins in one rail, a LED along a column. */
@@ -568,14 +636,14 @@ export function selfShorts(before: SchematicDoc, after: SchematicDoc): Id[] {
   return [...pinched(after)].filter((id) => !known.has(id))
 }
 
-/** Parts of other nets that a change has just connected, to tell the user. */
+/** Parts of other nets that a change has just connected, to tell the user. What it brings already connected is no news. */
 export function newContacts(before: SchematicDoc, after: SchematicDoc): [Id, Id][] {
   const old = wiringNets(before).ofPin
   const pairs = new Map<string, [Id, Id]>()
   for (const legs of wiringNets(after).pinsOf.values()) {
     for (const l of legs.slice(1)) {
       const a = legs[0]!
-      if (a.component === l.component || old.get(pinKey(a.component, a.pin)) === (old.get(pinKey(l.component, l.pin)) ?? '')) continue
+      if (a.component === l.component || old.get(pinKey(a.component, a.pin)) === old.get(pinKey(l.component, l.pin))) continue
       pairs.set(`${a.component}/${l.component}`, [a.component, l.component])
     }
   }

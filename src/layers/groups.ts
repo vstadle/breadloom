@@ -1,3 +1,4 @@
+import { cleanText } from '../core/text.ts'
 import type { Id, Jumper, SchematicDoc, Wire, WireGroup } from '../core/types.ts'
 import { newId } from '../core/wires.ts'
 
@@ -41,7 +42,7 @@ export function groupWires(doc: SchematicDoc, ids: Iterable<Id>, name = ''): { d
   const [layer] = layers
   let n = doc.groups.length + 1
   while (doc.groups.some((g) => g.name === `${NAME} ${n}`)) n++
-  const group: WireGroup = { id: newId('g'), name: name.trim().slice(0, 60) || `${NAME} ${n}`, ...(layers.size === 1 && layer !== undefined && { layer }) }
+  const group: WireGroup = { id: newId('g'), name: cleanText(name).trim().slice(0, 60) || `${NAME} ${n}`, ...(layers.size === 1 && layer !== undefined && { layer }) }
   return { doc: addToGroup({ ...doc, groups: [...doc.groups, group] }, chosen, group.id), id: group.id }
 }
 
@@ -68,7 +69,7 @@ export function leaveGroup(doc: SchematicDoc, ids: Iterable<Id>): SchematicDoc {
 export const ungroup = (doc: SchematicDoc, group: Id): SchematicDoc => leaveGroup(doc, membersOf(doc, group))
 
 export function renameGroup(doc: SchematicDoc, id: Id, name: string): SchematicDoc {
-  const clean = name.trim().slice(0, 60)
+  const clean = cleanText(name).trim().slice(0, 60)
   const group = doc.groups.find((g) => g.id === id)
   return !clean || !group || group.name === clean ? doc : { ...doc, groups: doc.groups.map((g) => (g === group ? { ...g, name: clean } : g)) }
 }

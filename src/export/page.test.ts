@@ -38,6 +38,12 @@ describe('credits', () => {
   it('do not claim a license for imported parts', () => {
     expect(creditsOf(docWith(part('1', 'Mon capteur', { author: 'Moi', source: 'Fichier importé', license: '' })))).toEqual(['Dessins importés\u00a0: Mon capteur (Moi)'])
   })
+  it('hold no control character, and no endless name', () => {
+    const [line] = creditsOf(docWith(part('1', `DHT\u000222${'x'.repeat(500)}`, { author: 'lady\nada', source: 'Adafruit', license: CC })))
+    expect(line).not.toMatch(/\p{Cc}/u)
+    expect(line!.length).toBeLessThan(400)
+    expect(line).toContain('(lady ada, Adafruit). Adaptés, sous licence CC BY-SA 3.0')
+  })
   it('are not needed for the parts drawn for this project', () => {
     expect(creditsOf(syncViews(null, plantGptNode(), 'schematic'))).toEqual([])
   })

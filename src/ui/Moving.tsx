@@ -4,7 +4,7 @@ import { motionOn, play } from '../motion/motion.ts'
 
 /** Small moving pieces shared by the two columns and the boxes over the sheet. Their looks are in motion/panels.css. */
 
-/** Time a fold takes to close: --quick in tokens.css. */
+/** Time a fold takes to close: .fold.closing in motion/panels.css. */
 const CLOSING = 300
 
 /** Something that opens and closes by its height. It is closed for the application at once, whatever is still seen of it. */

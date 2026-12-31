@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { defOf, describePart } from '../catalog/index.ts'
 import { connect, hitTest, inRect, isTangled, moveSelection, moveTogether, settle, type Hit, wirePath } from '../core/commands.ts'
 import { key, rectOf, same, snapPoint } from '../core/geometry.ts'
@@ -18,20 +18,23 @@ import { showCursor, useSheetKeys } from './cursor.ts'
 import { KeyCursor } from './KeyCursor.tsx'
 import { useSheet } from './useSheet.ts'
 import { ComponentView } from './SymbolView.tsx'
-import { besidePoint, stayed, useViewport, usePlacing } from './useViewport.ts'
+import { besidePoint, stayed, useGivingUp, useViewport, usePlacing } from './useViewport.ts'
 import { LabelView, pathOf, WireView } from './WireView.tsx'
 
 const DRAG_THRESHOLD = 4 // pixels
 
+/** A drag starts from the circuit `base`, and has last shown `shown`. */
 type Gesture =
   | { type: 'pan'; x: number; y: number }
-  | { type: 'press'; x: number; y: number; start: Point; hit: Hit | null; field: 'ref' | 'value' | null; add: boolean; alone: boolean }
-  | { type: 'move'; start: Point; base: SchematicDoc; ids: ReadonlySet<Id>; delta: Point }
-  | { type: 'segment'; start: Point; base: SchematicDoc; ids: ReadonlySet<Id>; wire: Id; segment: number; horizontal: boolean; delta: number }
+  | { type: 'press'; base: SchematicDoc; x: number; y: number; start: Point; hit: Hit | null; field: 'ref' | 'value' | null; add: boolean; alone: boolean }
+  | { type: 'move'; start: Point; base: SchematicDoc; shown: SchematicDoc | null; ids: ReadonlySet<Id>; delta: Point }
+  | { type: 'segment'; start: Point; base: SchematicDoc; shown: SchematicDoc | null; ids: ReadonlySet<Id>; wire: Id; segment: number; horizontal: boolean; delta: number }
   | { type: 'select'; start: Point; before: ReadonlySet<Id> }
   | { type: 'wire' }
 
 interface Hover {
+  /** The circuit it was found in: in another one, the net may have another number, and the part be gone. */
+  readonly doc: SchematicDoc | null
   readonly net: number | null
   readonly pin: Point | null
   readonly component: Id | null
@@ -39,7 +42,7 @@ interface Hover {
   readonly at: Point
   readonly cursor: string
 }
-const NO_HOVER: Hover = { net: null, pin: null, component: null, at: { x: 0, y: 0 }, cursor: 'default' }
+const NO_HOVER: Hover = { doc: null, net: null, pin: null, component: null, at: { x: 0, y: 0 }, cursor: 'default' }
 
 /** Selected parts connected together bring the wires that run between them. */
 function movingSet(doc: SchematicDoc, clicked: Id, selection: ReadonlySet<Id>): ReadonlySet<Id> {
@@ -56,7 +59,8 @@ export function Canvas() {
   const over = useRef<SVGGElement>(null), under = useRef<SVGGElement>(null)
   const gesture = useRef<Gesture | null>(null)
   const { at, panning, setPanning, spaceHeld } = useViewport(svg, active)
-  const [hover, setHover] = useState<Hover>(NO_HOVER)
+  const [found, setHover] = useState<Hover>(NO_HOVER)
+  const hover = found.doc === doc ? found : NO_HOVER
   const [band, setBand] = useState<Rect | null>(null)
   const [preview, setPreview] = useState<{ points: readonly Point[]; target: Point | null } | null>(null)
   // What the pointer had started ends with the view: this sheet comes back as new.
@@ -117,6 +121,8 @@ export function Canvas() {
     const s = useEditor.getState()
     if (s.mode.type !== 'wire') return
     const { from, via } = s.mode
+    const back = released && from && targetAt(p)
+    if (back && same(back.pos, from)) return // the hand shook during a click: the wire has started, as after any click
     const target = targetAt(p, from)
     if (!from) {
       setMode({ type: 'wire', from: target?.pos ?? snapPoint(p), via: [] })
@@ -131,11 +137,41 @@ export function Canvas() {
     else if (!same(snapPoint(p), via.at(-1) ?? from)) useEditor.setState({ mode: { type: 'wire', from, via: [...via, snapPoint(p)] } })
   }
 
+  const show = (g: Extract<Gesture, { type: 'move' | 'segment' }>, shown: SchematicDoc) => {
+    g.shown = shown
+    setDraft(shown)
+  }
+  // A key has acted during a drag, or had nothing to do: both take away what was shown. The drag goes on from the circuit as it
+  // is now, so that R turns the part in hand. It ends when what was held is gone, or when something else has started.
+  useLayoutEffect(() => {
+    const g = gesture.current, s = useEditor.getState()
+    if (!active || !g || !('base' in g)) return
+    const changed = s.doc !== g.base
+    if (s.mode.type !== 'idle' || s.quickAdd || (changed && (g.type !== 'move' || !s.selection.size))) {
+      gesture.current = null
+      if (s.draft) setDraft(null)
+    } else if (g.type === 'press') return
+    else if (changed && g.type === 'move') {
+      g.base = s.doc
+      g.ids = s.selection
+      if (g.shown) show(g, moveSelection(g.base, g.ids, g.delta))
+    } else if (g.shown && !s.draft) setDraft(g.shown)
+  }, [active, doc, draft, mode, quickAdd])
+  useGivingUp(active, () => {
+    const g = gesture.current
+    if (g?.type !== 'move' && g?.type !== 'segment' && g?.type !== 'select') return false
+    gesture.current = null
+    setBand(null)
+    setDraft(null)
+    if (g.type === 'select') select(g.before)
+    return true
+  })
+
   const onPointerDown = (e: ReactPointerEvent<SVGSVGElement>) => {
     const p = at(e)
     pointer.world = p
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur() // first: a field that is left applies what it holds
     const s = useEditor.getState()
-    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     if (s.quickAdd || s.inline) useEditor.setState({ quickAdd: null, inline: null })
     if (e.button === 1 || e.button === 2 || spaceHeld.current) {
       gesture.current = { type: 'pan', x: e.clientX, y: e.clientY }
@@ -154,7 +190,7 @@ export function Canvas() {
     const hit: Hit | null = field && owner ? { type: 'component', id: owner } : hitTest(seenDoc(), p, reachOf(s.view.zoom))
     const add = e.shiftKey || e.ctrlKey || e.metaKey
     gesture.current = {
-      type: 'press', x: e.clientX, y: e.clientY, start: p, hit, add, alone: e.altKey,
+      type: 'press', base: s.doc, x: e.clientX, y: e.clientY, start: p, hit, add, alone: e.altKey,
       field: field && owner ? (field.getAttribute('data-field') as 'ref' | 'value') : null,
     }
   }
@@ -189,7 +225,7 @@ export function Canvas() {
       const delta = snapPoint({ x: p.x - g.start.x, y: p.y - g.start.y }, [...g.ids].some((id) => s.doc.components[id]) ? 2 : 1)
       if (same(delta, g.delta)) return // still in the same grid cell
       g.delta = delta
-      setDraft(moveSelection(g.base, g.ids, delta))
+      show(g, moveSelection(g.base, g.ids, delta))
       return
     }
     if (g.type === 'segment') {
@@ -198,7 +234,7 @@ export function Canvas() {
       g.delta = delta
       const moved = moveTogether(g.base, g.ids, g.wire, g.segment, delta)
       // A segment dragged over a pin or another wire would connect to it: stay where it was.
-      if (sameNets(g.base, normalizeWires(moved))) setDraft(moved)
+      if (sameNets(g.base, normalizeWires(moved))) show(g, moved)
       return
     }
     if (g.type === 'select') {
@@ -219,13 +255,13 @@ export function Canvas() {
       const w = s.doc.wires[g.hit.id]!
       if (g.alone || !s.selection.has(w.id)) select(taken(g.hit.id, g.alone))
       gesture.current = {
-        type: 'segment', start: g.start, base: s.doc, ids: useEditor.getState().selection, wire: w.id, segment: g.hit.segment,
+        type: 'segment', start: g.start, base: s.doc, shown: null, ids: useEditor.getState().selection, wire: w.id, segment: g.hit.segment,
         horizontal: w.points[g.hit.segment]!.y === w.points[g.hit.segment + 1]!.y, delta: 0,
       }
     } else if (g.hit) {
       const ids = g.hit.type === 'wire' ? s.selection : movingSet(s.doc, g.hit.id, s.selection)
       if (ids !== s.selection) select(ids)
-      gesture.current = { type: 'move', start: g.start, base: s.doc, ids, delta: { x: 0, y: 0 } }
+      gesture.current = { type: 'move', start: g.start, base: s.doc, shown: null, ids, delta: { x: 0, y: 0 } }
     } else gesture.current = { type: 'select', start: g.start, before: g.add ? s.selection : new Set() }
   }
 
@@ -302,9 +338,15 @@ export function Canvas() {
       const w = s.doc.wires[hit.id]!
       cursor = w.points[hit.segment]!.y === w.points[hit.segment + 1]!.y ? 'ns-resize' : 'ew-resize'
     } else if (hit) cursor = s.simulating && isContact(s.doc, hit.id) ? 'pointer' : 'move'
-    const next: Hover = { net, pin: hit?.type === 'pin' ? hit.pos : null, component: hit?.type === 'component' ? hit.id : null, at: p, cursor }
-    setHover((h) => (h.net === next.net && h.component === next.component && h.cursor === next.cursor && (h.pin === next.pin || (h.pin && next.pin && same(h.pin, next.pin))) ? h : next))
+    const next: Hover = { doc: s.doc, net, pin: hit?.type === 'pin' ? hit.pos : null, component: hit?.type === 'component' ? hit.id : null, at: p, cursor }
+    setHover((h) => (h.doc === next.doc && h.net === next.net && h.component === next.component && h.cursor === next.cursor && (h.pin === next.pin || (h.pin && next.pin && same(h.pin, next.pin))) ? h : next))
   }
+
+  // The circuit has changed under a pointer that rests: what is there now?
+  useLayoutEffect(() => {
+    // oxlint-disable-next-line react/set-state-in-effect -- no pointer move tells it
+    if (active && found.doc && found.doc !== doc && mode.type === 'idle' && !gesture.current && pointer.world) hoverAt(pointer.world)
+  }, [active, doc, found.doc, mode.type])
 
   useSheetKeys({
     point: (p) => {
@@ -322,7 +364,7 @@ export function Canvas() {
         else wireTo(p, false)
       } else {
         const hit = hitTest(seenDoc(), p, reachOf(s.view.zoom))
-        if (hit) click({ type: 'press', x: 0, y: 0, start: p, hit, field: null, add, alone: false })
+        if (hit) click({ type: 'press', base: s.doc, x: 0, y: 0, start: p, hit, field: null, add, alone: false })
         else openQuickAdd({ at: p })
       }
     },

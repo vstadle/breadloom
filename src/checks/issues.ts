@@ -1,12 +1,14 @@
 import { defOf, fold } from '../catalog/index.ts'
 import { isGroundName, isSupplyName } from '../catalog/module.ts'
 import { key } from '../core/geometry.ts'
-import { computeNets, drawnNets, pinKey, tiedPins, type Net, type Netlist, type NetPin } from '../core/nets.ts'
+import { computeNets, drawnNets, pinKey, tiedPins, UnionFind, type Net, type Netlist, type NetPin } from '../core/nets.ts'
 import { fieldOf, partOf } from '../parts/index.ts'
 import type { I2cAddress } from '../parts/part.ts'
 import type { Component, Id, NetLabel, PinDef, Point, SchematicDoc, SymbolDef } from '../core/types.ts'
 import { formatQuantity, parseQuantity } from '../core/units.ts'
+import { MARGIN, zenerVolts } from '../simulation/models.ts'
 import { contactsOf } from '../wiring/nets.ts'
+import { leds, overvoltages } from './computed.ts'
 
 /** error: breaks something or can't work. warning: probably a mistake. info: worth knowing. */
 export type Level = 'error' | 'warning' | 'info'
@@ -26,11 +28,11 @@ export interface Issue {
 
 // ------------------------------------------------------------------------------------------------------- vocabulary
 
-const list = (words: readonly string[]): string =>
+export const list = (words: readonly string[]): string =>
   words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} et ${words.at(-1)}`
 const upper = (text: string): string => text[0]!.toUpperCase() + text.slice(1)
 const quoted = (word: string): string => `«\u00a0${word}\u00a0»`
-const inVolts = (v: number): string => formatQuantity(v, 'V')
+export const inVolts = (v: number): string => formatQuantity(v, 'V').replace('-', '−')
 
 /** "+3V3" -> 3.3, "-12V" -> -12, "VCC" -> null. The V is required: the pins of many parts are just numbered. */
 export function voltsOf(name: string): number | null {
@@ -164,12 +166,20 @@ export class Circuit {
 
   inUse(id: Id): boolean { return this.def(id).pins.some((p) => this.connected(id, p)) }
 
-  /** Carries the known voltages across the batteries. Without any ground, the − of the first one becomes the reference. */
+  /**
+   * Carries the known voltages across the batteries. A battery that nothing else holds takes its reference through a button
+   * or a switch, as if it was closed: cells in a row, with the switch between them. Failing that, its − is the reference.
+   */
   private followBatteries(): void {
     const batteries = this.parts.filter((c) => c.kind === 'battery').map((c) => ({ volts: parseQuantity(c.value), plus: this.net(c.id, '+').index, minus: this.net(c.id, '-').index }))
       .filter((b) => b.volts && b.plus !== b.minus && !this.shorted.has(b.plus) && !this.shorted.has(b.minus))
+    const contacts = this.parts.filter((c) => c.kind === 'button' || c.kind === 'switch').map((c) => [this.net(c.id, '1').index, this.net(c.id, '2').index] as const)
     const at = (net: number) => this.rails.get(net)?.volts ?? null
-    const set = (net: number, volts: number) => this.rails.set(net, { volts, name: this.rails.get(net)?.name ?? inVolts(volts) })
+    const found = new Set<number>()
+    const set = (net: number, volts: number) => { found.add(net); this.rails.set(net, { volts, name: this.rails.get(net)?.name ?? inVolts(volts) }) }
+    /** Voltage of the first net behind a contact that has one. */
+    const across = (net: number, accept: (other: number) => boolean = () => true) =>
+      contacts.flatMap(([a, b]) => (a === net ? [b] : b === net ? [a] : [])).filter((n) => at(n) !== null && accept(n)).map(at)[0] ?? null
     for (;;) {
       const next = batteries.find((b) => (at(b.plus) === null) !== (at(b.minus) === null))
       if (next) {
@@ -177,9 +187,15 @@ export class Circuit {
         else set(next.minus, at(next.plus)! - next.volts!)
         continue
       }
-      const lost = batteries.find((b) => at(b.minus) === null)
-      if (!lost) return
-      set(lost.minus, 0)
+      const lost = batteries.filter((b) => at(b.minus) === null)
+      if (!lost.length) return
+      const below = lost.find((b) => across(b.minus) !== null)
+      // A + that a contact joins to a supply of another voltage is a mistake to report, not a reference.
+      const other = (n: number) => found.has(n) || at(n) === 0
+      const above = lost.find((b) => across(b.plus, other) !== null)
+      if (below) set(below.minus, across(below.minus)!)
+      else if (above) set(above.plus, across(above.plus, other)!)
+      else set(lost[0]!.minus, 0)
     }
   }
 }
@@ -238,7 +254,8 @@ function* shorts(x: Circuit): Generator<Issue> {
     const apart = (a.volts === 0) !== (b.volts === 0) || (a.volts !== null && b.volts !== null && !near(a.volts, b.volts))
     if (c.kind === 'battery') {
       const volts = parseQuantity(c.value)
-      if (volts && a.volts !== null && b.volts !== null && !near(a.volts - b.volts, volts)) {
+      // Closer than elsewhere: a lithium battery of 3.7 V reaches 4.2 V, too much for a supply of 3.3 V.
+      if (volts && a.volts !== null && b.volts !== null && !near(a.volts - b.volts, volts, 0.1)) {
         yield { id: `battery:${c.id}`, level: 'error', title: `${c.ref} (${inVolts(volts)}) est reliée à du ${inVolts(a.volts - b.volts)}`, detail: 'Deux alimentations différentes se touchent. Vérifie la valeur de la pile et son sens.', ...at }
       }
     } else if (apart && (c.kind === 'button' || c.kind === 'switch')) {
@@ -246,6 +263,27 @@ function* shorts(x: Circuit): Generator<Issue> {
         id: `press:${c.id}`, level: 'error', title: `${c.ref} fait un court-circuit une fois fermé`,
         detail: `Il relie directement ${a.name} et ${b.name}. Relie plutôt un côté à une entrée, ou ajoute une résistance.`, ...at,
       }
+    } else if (apart && c.kind === 'diode') {
+      const back = zenerVolts(c.value)
+      const forward = a.volts === null ? b.volts === 0 : b.volts !== null && a.volts > b.volts
+      const beyond = a.volts !== null && b.volts !== null && typeof back === 'number' && b.volts - a.volts > back * 1.1
+      if (forward || beyond) {
+        yield {
+          id: `press:${c.id}`, level: 'error', title: `${c.ref} fait un court-circuit`,
+          detail: `Rien ne limite le courant qu’elle laisse passer entre ${a.name} et ${b.name}. ${forward ? 'Retourne-la, ou ajoute' : 'Ajoute'} une résistance.`, ...at,
+        }
+      }
+    }
+  }
+  for (const c of x.parts) {
+    const ends = { npn: ['C', 'E'], nmos: ['D', 'S'] }[c.kind]
+    if (!ends) continue
+    const [a, b] = ends.map((p) => x.rail(c.id, p))
+    if (!a || !b || x.net(c.id, ends[0]!) === x.net(c.id, ends[1]!)) continue
+    if ((a.volts === 0) === (b.volts === 0) && (a.volts === null || b.volts === null || near(a.volts, b.volts))) continue
+    yield {
+      id: `press:${c.id}`, level: 'error', title: `${c.ref} fait un court-circuit quand il conduit`,
+      detail: `Il relie directement ${a.name} et ${b.name}. Mets ce qu’il commande entre l’alimentation et lui.`, pins: ends.map((pin) => ({ component: c.id, pin })),
     }
   }
 }
@@ -253,20 +291,42 @@ function* shorts(x: Circuit): Generator<Issue> {
 /** Signal pins that send the supply voltage of their module. The library doesn't say which pins are outputs. */
 const SENDS = /^(echo|out|do|dout|ao|aout|txd?|txo|miso|sdo|int|irq)$/i
 
+/** Signal that a module gives. */
+export const sends = (x: Circuit, { component, pin }: NetPin): boolean =>
+  isModule(x.def(component)) && (pin.type === 'output' || (pin.type === 'bidi' && SENDS.test(pin.name)))
+
 /** Highest voltage a pin can put on its net. */
-function sent(x: Circuit, p: NetPin): number | null {
+export function sent(x: Circuit, p: NetPin): number | null {
   const def = x.def(p.component)
   if (isBoard(def)) return p.pin.type === 'bidi' || p.pin.type === 'output' ? p.pin.maxVolts ?? null : null
-  if (!isModule(def) || !(p.pin.type === 'output' || (p.pin.type === 'bidi' && (p.pin.role || SENDS.test(p.pin.name))))) return null
-  return supplyVolts(x, p.component)
+  return sends(x, p) || (isModule(def) && p.pin.type === 'bidi' && p.pin.role) ? supplyVolts(x, p.component) : null
 }
 
 const supplyVolts = (x: Circuit, id: Id): number | null =>
   Math.max(...x.def(id).pins.filter((p) => p.type === 'power_in').map((p) => x.rail(id, p.id)?.volts ?? 0)) || null
 
-/** Highest voltage a signal pin accepts. The inputs of a sensor never accept more than what powers it. */
-const limit = (x: Circuit, p: NetPin): number | null =>
-  p.pin.maxVolts ?? (p.pin.type === 'input' && isModule(x.def(p.component)) ? supplyVolts(x, p.component) : null)
+/** What a pin accepts: its highest voltage, and the one from which it really is too much. Null when it isn't known. */
+export function peak(x: Circuit, id: Id, pin: PinDef): { readonly max: number; readonly high: number } | null {
+  if (pin.type === 'power_in') {
+    // A name says what the pin is made for: a supply of 12 V is often a battery of 12.6 V.
+    const named = voltsOf(pin.name)
+    if (pin.maxVolts !== undefined) return { max: pin.maxVolts, high: pin.maxVolts * 1.02 }
+    return named === null || named <= 0 ? null : { max: named, high: Math.max(named + MARGIN, named * 1.1) }
+  }
+  // The inputs of a sensor never accept more than what powers it.
+  const max = pin.maxVolts ?? (pin.type === 'input' && isModule(x.def(id)) ? supplyVolts(x, id) : null)
+  return max === null ? null : { max, high: max + MARGIN }
+}
+
+/** Too much, or below the ground, on a pin. `when` says which setting does it: "Quand S1 est fermé, ". */
+export function overvoltage(x: Circuit, { component, pin }: Pick<NetPin, 'component' | 'pin'>, volts: number, max: number, when = ''): Issue {
+  const supply = pin.type === 'power_in', start = when ? `${when}cette broche` : 'Cette broche'
+  const said = volts < 0 ? `${start} reçoit une tension négative, qui abîme le composant. Vérifie le sens de la pile.`
+    : supply && pin.maxVolts === undefined ? `${start} reçoit ${inVolts(volts)} : elle est prévue pour ${inVolts(max)}. Relie-la à une alimentation de la bonne tension.`
+      : supply ? `${start} reçoit ${inVolts(volts)} : elle supporte ${inVolts(max)} au maximum. Prends une alimentation plus faible, ou un régulateur.`
+        : `${start} reçoit ${inVolts(volts)} : elle supporte ${inVolts(max)} au maximum. Pars d’une alimentation de ${inVolts(max)}, ou abaisse la tension avec deux résistances en diviseur.`
+  return { id: `volts:${pinKey(component, pin.id)}`, level: 'error', title: `${inVolts(volts)} sur ${pin.name} de ${x.name(component)}`, detail: said, pins: [{ component, pin: pin.id }] }
+}
 
 function* voltages(x: Circuit): Generator<Issue> {
   const senders = new Map<string, { from: NetPin; to: NetPin[]; volts: number; max: number }>()
@@ -274,21 +334,16 @@ function* voltages(x: Circuit): Generator<Issue> {
     if (x.shorted.has(net.index)) continue
     const volts = x.rails.get(net.index)?.volts ?? null
     for (const p of net.pins) {
-      const named = p.pin.type === 'power_in' ? voltsOf(p.pin.name) : null
-      const max = named ?? limit(x, p)
-      if (max === null) continue
-      if (volts !== null && volts > max && !near(volts, max)) {
-        yield {
-          id: `volts:${pinKey(p.component, p.pin.id)}`, level: 'error', title: `${inVolts(volts)} sur ${p.pin.name} de ${x.name(p.component)}`,
-          detail: `Cette broche ${named === null ? `supporte ${inVolts(max)} au maximum` : `est prévue pour ${inVolts(max)}`}. ${named === null ? 'Abaisse la tension, par exemple avec deux résistances en diviseur.' : 'Relie-la à une alimentation de la bonne tension.'}`,
-          pins: refs([p]),
-        }
+      const range = peak(x, p.component, p.pin)
+      if (!range) continue
+      const { max, high } = range
+      if (volts !== null && (volts > high || volts < -MARGIN)) {
+        yield overvoltage(x, p, volts, max)
         continue
       }
-      if (named !== null) continue
       for (const q of net.pins) {
         const v = q.component === p.component ? null : sent(x, q)
-        if (v === null || v <= max || near(v, max)) continue
+        if (v === null || v <= high) continue
         const pair = `${q.component}|${p.component}`
         senders.set(pair, { from: q, volts: v, max, to: [...(senders.get(pair)?.to ?? []), p] })
       }
@@ -498,6 +553,90 @@ function* supplies(x: Circuit): Generator<Issue> {
   }
 }
 
+interface Ground { readonly component: Id; readonly pin: string; readonly pos: Point }
+/** Two circuits that nothing joins by their grounds, while one commands or feeds the other. */
+export interface ApartGrounds { readonly a: Ground; readonly b: Ground }
+/** Ends of a part that lead a current on. The base or the gate of a transistor only commands. */
+const LEADS: Readonly<Record<string, readonly string[]>> = {
+  resistor: ['1', '2'], potentiometer: ['1', 'W', '2'], led: ['A', 'K'], led_rgb_ca: ['COM', 'R', 'G', 'B'], led_rgb_cc: ['COM', 'R', 'G', 'B'],
+  diode: ['A', 'K'], button: ['1', '2'], switch: ['1', '2'], battery: ['+', '-'], npn: ['C', 'E'], nmos: ['D', 'S'], capacitor: [],
+}
+/** The contacts of a relay are apart from the rest of its board. */
+const RELAY = /^(com|no|nc)\d*$/i
+export const apartId = ({ a, b }: ApartGrounds): string => `apart:${[a.component, b.component].sort().join('|')}`
+const apartCache = new WeakMap<Circuit, readonly ApartGrounds[]>()
+
+export function apartGrounds(x: Circuit): readonly ApartGrounds[] {
+  let found = apartCache.get(x)
+  if (!found) apartCache.set(x, (found = findApartGrounds(x)))
+  return found
+}
+function findApartGrounds(x: Circuit): readonly ApartGrounds[] {
+  const uf = new UnionFind()
+  const at = (id: Id, pin: string) => String(x.net(id, pin).index)
+  const join = (nets: readonly string[]) => { for (const n of nets) uf.union(nets[0]!, n) }
+  const used = x.parts.filter((c) => x.inUse(c.id))
+  const groundOf = (c: Component) => { const pins = x.def(c.id).pins.filter((p) => p.type === 'ground'); return pins.find((p) => x.connected(c.id, p)) ?? pins[0] }
+  for (const c of used) {
+    const def = x.def(c.id)
+    if (LEADS[c.kind]) join(LEADS[c.kind]!.map((p) => at(c.id, p)))
+    else if (isBoard(def)) join(def.pins.filter((p) => p.type === 'ground' || p.type === 'power_in' || p.type === 'power_out').map((p) => at(c.id, p.id)))
+    else if (!groundOf(c)) join(def.pins.map((p) => at(c.id, p.id))) // unknown inside: when in doubt, it joins them
+  }
+  const grounds = x.nets.nets.filter((n) => n.names.some(isGroundName)).map((n) => String(n.index))
+  join(grounds)
+  /** What supplies each circuit. */
+  const holders = new Map<string, Ground>()
+  const holder = (c: Component, pin: string) => {
+    const net = x.net(c.id, pin), root = uf.find(String(net.index))
+    if (!holders.has(root)) holders.set(root, { component: c.id, pin, pos: net.pins.find((p) => p.component === c.id && p.pin.id === pin)!.pos })
+  }
+  for (const c of used) if (isBoard(x.def(c.id)) && groundOf(c)) holder(c, groundOf(c)!.id)
+  for (const c of used) if (c.kind === 'battery') holder(c, '-')
+  // A supply given by its name alone is measured from the named ground.
+  for (const n of x.nets.nets) if (n.named && grounds.length && x.rails.get(n.index) && !holders.has(uf.find(String(n.index)))) join([grounds[0]!, String(n.index)])
+  for (const [root, h] of [...holders]) if (!holders.has(uf.find(root))) holders.set(uf.find(root), h)
+
+  const claims = new Map<string, { hard: Set<string>; soft: Set<string> }>()
+  const claim = (net: string, ref: string, how: 'hard' | 'soft') => {
+    const root = uf.find(net), all = claims.get(root) ?? { hard: new Set(), soft: new Set() }
+    claims.set(root, all)
+    all[how].add(uf.find(ref))
+  }
+  for (const c of used) {
+    const def = x.def(c.id), control = { npn: ['B', 'E'], nmos: ['G', 'S'] }[c.kind]
+    if (control) claim(at(c.id, control[0]!), at(c.id, control[1]!), 'hard')
+    const ground = LEADS[c.kind] ? undefined : groundOf(c), board = isBoard(def)
+    if (!ground || (!board && !x.connected(c.id, ground))) continue
+    for (const p of def.pins) {
+      const signal = p.type === 'bidi' || p.type === 'input' || p.type === 'output'
+      if (!(signal || (p.type === 'power_in' && !board)) || !x.connected(c.id, p) || RELAY.test(p.name)) continue
+      claim(at(c.id, p.id), at(c.id, ground.id), board || !signal ? 'hard' : 'soft')
+    }
+  }
+  const pairs = new Map<string, ApartGrounds>()
+  for (const [root, { hard, soft }] of claims) {
+    if (!hard.size) continue
+    const [a, ...others] = [...new Set([...hard, ...soft, root])].flatMap((r) => holders.get(r) ?? [])
+    for (const b of others) {
+      const [one, two] = x.doc.components[a!.component]!.kind === 'battery' ? [b, a!] : [a!, b]
+      pairs.set([one.component, two.component].sort().join('|'), { a: one, b: two })
+    }
+  }
+  return [...pairs.values()]
+}
+
+function* grounds(x: Circuit): Generator<Issue> {
+  for (const pair of apartGrounds(x)) {
+    const { a, b } = pair
+    const said = (g: Ground) => (x.doc.components[g.component]!.kind === 'battery' ? `le − de ${x.name(g.component)}` : `un GND de ${x.name(g.component)}`)
+    yield {
+      id: apartId(pair), level: 'warning', title: `Les masses de ${x.name(a.component)} et ${x.name(b.component)} ne sont pas reliées`,
+      detail: `Sans masse commune, l’un ne peut rien commander à l’autre. Relie ${said(a)} et ${said(b)}, ou ignore cette alerte s’ils le sont ailleurs.`, pins: [a, b].map(({ component, pin }) => ({ component, pin })),
+    }
+  }
+}
+
 /** Pins a part can't work without: at least one of each group. */
 const NEEDED: Readonly<Record<string, readonly (readonly string[])[]>> = {
   resistor: [['1'], ['2']], capacitor: [['1'], ['2']], button: [['1'], ['2']], switch: [['1'], ['2']],
@@ -570,48 +709,6 @@ function* reserved(x: Circuit): Generator<Issue> {
   }
 }
 
-function* leds(x: Circuit): Generator<Issue> {
-  // Current also goes through a pressed button or a transistor.
-  const across = new Map<Net, Net[]>()
-  for (const c of x.parts) {
-    const ends = { button: ['1', '2'], switch: ['1', '2'], npn: ['C', 'E'], nmos: ['D', 'S'] }[c.kind]
-    if (!ends) continue
-    const [a, b] = ends.map((p) => x.net(c.id, p)) as [Net, Net]
-    across.set(a, [...(across.get(a) ?? []), b])
-    across.set(b, [...(across.get(b) ?? []), a])
-  }
-  /** Voltages that reach a net without any resistor on the way. Null when one of them is unknown. */
-  const reaching = (from: Net): (number | null)[] => {
-    const seen = new Set([from])
-    for (const n of seen) for (const next of across.get(n) ?? []) seen.add(next)
-    return [...seen].flatMap((n) => {
-      const rail = x.rails.get(n.index)
-      if (rail) return [rail.volts]
-      return n.pins.filter((p) => isBoard(x.def(p.component)) && (p.pin.type === 'bidi' || p.pin.type === 'output')).map((p) => p.pin.maxVolts ?? null)
-    })
-  }
-  for (const c of x.parts) {
-    const colors = c.kind === 'led' ? ['A'] : c.kind.startsWith('led_rgb') ? ['R', 'G', 'B'] : []
-    const common = c.kind === 'led' ? 'K' : 'COM'
-    const bare = colors.filter((color) => {
-      const [a, b] = [x.net(c.id, color), x.net(c.id, common)]
-      if (a === b || x.shorted.has(a.index) || x.shorted.has(b.index)) return false
-      const one = reaching(a), two = reaching(b)
-      const all = [...one, ...two]
-      if (!one.length || !two.length || all.every((v) => v === 0)) return false
-      // Blue, white and the green of RGB LEDs need about 3 V themselves: at 3.3 V, next to nothing is left to limit.
-      const hungry = ['G', 'B'].includes(color) || ['bleue', 'blanche'].includes(c.value)
-      return !(hungry && all.every((v) => v !== null && v <= 3.4))
-    })
-    if (!bare.length) continue
-    yield {
-      id: `led:${c.id}`, level: 'info', title: `${c.ref} n’a pas de résistance${colors.length > 1 ? ` sur ${list(bare)}` : ''}`,
-      detail: 'Trop de courant peut y passer et l’abîmer. Ajoute une résistance en série, par exemple 220 Ω.',
-      pins: [...bare, common].map((pin) => ({ component: c.id, pin })),
-    }
-  }
-}
-
 // ---------------------------------------------------------------------------------------------------------- results
 
 const cache = new WeakMap<SchematicDoc, readonly Issue[]>()
@@ -622,7 +719,7 @@ export function findIssues(doc: SchematicDoc): readonly Issue[] {
   let issues = cache.get(doc)
   if (!issues) {
     const x = new Circuit(doc)
-    issues = [shorts, voltages, outputs, buses, supplies, looseEnds, leds, reserved].flatMap((rule) => [...rule(x)]).sort((a, b) => RANK[a.level] - RANK[b.level])
+    issues = [shorts, voltages, overvoltages, outputs, buses, supplies, grounds, looseEnds, leds, reserved].flatMap((rule) => [...rule(x)]).sort((a, b) => RANK[a.level] - RANK[b.level])
     cache.set(doc, issues)
   }
   return issues

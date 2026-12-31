@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { defOf } from '../catalog/index.ts'
 import { key } from '../core/geometry.ts'
 import { computeNets } from '../core/nets.ts'
+import { cleanText } from '../core/text.ts'
 import type { Id, SchematicDoc } from '../core/types.ts'
 import { ComponentView } from '../editor/SymbolView.tsx'
 import { LabelView, WireView } from '../editor/WireView.tsx'
@@ -17,6 +18,7 @@ import { drawingOrder } from '../wiring/nets.ts'
 import type { Sheet } from '../wiring/sync.ts'
 import { BoardView, JumperView, PartView, PlugView } from '../wiring/views.tsx'
 import { dataUrl, loadImage, read, toPng } from './images.ts'
+import { load } from './load.ts'
 import { creditsOf } from './page.ts'
 
 /** A view of the document, on its own: colors, fonts and images are written in it, nothing depends on the page any more. */
@@ -103,6 +105,7 @@ function standalone(source: SVGGElement): SVGGElement {
       }
     }
     const group = element.localName === 'g', image = element.localName === 'image'
+    for (const n of target.childNodes) if (n.nodeType === Node.TEXT_NODE) n.nodeValue = cleanText(n.nodeValue ?? '')
     for (const a of [...target.attributes]) if (/^(class|style|pointer-events|vector-effect|data-.*)$/.test(a.name)) target.removeAttribute(a.name)
     write(SHAPE, !group && !image)
     write(LINE, !group && !image && style.stroke !== 'none')
@@ -155,7 +158,7 @@ async function readArt(doc: SchematicDoc): Promise<Map<string, string | null>> {
 /** Takes the drawing of a view out of the page, as the layers show it. Returns null when there is nothing to see. */
 export async function takeDrawing(whole: SchematicDoc, sheet: Sheet, { levels, faintness }: LayerView): Promise<Drawing | null> {
   const seen = seenOf(whole, levels), { doc } = seen
-  await Promise.all(FACES.map((f) => document.fonts.load(`${f.weight} 12px "${f.family}"`)))
+  await load(Promise.all(FACES.map((f) => document.fonts.load(`${f.weight} 12px "${f.family}"`))))
   if (sheet === 'schematic') {
     const drawn = render(<Schematic seen={seen} faintness={faintness} />)
     return drawn && { ...drawn, credits: [], missing: [] }

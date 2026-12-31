@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { motionOn, settleTime, springAt, springEasing, SPRINGS, type Rhythm } from '../src/motion/motion.ts'
+import { moveBack, nowOf } from '../src/motion/mover.ts'
 
 describe('springs', () => {
   it('start at rest, end in place, and overshoot by their bounce only', () => {
@@ -29,4 +30,44 @@ describe('springs', () => {
     }
   })
   it('do nothing outside a page', () => expect(motionOn()).toBe(false))
+})
+
+describe('things that move on the sheet', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  /** A page whose clock runs on while the work is being done, and whose frames are drawn by hand. */
+  function page() {
+    let now = 5000, asked: ((t: number) => void)[] = []
+    vi.stubGlobal('performance', { now: () => (now += 3) })
+    vi.stubGlobal('requestAnimationFrame', (draw: (t: number) => void) => asked.push(draw))
+    return (ms: number) => {
+      for (const end = now + ms; now < end;) {
+        now += 16
+        const draws = asked
+        asked = []
+        for (const d of draws) d(now)
+      }
+    }
+  }
+  it('stay together when they move together, and see each other where they are drawn', () => {
+    const run = page(), part: number[] = [], wire: number[] = [], pin: number[] = []
+    moveBack('part', 'base', [100], null, ([x]) => part.push(x!), () => part.push(0))
+    moveBack('wire', 'base', [100], null, ([x]) => { wire.push(x!); pin.push(nowOf('part')?.offsets[0] ?? 0) }, () => wire.push(0))
+    run(1000)
+    expect(part.length).toBeGreaterThan(20)
+    expect(wire).toEqual(part)
+    expect(pin).toEqual(part.slice(0, pin.length))
+    expect(part.at(-1)).toBe(0)
+  })
+  it('go on from where they are, with their speed, when they are sent elsewhere', () => {
+    const run = page(), seen: number[] = []
+    const write = ([x]: readonly number[]) => { seen.push(x!) }
+    moveBack('part', 'base', [100], null, write, () => seen.push(0))
+    run(100)
+    const { offsets, speeds } = nowOf('part')!, last = seen.at(-1)! - seen.at(-2)!
+    moveBack('part', 'base', offsets, speeds, write, () => seen.push(0))
+    run(17)
+    expect(seen.at(-1)! - offsets[0]!).toBeLessThan(last / 2) // no stop in between
+    run(1000)
+    expect(seen.at(-1)).toBe(0)
+  })
 })

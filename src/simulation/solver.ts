@@ -163,7 +163,8 @@ export function solve(nodes: number, ground: ReadonlySet<number>, elements: read
         // No jump beyond any usual supply. Late rounds take half steps: a transistor that hesitates between two states settles.
         v[i]! += Math.max(-MAX_STEP, Math.min(MAX_STEP, round > 60 ? step / 2 : step))
       }
-      if (change < 1e-7 && !limited) return true
+      // Behind an open contact, the leak is so weak that rounding errors alone move the voltages by a millionth.
+      if (change < (round > 60 ? 1e-5 : 1e-7) && !limited) return true
     }
     return false
   }

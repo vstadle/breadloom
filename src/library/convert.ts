@@ -1,4 +1,5 @@
 import { arrangePins } from '../catalog/module.ts'
+import { cleanText } from '../core/text.ts'
 import type { ModuleDef, RealPart, Rect } from '../core/types.ts'
 
 /**
@@ -23,6 +24,9 @@ export interface Converted {
 export class PartError extends Error {}
 
 export const MAX_PINS = 120
+/** Well above the most detailed part known. Beyond, the page would stop answering while it reads the file. */
+const MAX_TAGS = 100_000, MAX_ATTRIBUTES = 200, MAX_CONNECTORS = 500, MAX_SHAPES = 100_000
+const TOO_DETAILED = 'Ce composant est trop détaillé pour être importé.'
 /** Grid units per inch: one unit is 50 mil. */
 const UNITS = 20
 const PX = 100 // pixels per inch while measuring
@@ -36,19 +40,40 @@ const ELEMENTS = new Set([
 ])
 /** A link inside the file, or a picture it contains. Anything else would load something from elsewhere. */
 const SAFE_LINK = /^\s*(#|data:image\/(png|jpeg|gif|webp);base64,)/i
-const OUTSIDE_URL = /url\(\s*(?!["']?#)[^)]*\)/gi
+/** What a value may call, next to url() of something in the same drawing. '' is a plain parenthesis. */
+const CALLS = new Set(['', 'rgb', 'rgba', 'hsl', 'hsla', 'var', 'calc', 'matrix', 'translate', 'scale', 'rotate', 'skewx', 'skewy'])
+const INSIDE = /^["']?#[^"']*["']?$/
+
+/**
+ * A value of an attribute or a style that names no other address. That takes a function, url() being only one of them: those
+ * that aren't known go, and so do the escapes, which can spell any name.
+ */
+export function cleanValue(value: string): string {
+  if (!/[(\\]/.test(value)) return value
+  const [first, ...rest] = value.replaceAll('\\', '').split('(')
+  const kept = [first!]
+  for (const piece of rest) {
+    const before = kept.at(-1)!
+    const name = /[\w-]*$/.exec((kept.at(-2) ?? '').slice(-24) + before.slice(-24))![0].toLowerCase()
+    const end = piece.indexOf(')')
+    if (CALLS.has(name) || (name === 'url' && end >= 0 && INSIDE.test(piece.slice(0, end).trim()))) kept.push('(', piece)
+    else kept.splice(-1, 1, before.slice(0, Math.max(0, before.length - name.length)), 'none', end < 0 ? '' : piece.slice(end + 1))
+  }
+  return kept.join('')
+}
 
 /** OCR A has the same width as any monospaced font. Fonts of the page don't reach a drawing shown as an image. */
 const fontOf = (family: string): string => (/ocr|mono|courier|consol/i.test(family) ? "'DejaVu Sans Mono', Menlo, Consolas, monospace" : "'Noto Sans', 'Segoe UI', Roboto, Arial, sans-serif")
-const cleanCss = (css: string): string => css
-  .replace(/@import[^;]*;?/gi, '').replace(OUTSIDE_URL, 'none')
+/** The rules that start with @ can name an address too, and none is of use here. */
+export const cleanCss = (css: string): string => cleanValue(css.replace(/@import[^;]*;?/gi, '').replaceAll('@', ''))
   .replace(/font-family\s*:\s*([^;}]+)/gi, (_, f: string) => `font-family:${fontOf(f)}`)
 
 /** Copies what a drawing needs and nothing else: no script, no event, no link to the outside. */
-function cleanCopy(from: Element, digits: number): Element | null {
+function cleanCopy(from: Element, digits: number, page: Document): Element | null {
   const tag = from.localName.toLowerCase()
   if ((from.namespaceURI !== null && from.namespaceURI !== SVG_NS) || !ELEMENTS.has(tag)) return null
-  const to = document.createElementNS(SVG_NS, from.localName)
+  if (from.attributes.length > MAX_ATTRIBUTES) throw new PartError(TOO_DETAILED)
+  const to = page.createElementNS(SVG_NS, from.localName)
   const shorten = new RegExp(`(\\.\\d{${digits}})\\d+`, 'g')
   for (const a of from.attributes) {
     const name = a.localName
@@ -61,35 +86,84 @@ function cleanCopy(from: Element, digits: number): Element | null {
     let value = a.value
     if (name === 'style') value = cleanCss(value)
     else if (name === 'font-family') value = fontOf(value)
-    else value = value.replace(OUTSIDE_URL, 'none')
+    else if (name !== 'id' && name !== 'class') value = cleanValue(value)
     if (/^(d|points|x|y|x1|y1|x2|y2|cx|cy|r|rx|ry|width|height|stroke-width)$/.test(name)) value = value.replace(shorten, '$1').replace(/\s+/g, ' ').trim()
     to.setAttribute(name, value)
   }
   if (tag === 'image' && !to.hasAttributeNS(XLINK_NS, 'href')) return null
+  if (tag === 'style') {
+    if (from.textContent) to.append(cleanCss(from.textContent)) // as a whole: a word could be cut in two by a comment
+    return to
+  }
   for (const child of from.childNodes) {
     if (child.nodeType === Node.ELEMENT_NODE) {
-      const copy = cleanCopy(child as Element, digits)
+      const copy = cleanCopy(child as Element, digits, page)
       if (copy) to.append(copy)
     } else if (child.nodeType === Node.TEXT_NODE || child.nodeType === Node.CDATA_SECTION_NODE) {
-      if (tag === 'style') to.append(cleanCss(child.textContent ?? ''))
-      else if (tag === 'text' || tag === 'tspan') to.append(child.textContent ?? '')
+      if (tag === 'text' || tag === 'tspan') to.append(child.textContent ?? '')
     }
   }
   return tag === 'g' && to.childNodes.length === 0 && !to.id ? null : to
 }
 
+const DRAWN_BY = ['filter', 'mask', 'clip-path', 'marker-start', 'marker-mid', 'marker-end', 'fill', 'stroke']
+/**
+ * Refuses the few lines that stand for billions of shapes, by naming each other: the page would never end drawing them.
+ * `styleOf` gives the names that come from a style sheet.
+ */
+function refuseEndless(root: Element, styleOf?: (el: Element) => CSSStyleDeclaration): void {
+  const byId = new Map<string, Element>(), known = new Map<Element, number>()
+  for (const el of root.querySelectorAll('[id]')) if (!byId.has(el.id)) byId.set(el.id, el)
+  const named = (el: Element): (string | undefined)[] => {
+    const style = styleOf?.(el), values = [el.getAttribute('style'), ...DRAWN_BY.flatMap((p) => [el.getAttribute(p), style?.getPropertyValue(p)])]
+    return [/^\s*#(.+)/.exec(el.getAttributeNS(XLINK_NS, 'href') ?? '')?.[1], ...values.flatMap((v) => [...(v ?? '').matchAll(/url\(\s*["']?#([^"')]+)/g)].map((m) => m[1]))]
+  }
+  const count = (el: Element): number => {
+    const found = known.get(el)
+    if (found !== undefined) return found
+    known.set(el, 0) // met again before the end: a loop, which draws nothing
+    let sum = 1
+    for (const child of el.children) sum += count(child)
+    for (const name of new Set(named(el))) {
+      const target = name === undefined ? undefined : byId.get(name)
+      if (target && !/gradient$/i.test(target.localName)) sum += count(target)
+    }
+    if (sum > MAX_SHAPES) throw new PartError(TOO_DETAILED)
+    known.set(el, sum)
+    return sum
+  }
+  count(root)
+}
+
+/** Hidden page of its own, where drawings are measured. Its rule lets nothing be fetched, whatever the drawing asks for. */
+function quietPage(): HTMLIFrameElement {
+  const frame = document.createElement('iframe')
+  frame.setAttribute('sandbox', 'allow-same-origin') // no script either
+  frame.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden;width:1px;height:1px;border:0'
+  document.body.append(frame)
+  const page = frame.contentDocument!
+  page.open()
+  page.write('<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'"><body>')
+  page.close()
+  return frame
+}
+/** From another page: `instanceof` doesn't know its elements. */
+const isDrawn = (el: Element): el is SVGGraphicsElement => 'getBBox' in el
+const isLine = (el: Element): el is SVGLineElement => el.localName === 'line'
+
 function parseXml(text: string, what: string): Document {
+  if (text.split('<').length > MAX_TAGS) throw new PartError(TOO_DETAILED)
   const doc = new DOMParser().parseFromString(text.replace(/^\uFEFF/, '').trimStart(), 'text/xml')
   if (doc.querySelector('parsererror')) throw new PartError(`${what} est illisible.`)
   return doc
 }
 
-const LENGTH = /^\s*([\d.]+(?:e-?\d+)?)\s*(in|mm|cm|pt|px)?\s*$/i
+const LENGTH = /^([\d.]+(?:e-?\d+)?)\s*(in|mm|cm|pt|px)?$/i
 /** Real size of the drawing in inches. Without a real unit, pixels per inch depend on the software that saved the file. */
 function sizesOf(root: Element, text: string): { w: number; h: number }[] {
   const box = root.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number)
   const read = (name: 'width' | 'height', fallback: number | undefined) => {
-    const m = LENGTH.exec(root.getAttribute(name) ?? '')
+    const m = LENGTH.exec(root.getAttribute(name)?.trim() ?? '')
     return m ? { value: Number(m[1]), unit: m[2]?.toLowerCase() ?? 'px' } : { value: fallback ?? 0, unit: 'px' }
   }
   const w = read('width', box?.[2]), h = read('height', box?.[3])
@@ -127,7 +201,7 @@ function fitToGrid(points: readonly { x: number; y: number }[], scale: number): 
 const at = (p: { x: number; y: number }): string => `${p.x},${p.y}`
 const GENERIC = /^((pin|connector|con|no name yet)?[\s._-]*\d*)$/i
 const UNUSED = /^(null|nc|n\/c|n\.c\.?|not connected|no connect|unused)$/i
-const textOf = (root: Element, tag: string): string => root.getElementsByTagName(tag)[0]?.textContent?.replace(/\s+/g, ' ').trim() ?? ''
+const textOf = (root: Element, tag: string): string => cleanText(root.getElementsByTagName(tag)[0]?.textContent?.replace(/\s+/g, ' ').trim() ?? '')
 
 /** Some parts call their pins "pin3" and give the signal in the description: "22, GPIO1, TXD0", "3.3 Volts (1)". */
 function pinName(name: string, description: string): string {
@@ -194,24 +268,31 @@ export function convertPart(fzp: string, drawing: string): Converted {
   if (source.localName !== 'svg') throw new PartError('Le dessin du composant est illisible.')
   const sizes = sizesOf(source, drawing).filter((s) => s.w > 0.02 && s.h > 0.02 && s.w < 40 && s.h < 40)
   if (!sizes.length) throw new PartError('La taille du composant est inconnue.')
+  const connectors = [...part.querySelectorAll('connectors > connector')]
+  if (!connectors.length) throw new PartError('Ce composant n’a aucune broche.')
+  if (connectors.length > MAX_CONNECTORS) throw new PartError(`Ce composant a plus de ${MAX_PINS} broches.`) // before comparing them two by two
 
   const box = source.getAttribute('viewBox')?.trim().split(/[\s,]+/).map(Number)
   const perInch = (box?.[2] ?? sizes[0]!.w * 90) / sizes[0]!.w
-  const svg = cleanCopy(source, Math.max(2, Math.min(6, Math.ceil(4.6 - Math.log10(perInch))))) as SVGSVGElement
-  if (!box) svg.setAttribute('viewBox', `0 0 ${parseFloat(source.getAttribute('width')!)} ${parseFloat(source.getAttribute('height')!)}`)
-  svg.setAttribute('width', String(sizes[0]!.w * PX))
-  svg.setAttribute('height', String(sizes[0]!.h * PX))
-  svg.setAttribute('preserveAspectRatio', 'none')
-  svg.removeAttribute('x')
-  svg.removeAttribute('y')
-  svg.removeAttribute('style')
-
-  const host = document.createElement('div')
-  host.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden;contain:strict;width:1px;height:1px;overflow:hidden'
-  // A style sheet inside the drawing would otherwise reach the whole page.
-  host.attachShadow({ mode: 'open' }).append(svg)
-  document.body.append(host)
+  const quiet = quietPage(), page = quiet.contentDocument!
   try {
+    const svg = cleanCopy(source, Math.max(2, Math.min(6, Math.ceil(4.6 - Math.log10(perInch)))), page) as SVGSVGElement
+    if (!box) svg.setAttribute('viewBox', `0 0 ${parseFloat(source.getAttribute('width')!)} ${parseFloat(source.getAttribute('height')!)}`)
+    svg.setAttribute('width', String(sizes[0]!.w * PX))
+    svg.setAttribute('height', String(sizes[0]!.h * PX))
+    svg.setAttribute('preserveAspectRatio', 'none')
+    svg.removeAttribute('x')
+    svg.removeAttribute('y')
+    svg.removeAttribute('style')
+    refuseEndless(svg) // before it is in a page, which would follow every name
+
+    const host = page.createElement('div')
+    host.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden;contain:strict;width:1px;height:1px;overflow:hidden'
+    // A style sheet inside the drawing would otherwise reach what holds it.
+    host.attachShadow({ mode: 'open' }).append(svg)
+    page.body.append(host)
+    if ([...svg.querySelectorAll('style')].some((s) => s.textContent?.includes('url('))) refuseEndless(svg, (el) => page.defaultView!.getComputedStyle(el))
+
     const frame = svg.getScreenCTM()!.inverse()
     const view = svg.viewBox.baseVal
     /** From the coordinates of an element to inches from the top left corner of the drawing. */
@@ -220,14 +301,12 @@ export function convertPart(fzp: string, drawing: string): Converted {
       return { x: ((p.x - view.x) / view.width) * sizes[0]!.w, y: ((p.y - view.y) / view.height) * sizes[0]!.h }
     }
     const byId = new Map<string, SVGGraphicsElement>()
-    for (const el of svg.querySelectorAll('[id]')) if (el instanceof SVGGraphicsElement && !byId.has(el.id)) byId.set(el.id, el)
+    for (const el of svg.querySelectorAll('[id]')) if (isDrawn(el) && !byId.has(el.id)) byId.set(el.id, el)
     const centerOf = (el: SVGGraphicsElement) => {
       const b = el.getBBox()
       return inches(el, b.x + b.width / 2, b.y + b.height / 2)
     }
 
-    const connectors = [...part.querySelectorAll('connectors > connector')]
-    if (!connectors.length) throw new PartError('Ce composant n’a aucune broche.')
     const raw: RawPin[] = []
     for (const c of connectors) {
       const p = c.querySelector('breadboardView p')
@@ -236,7 +315,7 @@ export function convertPart(fzp: string, drawing: string): Converted {
       const leg = byId.get(p!.getAttribute('legId') ?? '')
       const terminal = byId.get(p!.getAttribute('terminalId') ?? '')
       let pos = centerOf(terminal ?? el)
-      if (leg instanceof SVGLineElement) { // flexible lead: it ends away from the body
+      if (leg && isLine(leg)) { // flexible lead: it ends away from the body
         const ends = [inches(leg, leg.x1.baseVal.value, leg.y1.baseVal.value), inches(leg, leg.x2.baseVal.value, leg.y2.baseVal.value)]
         const away = (q: { x: number; y: number }) => Math.hypot(q.x - sizes[0]!.w / 2, q.y - sizes[0]!.h / 2)
         pos = away(ends[0]!) > away(ends[1]!) ? ends[0]! : ends[1]!
@@ -245,7 +324,7 @@ export function convertPart(fzp: string, drawing: string): Converted {
       }
       if (!Number.isFinite(pos.x + pos.y)) throw new PartError('Une broche est mal placée sur le dessin du composant.')
       const id = c.getAttribute('id') ?? '' // a few files give the same one to two pins
-      raw.push({ id: raw.some((q) => q.id === id) ? `${id} ${raw.length}` : id, name: pinName((c.getAttribute('name') ?? '').trim(), textOf(c, 'description')), ...pos })
+      raw.push({ id: raw.some((q) => q.id === id) ? `${id} ${raw.length}` : id, name: pinName(cleanText((c.getAttribute('name') ?? '').trim()), textOf(c, 'description')), ...pos })
     }
 
     // Pins joined inside the part.
@@ -341,6 +420,6 @@ export function convertPart(fzp: string, drawing: string): Converted {
       family: property('family').slice(0, 60), variant: (property('variant') || property('package')).slice(0, 40), drift: round(drift),
     }
   } finally {
-    host.remove()
+    quiet.remove()
   }
 }

@@ -5,7 +5,8 @@ import type { BuiltPart } from './part.ts'
 
 /** Small modules. The order of the pins is the one seen from above, the side that is drawn. */
 
-const vcc = (name = 'VCC'): ModulePin => ({ name, side: 'top', type: 'power_in' })
+/** Sold for 3.3 to 5 V, unless said otherwise. */
+const vcc = (name = 'VCC', maxVolts = 5.5): ModulePin => ({ name, side: 'top', type: 'power_in', maxVolts })
 const gnd: ModulePin = { name: 'GND', side: 'bottom', type: 'ground' }
 
 /** One row of pins, the first one at the left. `body` is given in millimeters, around the middle of the row. */
@@ -44,7 +45,7 @@ export const BREAKOUTS: readonly BuiltPart[] = [
         // Let go when the board isn't selected: several can share it, so it is not a plain output.
         { name: 'MISO', side: 'right', type: 'bidi' },
         { name: 'IRQ', side: 'right', type: 'output' }, { ...RC522_IN, name: 'RST' },
-        vcc('3.3V'), gnd,
+        vcc('3.3V', 3.6), gnd,
       ],
     }),
     tile: { label: 'RFID RC522', value: 'RC522', keywords: 'rfid nfc badge lecteur carte reader mfrc522 13.56 spi' },
@@ -53,15 +54,16 @@ export const BREAKOUTS: readonly BuiltPart[] = [
   oled('oled', 'Écran OLED (GND en premier)', ['GND', 'VCC', 'SCL', 'SDA'], { label: 'Écran OLED', value: 'SSD1306', keywords: SCREEN }),
   oled('oled_vcc', 'Écran OLED (VCC en premier)', ['VCC', 'GND', 'SCL', 'SDA'], { label: 'Écran OLED VCC à gauche', value: 'SSD1306', keywords: SCREEN, hidden: true }),
   {
-    // The heater needs 5 V and about 150 mA, and both outputs then go up to 5 V: too much for a Raspberry Pi or an ESP32.
-    symbol: moduleSymbol('mq', { name: 'Capteur de gaz MQ', pins: [vcc(), gnd, { name: 'AO', side: 'right', type: 'output' }, { name: 'DO', side: 'right', type: 'output' }] }),
+    // The heater needs 5 V, within 0.1 V (Winsen MQ-2), and about 150 mA. Both outputs then go up to 5 V: too much for a
+    // Raspberry Pi or an ESP32.
+    symbol: moduleSymbol('mq', { name: 'Capteur de gaz MQ', pins: [vcc('VCC', 5), gnd, { name: 'AO', side: 'right', type: 'output' }, { name: 'DO', side: 'right', type: 'output' }] }),
     tile: { label: 'Gaz MQ', value: 'MQ-2', keywords: 'capteur gaz gas fumee smoke alcool alcohol co co2 monoxyde methane butane gpl qualite air quality mq2 mq3 mq4 mq5 mq6 mq7 mq8 mq9 mq135' },
     // The names are printed underneath, where the row reads the other way round.
     footprint: rowOf(['VCC', 'GND', 'DO', 'AO'], { x1: -10.5, y1: -31, x2: 10.5, y2: 2 }),
   },
   {
     // Nothing is printed on it: brown for the ground, red for 4.8 to 6 V, orange for the signal, which 3.3 V usually drive.
-    symbol: moduleSymbol('servo', { name: 'Servomoteur', pins: [vcc(), gnd, { name: 'PWM', side: 'left', type: 'input' }] }, 'M'),
+    symbol: moduleSymbol('servo', { name: 'Servomoteur', pins: [vcc('VCC', 6), gnd, { name: 'PWM', side: 'left', type: 'input' }] }, 'M'),
     tile: { label: 'Servo SG90', value: 'SG90', keywords: 'servo servomoteur moteur motor sg90 mg90s 9g pwm' },
     // The connector at the end of its cable, drawn shorter than the 25 cm of the real one, then the servo from above.
     footprint: rowOf(['GND', 'VCC', 'PWM'], { x1: -5.9, y1: -44.9, x2: 5.9, y2: 1.8 }, false),

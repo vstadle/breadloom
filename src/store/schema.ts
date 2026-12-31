@@ -1,14 +1,19 @@
 import { z } from 'zod'
 import { findDef } from '../catalog/index.ts'
+import { cleanText } from '../core/text.ts'
 import type { ModuleDef, SchematicDoc } from '../core/types.ts'
 
-const id = z.string().min(1).max(80)
-const text = z.string().max(200)
+/** Tables are read by id: "constructor" would find what every object has. */
+const id = z.string().min(1).max(80).refine((s) => !(s in Object.prototype))
+/** "part/pin" names a pin: a part with a slash in its id would be taken for another one. */
+const partId = id.regex(/^[^/]+$/)
+/** Cut rather than refused: a name that is too long must not keep a whole schematic from opening. */
+const text = z.string().overwrite(cleanText)
 const point = z.object({ x: z.int().min(-100_000).max(100_000), y: z.int().min(-100_000).max(100_000) })
 const dir = z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)])
 
 const component = z.object({
-  id, kind: text, ref: text, value: text, pos: point,
+  id: partId, kind: text, ref: text, value: text, pos: point,
   rot: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
   mirror: z.boolean(),
   layer: id.optional(),
@@ -69,8 +74,11 @@ const wiring = z.object({
   wires: z.record(z.string(), z.object({ ...wire.shape, color: z.string().regex(/^[a-z]{1,20}$/) })),
 })
 
-const docSchema = z.object({
-  version: z.literal(1), id, name: text,
+/** Of the format of what is stored. An older BreadLoom drops the fields it doesn't know: what must not be lost needs a new number. */
+const VERSION = 1
+
+const docSchema: z.ZodType<SchematicDoc> = z.object({
+  version: z.literal(VERSION), id, name: text,
   components: z.record(z.string(), component),
   wires: z.record(z.string(), wire),
   labels: z.record(z.string(), label),
@@ -90,6 +98,10 @@ const docSchema = z.object({
 export function parseDoc(data: unknown): SchematicDoc | null {
   const result = docSchema.safeParse(data)
   if (!result.success) return null
-  const doc = result.data as SchematicDoc
+  const doc = result.data
   return Object.values(doc.components).every((c) => findDef(doc, c.kind)) ? doc : null
 }
+
+/** True for a document made by a newer BreadLoom: it isn't damaged, and must not be read halfway. */
+export const isNewer = (data: unknown): boolean =>
+  typeof data === 'object' && data !== null && 'version' in data && typeof data.version === 'number' && data.version > VERSION

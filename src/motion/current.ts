@@ -164,8 +164,9 @@ export function setStreams(group: SVGGElement, list: readonly Stream[], covers: 
     canvas = document.createElement('canvas')
     canvas.className = 'charges-canvas'
     canvas.setAttribute('aria-hidden', 'true')
-    group.ownerSVGElement!.after(canvas)
   }
+  const svg = group.ownerSVGElement!
+  if (canvas.previousSibling !== svg) svg.after(canvas) // the other view has come to the front
   if (changed) wait = 0 // a change shows at once
   if (!frame) {
     last = now
@@ -173,22 +174,22 @@ export function setStreams(group: SVGGElement, list: readonly Stream[], covers: 
   } else if (changed) draw()
 }
 
-/** The simulation stops: the charges slow down and fade. When the sheet itself is gone, they go with it. */
+/** The simulation stops: the charges slow down and fade. When their sheet goes behind the other one, they are gone at once. */
 export function stopStreams(group: SVGGElement): void {
   const pass = passes.get(group)
   if (!pass) return
   const svg = group.ownerSVGElement!
   for (const s of pass.streams.values()) { s.toAlpha = 0; s.toSpeed = 0 }
   queueMicrotask(() => {
-    if (svg.isConnected && motionOn()) return
+    if (svg.isConnected && svg.classList.contains('canvas') && motionOn()) return
     passes.delete(group)
     if (!passes.size) rest()
   })
 }
 
 /**
- * To call when React is about to remove an element: a copy of it, that nothing reaches any more, fades in its place. When the
- * whole sheet goes, or when the element was only mounted twice, as React does while developing, nothing is left.
+ * To call when React is about to remove an element: a copy of it, that nothing reaches any more, fades in its place. When what
+ * holds it goes too, or when the element was only mounted twice, as React does while developing, nothing is left.
  */
 export function leaveBehind(el: Element, ms: number): void {
   if (!motionOn() || !el.childElementCount) return

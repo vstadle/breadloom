@@ -13,7 +13,7 @@ export function resistorBands(ohms: number): string[] {
 
 /** "100n" is printed 104 on a ceramic capacitor: two digits and a number of zeros, in picofarads. */
 export function capacitorCode(farads: number): string {
-  const pico = Math.round(farads * 1e12)
+  const pico = Math.round(Number((farads * 1e12).toPrecision(2))) // first, since 999 becomes 1000
   if (pico < 100) return String(pico)
   const zeros = Math.floor(Math.log10(pico)) - 1
   return `${Math.round(pico / 10 ** zeros)}${zeros}`
