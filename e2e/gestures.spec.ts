@@ -557,13 +557,26 @@ test('draws a wire from a hole or a leg only on the wiring sheet, and a second c
   expect((await state(page)).quickAdd).toEqual({ at: { x: 10, y: -18 }, wire: { from: { x: 16, y: -16 }, via: [] } })
   await expect(page.getByRole('combobox', { name: 'Relier ce fil à' })).toBeVisible()
   await page.keyboard.press('Escape')
-  // A double-click gives the wire up, and only offers to add a part: not as on the schematic.
+  // So does a double-click on nothing, and the corners made before are kept.
   await click(page, [16, -16])
-  await click(page, [14, -18])
-  await doubleClick(page, [10, -18])
-  expect(await state(page)).toMatchObject({ mode: { type: 'idle' }, quickAdd: { at: { x: 10, y: -18 } } })
-  expect((await state(page)).quickAdd).not.toHaveProperty('wire')
-  await expect(page.getByRole('combobox', { name: 'Ajouter un composant' })).toBeVisible()
+  await click(page, [14, -20])
+  await doubleClick(page, [6, -20])
+  expect(await state(page)).toMatchObject({ mode: { type: 'idle' }, quickAdd: { at: { x: 6, y: -20 }, wire: { from: { x: 16, y: -16 }, via: [{ x: 14, y: -20 }] } } })
+  await count(page, '.jumper-preview', 1)
+  // The part that is chosen takes the end of the wire.
+  const still = await state(page)
+  await page.getByRole('combobox', { name: 'Relier ce fil à' }).fill('led verte')
+  await page.keyboard.press('Enter')
+  const added = await state(page)
+  expect(added).toMatchObject({ mode: { type: 'idle' }, quickAdd: null, steps: still.steps + 1 })
+  expect(Object.entries(added.wires).filter(([id]) => !still.wires[id]).map(([, points]) => [points[0], points.at(-1)])).toEqual([[[16, -16], [6, -20]]])
+
+  // On a hole, the first click ends the wire there and the second one takes it: nothing is left in hand.
+  await click(page, [0, 14])
+  await doubleClick(page, [6, 2])
+  const ended = await state(page)
+  expect(ended).toMatchObject({ mode: { type: 'idle' }, quickAdd: null, steps: added.steps + 1 })
+  expect(ended.selection).toEqual(Object.keys(ended.wires).filter((id) => !added.wires[id]))
 })
 
 test('bends the wire of a mixed selection on the wiring sheet, and says what the breadboard refuses or joins', async ({ page }) => {
@@ -584,7 +597,7 @@ test('bends the wire of a mixed selection on the wiring sheet, and says what the
 
   await drag(page, [20, -16], [40, 0], [48, 20])
   expect(await state(page)).toMatchObject({ at: { ...before.at, R5: [48, 20] }, steps: 1, notice: null })
-  await expect(page.locator('.hint-bar:not(.notice)')).toContainText(/^Relié par la breadboard : .*R5/)
+  await expect(page.locator('.hint-bar:not(.notice)')).toContainText(/^Relié par la breadboard : R3 .* – R5 [^,]*$/) // R1 is on the same net, but not beside it
 })
 
 test('plugs either end of the selected wire elsewhere, and leaves it as it was when released on nothing', async ({ page }) => {

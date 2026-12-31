@@ -135,7 +135,15 @@ const rules: Rules<WiringHit, WiringHit | null> = {
   doubleClick: (p) => {
     const { doc, mode, inline } = useEditor.getState()
     if (mode.type === 'place' || inline) return
-    if (mode.type === 'wire') setMode({ type: 'idle' })
+    if (mode.type === 'wire') {
+      const { from, via } = mode
+      // On nothing, the first click has made a corner: the search box takes its place, and the wire waits for what is chosen.
+      if (from && via.length) {
+        openQuickAdd({ at: snapPoint(via.at(-1)!, 2), wire: { from, via: via.slice(0, -1) } })
+        return
+      }
+      setMode({ type: 'idle' })
+    }
     const hit = hitAt(p)
     if (hit?.type === 'part' && defOf(doc, doc.components[hit.id]!.kind).value.type !== 'none') editInline({ type: 'value', id: hit.id, at: p })
     else if (hit?.type === 'wire') select([hit.id]) // out of its group

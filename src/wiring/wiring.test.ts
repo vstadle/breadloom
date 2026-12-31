@@ -149,6 +149,25 @@ describe('from the wiring view to the schematic', () => {
     expect(computeNets(doc).nets.filter((n) => n.pins.length > 1).map((n) => n.pins.length)).toEqual([2])
     expect(sameCircuit(doc)).toBe(true)
   })
+  it('names the part next to the one that was put down, not another one of the same net', () => {
+    // R1, R2 and R3 in a row, their first or last pins wired in a chain.
+    const s = start()
+    let doc = s.doc
+    const [r1, r2, r3] = [5, 13, 21].map((column) => {
+      const added = addToWiring(doc, { kind: 'resistor', value: '1k' }, s.hole(column, 18))
+      doc = added.doc
+      return added.id
+    }) as [Id, Id, Id]
+    doc = connectPoints(connectPoints(doc, s.hole(3, 14), s.hole(11, 14)), s.hole(11, 16), s.hole(23, 14))
+    expect(wired(doc)).toEqual(['R1.1 R2.1 R3.2'])
+    const beside = (from: SchematicDoc, column: number, y: number) => {
+      const added = addToWiring(from, { kind: 'capacitor', value: '100n' }, s.hole(column, y)) // one leg a column before, one after
+      return newContacts(from, added.doc).map((pair) => pair.filter((id) => id !== added.id))
+    }
+    expect([beside(doc, 4, 22), beside(doc, 12, 22), beside(doc, 24, 22)]).toEqual([[[r1]], [[r2]], [[r3]]])
+    // In a strip that only holds the end of a wire: the part at its other end.
+    expect(beside(connectPoints(doc, s.hole(23, 16), s.hole(27, 4)), 28, 2)).toEqual([[r3]])
+  })
   it('notices a part whose own pins end up in the same strip', () => {
     const s = start()
     const flat = addToWiring(s.doc, { kind: 'resistor', value: '220' }, s.hole(5, 2))

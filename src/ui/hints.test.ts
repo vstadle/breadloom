@@ -21,7 +21,7 @@ describe('the hint of the wiring view', () => check([
   ['nothing on the sheet', { wiring: true, empty: true }, 'Glisse une breadboard et des composants depuis la gauche, ou double-clique sur la feuille'],
   ['something selected', { wiring: true, selected: true }, 'Glisse pour déplacer, les fils suivent · R tourner · Suppr effacer'],
   ['a part in hand', { wiring: true, mode: 'place' }, 'Clique pour poser : les pattes dans la même colonne de trous sont reliées · R tourner · Maj + clic pour en poser plusieurs · Échap annuler'],
-  ['a wire in hand', { wiring: true, mode: 'wire', started: true }, 'Clique sur un trou ou une broche pour finir · dans le vide pour un coude · Échap annuler'],
+  ['a wire in hand', { wiring: true, mode: 'wire', started: true }, 'Clique sur un trou ou une broche pour finir · dans le vide pour un coude · double-clic pour ajouter un composant · Échap annuler'],
 ]))
 
 describe('the hint of the keyboard', () => check([

@@ -57,7 +57,7 @@ function keyboardHint({ mode, started, selected, under }: Situation): string {
 
 function wiringHint({ mode, selected, empty }: Situation): string {
   if (mode === 'place') return 'Clique pour poser : les pattes dans la même colonne de trous sont reliées · R tourner · Maj + clic pour en poser plusieurs · Échap annuler'
-  if (mode === 'wire') return 'Clique sur un trou ou une broche pour finir · dans le vide pour un coude · Échap annuler'
+  if (mode === 'wire') return 'Clique sur un trou ou une broche pour finir · dans le vide pour un coude · double-clic pour ajouter un composant · Échap annuler'
   if (selected) return 'Glisse pour déplacer, les fils suivent · R tourner · Suppr effacer'
   if (empty) return 'Glisse une breadboard et des composants depuis la gauche, ou double-clique sur la feuille'
   return 'Glisse d’un trou à un autre : poser un fil · Double-clic : ajouter un composant · V : revenir au schéma'

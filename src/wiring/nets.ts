@@ -175,16 +175,47 @@ export function selfShorts(before: SchematicDoc, after: SchematicDoc): Id[] {
   return [...pinched(after)].filter((id) => !known.has(id))
 }
 
-/** Parts of other nets that a change has just connected, to tell the user. What it brings already connected is no news. */
+/**
+ * Parts of other nets that a change has just connected, to tell the user. On a net of many parts, only those that touch are
+ * named: in the same strip, or at the other end of a wire plugged into it. What it brings already connected is no news.
+ */
 export function newContacts(before: SchematicDoc, after: SchematicDoc): [Id, Id][] {
   const old = wiringNets(before).ofPin
+  const { nodeAt, legsAtNode } = contactsOf(after)
+  const wasIn = (l: PlacedLeg): string => old.get(pinKey(l.component, l.pin)) ?? ''
+  const beyond = new Map<string, string[]>() // by node, the ones at the other end of its wires
+  for (const w of Object.values(after.wiring.wires)) {
+    const [a, b] = endsOf(w).map(nodeAt) as [string, string]
+    beyond.set(a, [...(beyond.get(a) ?? []), b])
+    beyond.set(b, [...(beyond.get(b) ?? []), a])
+  }
+  /** The nearest legs that this one was not connected to, and how many wires away they are. */
+  const nearest = (from: PlacedLeg): { readonly wires: number; readonly legs: readonly PlacedLeg[] } | null => {
+    const seen = new Set<string>()
+    let nodes = [nodeAt(from.pos)]
+    for (let far = 0; nodes.length; far++) {
+      for (const n of nodes) seen.add(n)
+      const legs = nodes.flatMap((n) => legsAtNode.get(n) ?? []).filter((l) => l.component !== from.component && wasIn(l) !== wasIn(from))
+      if (legs.length) return { wires: far, legs }
+      nodes = [...new Set(nodes.flatMap((n) => beyond.get(n) ?? []))].filter((n) => !seen.has(n))
+    }
+    return null
+  }
   const pairs = new Map<string, [Id, Id]>()
   for (const legs of wiringNets(after).pinsOf.values()) {
-    for (const l of legs.slice(1)) {
-      const a = legs[0]!
-      if (a.component === l.component || old.get(pinKey(a.component, a.pin)) === old.get(pinKey(l.component, l.pin))) continue
-      pairs.set(`${a.component}/${l.component}`, [a.component, l.component])
+    if (new Set(legs.map(wasIn)).size < 2) continue
+    // Two nets that have met: named by the legs that are the closest.
+    const met = new Map<string, { wires: number; pairs: [PlacedLeg, PlacedLeg][] }>()
+    for (const l of legs) {
+      const found = nearest(l)
+      for (const o of found?.legs ?? []) {
+        const nets = [wasIn(l), wasIn(o)].sort().join(' '), known = met.get(nets)
+        const pair: [PlacedLeg, PlacedLeg] = legs.indexOf(l) < legs.indexOf(o) ? [l, o] : [o, l]
+        if (!known || found!.wires < known.wires) met.set(nets, { wires: found!.wires, pairs: [pair] })
+        else if (found!.wires === known.wires) known.pairs.push(pair)
+      }
     }
+    for (const [a, b] of [...met.values()].flatMap((m) => m.pairs)) pairs.set(`${a.component}/${b.component}`, [a.component, b.component])
   }
   return [...pairs.values()]
 }
