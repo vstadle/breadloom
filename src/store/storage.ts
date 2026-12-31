@@ -3,7 +3,8 @@ import { MAX_TEXT } from '../core/text.ts'
 import type { Id, ModuleDef, SchematicDoc } from '../core/types.ts'
 import { newId } from '../core/wires.ts'
 import { plantGptNode } from '../examples/plantgpt.ts'
-import { continueAs, loadDoc, QUIET, useEditor } from './editor.ts'
+import { continueAs, QUIET, useEditor } from './editor.ts'
+import { loadDoc } from './view.ts'
 import { isNewer, parseDoc, parseModule } from './schema.ts'
 
 interface Schema extends DBSchema {

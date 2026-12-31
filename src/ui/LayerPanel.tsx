@@ -10,7 +10,8 @@ import { chooseLayer, commit, currentLayer, select, setLevel, setOthers, useEdit
 import { useGlide, useNextFrame } from '../motion/lists.ts'
 import { play } from '../motion/motion.ts'
 import { Icon } from './Icon.tsx'
-import { Chevron, DragLabel, LayerItems, Mark, useRowDrag } from './LayerTree.tsx'
+import { Chevron, LayerItems, Mark } from './LayerTree.tsx'
+import { DragLabel, useRowDrag } from './rowDrag.tsx'
 import { fill, Fold, Live, Pill } from './Moving.tsx'
 
 /** A row comes down from the one above, and folds away. */

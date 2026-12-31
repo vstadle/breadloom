@@ -45,10 +45,10 @@ export function IssueMenu() {
   }
   const row = (issue: Issue, action: string, change: typeof ignoreIssue, leaving = false) => (
     <li key={issue.id} className={`${issue.level}${leaving ? ' leaving' : ''}`} inert={leaving}>
-      <button type="button" className="issue" onClick={() => { menu.current?.hidePopover(); showIssue(issue) }}>
+      <button type="button" className="menu-item issue" onClick={() => { menu.current?.hidePopover(); showIssue(issue) }}>
         <strong>{issue.title}</strong><small>{issue.detail}</small>
       </button>
-      <button type="button" className="aside" aria-label={`${action} : ${issue.title}`} onClick={(e) => alter(e.currentTarget.previousElementSibling as HTMLElement, change, issue.id)}>{action}</button>
+      <button type="button" className="menu-item aside" aria-label={`${action} : ${issue.title}`} onClick={(e) => alter(e.currentTarget.previousElementSibling as HTMLElement, change, issue.id)}>{action}</button>
     </li>
   )
   return (

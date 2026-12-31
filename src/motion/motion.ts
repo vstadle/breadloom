@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { inPage, setting } from './setting.ts'
 
 /**
  * How the interface moves. The rules, taken from Apple's guidelines (Motion, Accessibility):
@@ -10,38 +11,12 @@ import { useSyncExternalStore } from 'react'
 
 // --------------------------------------------------------------------------------------------- full or reduced
 
-const inPage = typeof document !== 'undefined'
-const system = inPage ? matchMedia('(prefers-reduced-motion: reduce)') : null
-const listeners = new Set<() => void>()
+const reduced = setting('motion', '(prefers-reduced-motion: reduce)', 'reduced', 'full')
 
-/**
- * False when motion is reduced, and outside a page. The answer is on the root element, set by index.html before anything is
- * drawn. It follows the system until the switch is used.
- */
-export const motionOn = (): boolean => inPage && document.documentElement.dataset.motion !== 'reduced'
-
-function apply(on: boolean): void {
-  document.documentElement.dataset.motion = on ? 'full' : 'reduced'
-  for (const tell of listeners) tell()
-}
-/** A choice holds as long as it is stored, also while the system happens to say the same. */
-const isStored = (): boolean => { try { return localStorage.getItem('motion') !== null } catch { return false } }
-let chosen = inPage && isStored()
-system?.addEventListener('change', () => { if (!chosen) apply(!system.matches) })
-
-export function setMotion(on: boolean): void {
-  chosen = on === system!.matches // the same as the system says: follow it again
-  apply(on)
-  try {
-    if (chosen) localStorage.setItem('motion', on ? 'full' : 'reduced')
-    else localStorage.removeItem('motion')
-  } catch { /* storage is blocked: the choice lasts until the page is closed */ }
-}
-
-export const useMotion = (): boolean => useSyncExternalStore((tell) => {
-  listeners.add(tell)
-  return () => { listeners.delete(tell) }
-}, motionOn)
+/** False when motion is reduced, and outside a page. */
+export const motionOn = (): boolean => inPage && !reduced.is()
+export const setMotion = (on: boolean): void => reduced.choose(!on)
+export const useMotion = (): boolean => useSyncExternalStore(reduced.listen, motionOn)
 
 // ------------------------------------------------------------------------------------------------------ springs
 

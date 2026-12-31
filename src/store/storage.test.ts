@@ -23,7 +23,7 @@ const edit = async (change: (d: Awaited<ReturnType<typeof raw>>) => Promise<unkn
 async function page() {
   vi.unstubAllGlobals()
   vi.resetModules()
-  const storage = await import('./storage.ts'), editor = await import('./editor.ts'), { emptyDoc } = await import('../core/doc.ts')
+  const storage = await import('./storage.ts'), editor = { ...await import('./editor.ts'), ...await import('./view.ts') }, { emptyDoc } = await import('../core/doc.ts')
   const window = new EventTarget(), persist = vi.fn(() => Promise.resolve(false))
   // Only now: the modules must not take this for a page with something to draw on.
   vi.stubGlobal('window', window)

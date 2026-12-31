@@ -1,7 +1,8 @@
 import { startTransition, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import type { Id } from '../core/types.ts'
-import { useEditor, viewFor, type Mode, type Sheet } from '../store/editor.ts'
+import { useEditor, type Mode, type Sheet } from '../store/editor.ts'
+import { viewFor } from '../store/view.ts'
 
 type Store = ReturnType<typeof useEditor.getState>
 type Shown = Pick<Store, 'doc' | 'draft' | 'ghost' | 'selection' | 'view' | 'mode' | 'quickAdd' | 'marks' | 'levels' | 'faintness' | 'size'>

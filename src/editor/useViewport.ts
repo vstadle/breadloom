@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import type { Point } from '../core/types.ts'
 import { arriveOnSheet } from '../motion/morph.ts'
-import { camera, toWorld, useEditor, zoomAt, zoomToward } from '../store/editor.ts'
+import { useEditor } from '../store/editor.ts'
+import { camera, toWorld, zoomAt, zoomToward } from '../store/view.ts'
 import { pointer } from './actions.ts'
 
 const last = { x: NaN, y: NaN }

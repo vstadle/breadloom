@@ -2,13 +2,13 @@ import { useMemo, useRef, useState, type CSSProperties } from 'react'
 import { customItems, displayValue, findDef, searchCatalog, type SearchHit } from '../catalog/index.ts'
 import { MAX_TEXT } from '../core/text.ts'
 import { insert, insertLabel, withLibraryPart } from '../editor/actions.ts'
-import { Thumb } from '../editor/Thumb.tsx'
 import type { LibraryItem } from '../library/library.ts'
 import { useLibrary } from '../library/useLibrary.ts'
-import { PartThumb } from '../wiring/PartThumb.tsx'
 import { useGlide } from '../motion/lists.ts'
-import { toScreen, useEditor, type QuickAdd } from '../store/editor.ts'
+import { useEditor, type QuickAdd } from '../store/editor.ts'
+import { toScreen } from '../store/view.ts'
 import { Pill } from './Moving.tsx'
+import { PartDrawing } from './PartDrawing.tsx'
 
 const WAYS = { enter: { opacity: 0, translate: '0 6px' }, leave: { opacity: 0 } } as const
 
@@ -88,7 +88,7 @@ export function QuickAddBox({ box, leaving }: { box: QuickAdd; leaving: boolean 
             onPointerMove={() => setActive(i)} onClick={() => choose(e)}>
             {e.type === 'part' ? (
               <>
-                {sheet === 'wiring' ? <PartThumb doc={doc} kind={e.hit.kind} value={e.hit.value} /> : <Thumb doc={doc} kind={e.hit.kind} value={e.hit.value} />}
+                <PartDrawing sheet={sheet} modules={modules} kind={e.hit.kind} value={e.hit.value} />
                 <span className="grow">{e.hit.item.label}</span>
                 <span className="muted">{e.hit.item.label === e.hit.value || e.hit.item.only === 'wiring' ? '' : displayValue(findDef(doc, e.hit.kind)!, e.hit.value)}</span>
               </>

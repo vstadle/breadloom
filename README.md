@@ -44,7 +44,8 @@ Keep port 5173: browsers store data per address, so your schematics would not sh
 - `src/core/`: model and calculations, without React. `nets.ts` is the only definition of "connected".
 - `src/catalog/`: parts and their symbols, described as data.
 - `src/parts/`: boards and modules (ESP32, Pico, RC522…), each described in one place with its sources.
-- `src/editor/`, `src/ui/`: drawing sheet and interface. `cursor.ts` runs the sheet from the keyboard.
+- `src/editor/`, `src/ui/`: drawing sheets and interface. `useGestures.ts` holds the gestures of both sheets, `cursor.ts` runs
+  them from the keyboard.
 - `src/wiring/`: breadboard view. `footprints.ts` (legs of the real parts), `nets.ts` (what the breadboard and the wires
   join), `sync.ts` (keeps both views in agreement), `art.tsx` (drawings).
 - `src/layers/`: layers and groups of wires (`groups.ts`). `seen.ts` tells what is visible, hidden or faint; the circuit

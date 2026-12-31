@@ -89,16 +89,16 @@ export function ExportMenu() {
         <p className="menu-title">{wiring ? 'Vue Câblage' : 'Vue Schéma'}</p>
         {empty && <p className="empty indent">Cette vue est vide.</p>}
         {!empty && FORMATS.map((f) => (
-          <button key={f.format} type="button" onClick={() => void run(f.format)}><Icon name={f.icon} size={16} /><span className="grow">{f.label}</span><small>{f.about}</small></button>
+          <button key={f.format} type="button" className="menu-item" onClick={() => void run(f.format)}><Icon name={f.icon} size={16} /><span className="grow">{f.label}</span><small>{f.about}</small></button>
         ))}
         {!noParts && (
           <>
             <p className="menu-title">Continuer dans un autre logiciel</p>
-            <button type="button" title="Le schéma, avec ses symboles et ses connexions" onClick={() => void kicad()}><Icon name="symbol" size={16} /><span className="grow">Schéma KiCad</span><small>KiCad 8 ou plus</small></button>
+            <button type="button" className="menu-item" title="Le schéma, avec ses symboles et ses connexions" onClick={() => void kicad()}><Icon name="symbol" size={16} /><span className="grow">Schéma KiCad</span><small>KiCad 8 ou plus</small></button>
           </>
         )}
         <p className="menu-title">Copie de sécurité</p>
-        <button type="button" title="À rouvrir plus tard avec Mes schémas, Ouvrir un fichier" onClick={backup}><Icon name="copy" size={16} /><span className="grow">Fichier .json</span><small>les deux vues</small></button>
+        <button type="button" className="menu-item" title="À rouvrir plus tard avec Mes schémas, Ouvrir un fichier" onClick={backup}><Icon name="copy" size={16} /><span className="grow">Fichier .json</span><small>les deux vues</small></button>
       </div>
     </>
   )

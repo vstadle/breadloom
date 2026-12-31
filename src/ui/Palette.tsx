@@ -2,8 +2,6 @@ import { memo, startTransition, useEffect, useLayoutEffect, useMemo, useRef, use
 import { CATALOG, customItems, searchCatalog, type SearchHit } from '../catalog/index.ts'
 import { MAX_TEXT } from '../core/text.ts'
 import type { SchematicDoc } from '../core/types.ts'
-import { Thumb } from '../editor/Thumb.tsx'
-import { PartThumb } from '../wiring/PartThumb.tsx'
 import { placeFromLibrary } from '../editor/actions.ts'
 import { showCursor } from '../editor/cursor.ts'
 import { useLibrary } from '../library/useLibrary.ts'
@@ -11,6 +9,7 @@ import { useGlide, useNextFrame } from '../motion/lists.ts'
 import { startPlacing, useEditor, type PartToPlace, type Sheet } from '../store/editor.ts'
 import { Icon } from './Icon.tsx'
 import { ImportButton, KnownParts, LibraryResults, PAGE } from './LibraryTiles.tsx'
+import { PartDrawing } from './PartDrawing.tsx'
 
 type Modules = Pick<SchematicDoc, 'customModules'>
 const NO_MODULES: Modules = { customModules: [] }
@@ -22,11 +21,6 @@ function pick({ item, kind, value }: SearchHit): void {
   if (item.only && item.only !== useEditor.getState().sheet) return // a result of the other view, about to go
   startPlacing({ kind, value })
 }
-
-/** The drawing is most of the work of a tile, and never changes. */
-const Drawing = memo(function Drawing({ doc, sheet, kind, value }: { doc: Modules; sheet: Sheet; kind: string; value: string }) {
-  return sheet === 'wiring' ? <PartThumb doc={doc} kind={kind} value={value} /> : <Thumb doc={doc} kind={kind} value={value} />
-})
 
 const Tiles = memo(function Tiles({ name, hits, doc, sheet, placing, typed = false }: {
   name: string; hits: readonly SearchHit[]; doc: Modules; sheet: Sheet; placing: PartToPlace | null
@@ -46,7 +40,7 @@ const Tiles = memo(function Tiles({ name, hits, doc, sheet, placing, typed = fal
               pick(h)
             }}
             onClick={(e) => { if (e.detail === 0) { pick(h); showCursor() } }}> {/* a key or an assistive tool: the pointer has picked it already */}
-            <Drawing doc={doc} sheet={sheet} kind={h.kind} value={h.value} />
+            <PartDrawing sheet={sheet} modules={doc.customModules} kind={h.kind} value={h.value} />
             <span>{h.item.label}{typed && h.value && h.value !== h.item.value ? ` ${h.value}` : ''}</span>
           </button>
         ))}

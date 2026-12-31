@@ -3,7 +3,8 @@ import { defOf } from '../catalog/index.ts'
 import { MAX_TEXT } from '../core/text.ts'
 import { labelAt, renameNet, setRef, setValue } from '../editor/actions.ts'
 import { play } from '../motion/motion.ts'
-import { toScreen, useEditor, type InlineEdit } from '../store/editor.ts'
+import { useEditor, type InlineEdit } from '../store/editor.ts'
+import { toScreen } from '../store/view.ts'
 import { Pill } from './Moving.tsx'
 
 const close = () => useEditor.setState({ inline: null })

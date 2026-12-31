@@ -1,26 +1,16 @@
 import { create } from 'zustand'
-import type { Id, ModuleDef, Point, Rect, Rot, SchematicDoc } from '../core/types.ts'
-import { docBounds } from '../core/hit.ts'
+import type { Id, ModuleDef, Point, Rot, SchematicDoc } from '../core/types.ts'
 import { dropUnusedModules, emptyDoc } from '../core/doc.ts'
 import { isTangled } from '../core/untangle.ts'
 import { describePart } from '../catalog/index.ts'
 import { dropEmptyGroups } from '../layers/groups.ts'
 import { ALL_SHOWN, around, joinLayer, layerOf, levelOf, NO_LAYER, othersLevel, type Level, type Levels } from '../layers/layers.ts'
 import { seenOf } from '../layers/seen.ts'
-import { createCamera, NOTCH, zoomed, type View } from '../motion/camera.ts'
-import { beginPassage, fadeSheet, morphing } from '../motion/morph.ts'
-import { SPRINGS, type Spring } from '../motion/motion.ts'
-import { wiringBounds } from '../wiring/place.ts'
+import type { View } from '../motion/camera.ts'
 import { newContacts, selfShorts } from '../wiring/nets.ts'
 import { syncViews, type Sheet } from '../wiring/sync.ts'
-import { U } from '../core/geometry.ts'
 
 export type { Sheet }
-
-export const MIN_ZOOM = 0.15
-export const MAX_ZOOM = 5
-/** Strip at the bottom of the sheet covered by the hint line. */
-const HINT_HEIGHT = 52
 
 export type { View }
 
@@ -90,8 +80,10 @@ interface EditorState {
   tuned: SchematicDoc | null
 }
 
-const IDLE: Mode = { type: 'idle' }
-const NONE: ReadonlySet<Id> = new Set()
+export const IDLE: Mode = { type: 'idle' }
+export const NONE: ReadonlySet<Id> = new Set()
+/** Nothing in hand. The setting of a slider, `tuned`, is apart: it applies itself when the slider is left. */
+export const HANDS_FREE = { draft: null, ghost: null } as const
 /** No message. */
 export const QUIET = { notice: null, info: null, marks: [] as readonly Point[] } as const
 
@@ -183,8 +175,8 @@ export function commit(changed: SchematicDoc, selection?: Iterable<Id>): void {
   const levels = fullyShown(before, added.map((id) => layerOf(next, id)))
   if (levels !== before) set({ levels })
   const chosen = prune(selection ? new Set(selection) : current, seenOf(next, levels).doc)
-  if (next === doc) set({ draft: null, ghost: null, tuned: null, selection: chosen, ...QUIET })
-  else set({ ...QUIET, doc: next, past: [...past, doc], future: [], draft: null, ghost: null, tuned: null, selection: chosen })
+  if (next === doc) set({ ...HANDS_FREE, tuned: null, selection: chosen, ...QUIET })
+  else set({ ...QUIET, doc: next, past: [...past, doc], future: [], ...HANDS_FREE, tuned: null, selection: chosen })
 }
 
 /**
@@ -198,7 +190,7 @@ export function commitWiring(next: SchematicDoc, selection?: Iterable<Id>): bool
   const contacts = changed ? newContacts(doc, next) : []
   const shorts = changed ? selfShorts(doc, next) : []
   if (shorts.length) {
-    set({ draft: null, ghost: null, ...QUIET, notice: `Impossible ici : la breadboard relierait entre elles des broches de ${shorts.map((id) => describePart(next, id)).join(', ')}. Tourne le composant ou choisis une autre place.` })
+    set({ ...HANDS_FREE, ...QUIET, notice: `Impossible ici : la breadboard relierait entre elles des broches de ${shorts.map((id) => describePart(next, id)).join(', ')}. Tourne le composant ou choisis une autre place.` })
     return false
   }
   commit(next, selection)
@@ -208,28 +200,16 @@ export function commitWiring(next: SchematicDoc, selection?: Iterable<Id>): bool
   return true
 }
 
-/** Switches between the schematic and the wiring view. */
-export function showSheet(sheet: Sheet): void {
-  const s = get()
-  if (s.sheet === sheet) return
-  // Wires don't exist in the other view; parts do, and stay selected.
-  const selection = new Set([...s.selection].filter((id) => s.doc.components[id] && (sheet === 'schematic' || s.doc.wiring.parts[id])))
-  beginPassage() // each part will leave from where it is now
-  const left = camera.aimed()
-  camera.stop()
-  set({ sheet, view: s.otherView ?? viewFor(sheet) ?? s.view, otherView: left, selection, cursor: null, mode: IDLE, draft: null, ghost: null, quickAdd: null, inline: null, ...QUIET })
-}
-
 export function undo(): void {
   const { doc, past, future, selection, levels } = get()
   const previous = past.at(-1)
-  if (previous) set({ doc: previous, past: past.slice(0, -1), future: [doc, ...future], draft: null, ghost: null, tuned: null, selection: prune(selection, seenOf(previous, levels).doc), ...QUIET })
+  if (previous) set({ doc: previous, past: past.slice(0, -1), future: [doc, ...future], ...HANDS_FREE, tuned: null, selection: prune(selection, seenOf(previous, levels).doc), ...QUIET })
 }
 
 export function redo(): void {
   const { doc, past, future, selection, levels } = get()
   const next = future[0]
-  if (next) set({ doc: next, past: [...past, doc], future: future.slice(1), draft: null, ghost: null, tuned: null, selection: prune(selection, seenOf(next, levels).doc), ...QUIET })
+  if (next) set({ doc: next, past: [...past, doc], future: future.slice(1), ...HANDS_FREE, tuned: null, selection: prune(selection, seenOf(next, levels).doc), ...QUIET })
 }
 
 /** Selects items. A list or an alert may name something hidden: its layer is shown again. */
@@ -246,13 +226,13 @@ export function select(ids: Iterable<Id>): void {
 export const setDraft = (draft: SchematicDoc | null, ghost: Id | null = null): void => set({ draft, ghost })
 
 export function setMode(mode: Mode): void {
-  set({ mode, draft: null, ghost: null, quickAdd: null, inline: null, ...(mode.type === 'idle' ? {} : { ...QUIET, selection: NONE }) })
+  set({ mode, ...HANDS_FREE, quickAdd: null, inline: null, ...(mode.type === 'idle' ? {} : { ...QUIET, selection: NONE }) })
 }
 
 export const startPlacing = (part: Pick<PartToPlace, 'kind' | 'value'> & Partial<PartToPlace>): void =>
   setMode({ type: 'place', part: { rot: 0, mirror: false, ...part } })
 
-export const openQuickAdd = (quickAdd: QuickAdd): void => set({ quickAdd, mode: IDLE, draft: null, ghost: null, inline: null, selection: NONE })
+export const openQuickAdd = (quickAdd: QuickAdd): void => set({ quickAdd, mode: IDLE, ...HANDS_FREE, inline: null, selection: NONE })
 export const editInline = (inline: InlineEdit): void => set({ inline, quickAdd: null })
 
 export const toggleSimulation = (): void => set(({ simulating }) => ({ simulating: !simulating, pressed: NONE, tuned: null, selection: NONE, ...QUIET }))
@@ -266,111 +246,8 @@ export function escape(): void {
   else set({ cursor: null })
 }
 
-/** Replaces the whole document: opening another schematic starts a new history. */
-export function loadDoc(loaded: SchematicDoc): void {
-  const doc = syncViews(null, loaded, 'schematic')
-  set({ doc, layer: NO_LAYER, levels: ALL_SHOWN, otherView: null, draft: null, ghost: null, tuned: null, pressed: NONE, simulating: false, past: [], future: [], selection: NONE, cursor: null, mode: IDLE, quickAdd: null, inline: null, ...QUIET })
-  arriving = true
-  fit()
-}
-
 /** The schematic on screen goes on as its copy, with its whole history, so that an undo doesn't lead back to the first one. */
 export function continueAs(copy: SchematicDoc, original: SchematicDoc): void {
   const renamed = (d: SchematicDoc): SchematicDoc => (d === original ? copy : { ...d, id: copy.id, name: d.name === original.name ? copy.name : d.name })
   set(({ doc, draft, tuned, past, future }) => ({ doc: renamed(doc), draft: draft && renamed(draft), tuned: tuned && renamed(tuned), past: past.map(renamed), future: future.map(renamed) }))
-}
-
-// ------------------------------------------------------------------------------------------------------------ view
-
-export const toWorld = (v: View, sx: number, sy: number): Point => ({ x: (sx - v.x) / (U * v.zoom), y: (sy - v.y) / (U * v.zoom) })
-export const toScreen = (v: View, p: Point): Point => ({ x: p.x * U * v.zoom + v.x, y: p.y * U * v.zoom + v.y })
-
-/** Everything that moves the view goes through it. `view` always says what is on screen, even halfway. */
-export const camera = createCamera(() => get().view, (view) => set({ view }))
-/** While the parts go from one view to the other, they head for the final place: the sheet must not move under them. */
-const moveView = (to: View): void => (morphing() ? camera.jump : camera.glide)(to)
-
-/** Pixels left between a part in hand and the edge of the sheet. */
-const EDGE = 12
-/** Shift that brings a rectangle wholly in sight. None along a side where it is larger than the sheet. */
-export function intoSight(r: Rect): Point {
-  const { view, size } = get()
-  const from = toWorld(view, EDGE, EDGE), to = toWorld(view, size.width - EDGE, size.height - EDGE)
-  // By whole steps of two units, away from the edge: a part goes from hole to hole.
-  const shift = (a: number, b: number, min: number, max: number) => {
-    if (!size.width || b - a > max - min) return 0
-    return a < min ? Math.ceil((min - a) / 2) * 2 : b > max ? -Math.ceil((b - max) / 2) * 2 : 0
-  }
-  return { x: shift(r.x1, r.x2, from.x, to.x), y: shift(r.y1, r.y2, from.y, to.y) }
-}
-
-/** Moves with the hand, or under the fingers. */
-export const panBy = (dx: number, dy: number): void => camera.pan(dx, dy)
-
-/** Zooms at once while keeping the given screen point still: under the fingers. */
-export function zoomAt(sx: number, sy: number, factor: number): void {
-  const { view } = get()
-  camera.jump(zoomed(view, { x: sx, y: sy }, Math.min(Math.max(view.zoom * factor, MIN_ZOOM), MAX_ZOOM)))
-}
-
-/** The same, in one smooth move: for a notch of the wheel, a button or a key. */
-export function zoomToward(sx: number, sy: number, factor: number, spring: Spring = NOTCH): void {
-  camera.turn({ x: sx, y: sy }, factor, [MIN_ZOOM, MAX_ZOOM], spring)
-}
-
-/** Moves the view just enough to show a point. */
-export function reveal(p: Point): void {
-  const { size } = get()
-  const view = camera.aimed()
-  const at = toScreen(view, p)
-  const shift = (v: number, max: number) => {
-    const margin = Math.min(140, max / 3)
-    return v < margin ? margin - v : v > max - margin ? max - margin - v : 0
-  }
-  const dx = shift(at.x, size.width), dy = shift(at.y, size.height)
-  if (dx || dy) moveView({ ...view, x: view.x + dx, y: view.y + dy })
-}
-
-export function zoomCenter(factor: number): void {
-  const { size } = get()
-  zoomToward(size.width / 2, size.height / 2, factor, { ...SPRINGS.quick, bounce: 0 })
-}
-
-/** View that shows a rectangle as large as it fits. Null as long as the sheet has no size. */
-function viewOn(r: Rect, maxZoom = 1.6): View | null {
-  const { size } = get()
-  if (!size.width || !size.height) return null
-  const w = (r.x2 - r.x1 + 6) * U, h = (r.y2 - r.y1 + 6) * U
-  const height = size.height - HINT_HEIGHT
-  const zoom = Math.min(Math.max(Math.min(size.width / w, height / h), MIN_ZOOM), maxZoom)
-  return { zoom, x: size.width / 2 - ((r.x1 + r.x2) / 2) * U * zoom, y: height / 2 - ((r.y1 + r.y2) / 2) * U * zoom }
-}
-
-export function showRect(r: Rect, maxZoom = 1.6): void {
-  const to = viewOn(r, maxZoom)
-  if (!to) return
-  if (arriving) {
-    arriving = false
-    easeIn(to)
-  } else moveView(to)
-}
-
-/** A schematic was just opened: the first view of it doesn't come from the last one, it comes in. */
-let arriving = true
-/** Comes in with a small zoom and a fade. */
-export function easeIn(to: View = get().view): void {
-  const { size } = get()
-  camera.enter(to, { x: size.width / 2, y: size.height / 2 })
-  fadeSheet()
-}
-
-function contentRect(sheet: Sheet): Rect {
-  const bounds = sheet === 'wiring' ? wiringBounds : docBounds
-  return bounds(seenDoc()) ?? bounds(get().doc) ?? { x1: -30, y1: -20, x2: 30, y2: 20 }
-}
-/** View that shows everything on a sheet, on screen or not. */
-export const viewFor = (sheet: Sheet): View | null => viewOn(contentRect(sheet))
-
-export function fit(): void {
-  showRect(contentRect(get().sheet))
 }

@@ -1,7 +1,8 @@
 import { Component, type CSSProperties, type ErrorInfo, type ReactNode } from 'react'
 import { emptyDoc } from '../core/doc.ts'
 import { fileName } from '../export/page.ts'
-import { loadDoc, undo, useEditor, type Sheet } from '../store/editor.ts'
+import { undo, useEditor, type Sheet } from '../store/editor.ts'
+import { loadDoc } from '../store/view.ts'
 import { noteCrash } from '../store/storage.ts'
 
 interface Props {

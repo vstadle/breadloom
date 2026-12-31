@@ -1,6 +1,7 @@
 import { addHere, copy, cut, duplicate, groupSelection, markUnused, mirror, nameNet, paste, remove, rotate, selectAll, startWire, ungroupSelection } from '../editor/actions.ts'
 import { arrow, nextPart, nextPin, press } from '../editor/cursor.ts'
-import { escape, fit, redo, showSheet, toggleSimulation, undo, useEditor, zoomCenter } from '../store/editor.ts'
+import { escape, redo, toggleSimulation, undo, useEditor } from '../store/editor.ts'
+import { fit, showSheet, zoomCenter } from '../store/view.ts'
 
 const PLAIN: Record<string, (e: KeyboardEvent) => void> = {
   r: rotate, m: mirror, w: startWire, l: nameNet, x: markUnused, f: fit, s: toggleSimulation, '/': addHere, a: addHere,

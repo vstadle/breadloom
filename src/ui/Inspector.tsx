@@ -1,5 +1,4 @@
 import { useMemo, useRef, useState } from 'react'
-import { flushSync } from 'react-dom'
 import { defOf, MAX_CONNECTOR_PINS } from '../catalog/index.ts'
 import { computeNets, pinKey, type Net, type Netlist } from '../core/nets.ts'
 import { MAX_TEXT } from '../core/text.ts'
@@ -22,38 +21,12 @@ import { endsOf } from '../core/wires.ts'
 import { Icon } from './Icon.tsx'
 import { Live, Pill, useTurn } from './Moving.tsx'
 import { Controls, Measures, SimulationPanel } from './SimulationPanel.tsx'
+import { TextField, type TextFieldProps } from './TextField.tsx'
 
-function TextField({ label, value, onApply, hint, max }: {
-  label: string; value: string; onApply: (v: string) => string | null; hint?: string
-  /** Longest text. None for the name of a wire, which is refused whole: cut, two long ones could become the same, and join. */
-  max?: number
-}) {
-  const [text, setText] = useState<string | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const apply = () => {
-    if (text !== null && text !== value) {
-      const problem = onApply(text)
-      setError(problem)
-      if (problem) return
-    }
-    setText(null)
-  }
-  return (
-    <label className="form-row">
-      <span>{label}</span>
-      <input value={text ?? value} placeholder={hint} maxLength={max} aria-invalid={error !== null} onChange={(e) => { setText(e.target.value); setError(null) }} onBlur={apply}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter') apply()
-          if (e.key === 'Escape') {
-            flushSync(() => { setText(null); setError(null) }) // before the field is left, which applies what it holds
-            e.currentTarget.blur()
-          }
-          e.stopPropagation()
-        }} />
-      {error && <em role="alert">{error}</em>}
-    </label>
-  )
-}
+/** A text field and its label. The keys typed in it are for no one else. */
+const TextRow = ({ label, ...field }: TextFieldProps & { label: string }) => (
+  <label className="form-row" onKeyDown={(e) => e.stopPropagation()}><span>{label}</span><TextField {...field} /></label>
+)
 
 /** Names the other end of a net in a few words. */
 function netSummary(net: Net, self: Id): string {
@@ -103,13 +76,13 @@ function ComponentPanel({ doc, c, nets, sim }: { doc: SchematicDoc; c: Component
     <>
       <h2>{def.name}</h2>
       {sim && !def.netName && <><Measures doc={doc} sim={sim} c={c} /><Controls doc={doc} sim={sim} only={c.id} /></>}
-      {!def.netName && <TextField key={`ref-${c.id}`} label="Repère" value={c.ref} max={MAX_TEXT} onApply={(v) => setRef(c.id, v)} />}
+      {!def.netName && <TextRow key={`ref-${c.id}`} label="Repère" value={c.ref} max={MAX_TEXT} onApply={(v) => setRef(c.id, v)} />}
       {def.value.type === 'choice' ? (
         <label className="form-row"><span>Couleur</span>
           <select value={c.value} onChange={(e) => setValue(c.id, e.target.value)}>{def.value.options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>
         </label>
       ) : def.value.type !== 'none' && (
-        <TextField key={`value-${c.id}`} label={def.netName ? 'Nom' : def.value.type === 'quantity' ? `Valeur (${def.value.unit})` : 'Valeur'} value={c.value} max={def.netName ? undefined : MAX_TEXT} onApply={(v) => setValue(c.id, v)} />
+        <TextRow key={`value-${c.id}`} label={def.netName ? 'Nom' : def.value.type === 'quantity' ? `Valeur (${def.value.unit})` : 'Valeur'} value={c.value} max={def.netName ? undefined : MAX_TEXT} onApply={(v) => setValue(c.id, v)} />
       )}
       {connector && (
         <label className="form-row"><span>Broches</span>
@@ -155,7 +128,7 @@ function WirePanel({ wire, nets, sim }: { wire: Wire; nets: Netlist; sim: Simula
     <>
       <h2>Fil {net.named ? net.name : ''}</h2>
       <Volts sim={sim} net={net.index} of={wire.id} />
-      <TextField key={wire.id} label="Nom du fil" value={labelAt(at)} hint="ex. SDA" onApply={(v) => { renameNet(at, v); return null }} />
+      <TextRow key={wire.id} label="Nom du fil" value={labelAt(at)} hint="ex. SDA" onApply={(v) => { renameNet(at, v); return null }} />
       <p className="note">Deux fils qui portent le même nom sont reliés.</p>
       <ul className="net-pins">
         {net.pins.map((p) => <li key={`${p.component}/${p.pin.id}`}><button type="button" onClick={() => select([p.component])}>{describe(p.component)}</button> {p.pin.name}</li>)}
@@ -250,10 +223,10 @@ export function Inspector() {
         : board ? <><h2>{boardWords(doc, board.id)}</h2><p className="note">Les cinq trous d’une même colonne sont reliés.{BOARDS[board.kind].rails.length > 0 && ' Les rails + et − le sont sur toute la longueur.'}</p></>
         : wire ? <WirePanel wire={wire} nets={nets} sim={sim} />
         : onlyWires ? <h2>{wireTitle}</h2>
-        : label ? <><h2>Étiquette</h2><TextField key={label.id} label="Nom du fil" value={label.name} onApply={(v) => { renameNet(label.pos, v); return null }} /></>
+        : label ? <><h2>Étiquette</h2><TextRow key={label.id} label="Nom du fil" value={label.name} onApply={(v) => { renameNet(label.pos, v); return null }} /></>
         : <h2>{selection.size > 1 ? `${selection.size} éléments` : 'Broche non utilisée'}</h2>}
       {group && (
-        <TextField key={group.id} label="Groupe" value={group.name} max={MAX_LAYER_NAME} onApply={(v) => {
+        <TextRow key={group.id} label="Groupe" value={group.name} max={MAX_LAYER_NAME} onApply={(v) => {
           if (!v.trim()) return 'Donne un nom au groupe'
           commit(renameGroup(doc, group.id, v))
           return null
