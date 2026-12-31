@@ -110,7 +110,9 @@ export function placePart(doc: SchematicDoc, id: Id): SchematicDoc {
     const cy = (middle.y1 + middle.y2) / 2
     // Controller boards on the left, the rest above, on the side the breadboard fills up last.
     const near = footprint.legs.length > 20 ? { x: middle.x1 - 34, y: cy } : { x: middle.x2 - 8, y: middle.y1 - 14 }
-    at = { rot: 0, pos: freeSpot(all, footprint.body, all.length ? near : { x: 0, y: 0 }, 3) }
+    // With their legs: on those of another part, they would join it.
+    const taken = [...placedParts(doc).map(([other, place]) => coverRect(doc, other, place)), ...boards]
+    at = { rot: 0, pos: freeSpot(taken, union(footprint.body, rectOf(footprint.legs)), all.length ? near : { x: 0, y: 0 }, 3) }
   }
   return withWiring(doc, { parts: { ...doc.wiring.parts, [id]: at } })
 }

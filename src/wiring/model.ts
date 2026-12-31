@@ -3,9 +3,10 @@ import { connect, dropLoneSymbols } from '../core/commands.ts'
 import { without } from '../core/doc.ts'
 import { add, crosses, key, onPolyline, overlaps, same, sub, toSheet } from '../core/geometry.ts'
 import { sameGroups, tiedPins } from '../core/nets.ts'
-import { endsOf, normalizeWires } from '../core/wires.ts'
-import type { Component, Id, Point, SchematicDoc, Wire } from '../core/types.ts'
-import { holeAt } from './boards.ts'
+import { endsOf, isTagged, normalizeWires } from '../core/wires.ts'
+import type { Component, Id, Jumper, Point, SchematicDoc, Wire } from '../core/types.ts'
+import { holeAt, isStrip } from './boards.ts'
+import { replug } from './connect.ts'
 import { moveInWiring } from './edit.ts'
 import { withWiring } from './place.ts'
 import { footprintOf, legsOf, partRect } from './footprints.ts'
@@ -103,20 +104,33 @@ function changeSymbol(doc: SchematicDoc, id: Id, kind: string): SchematicDoc {
   return dropLoneSymbols(doc, next)
 }
 
-/** Wires that only led to a leg which is gone, one after the other up to a leg, a rail or a wire that serves elsewhere. */
+/**
+ * Wires that led to a leg which is gone. One alone goes too, then the next one, up to a leg, a rail or a wire that serves
+ * elsewhere. Several that met there become one from end to end, unless a strip still joins them.
+ */
 function dropHangingWires(before: SchematicDoc, doc: SchematicDoc, id: Id): SchematicDoc {
   const { nodeAt, legsAtNode } = contactsOf(doc)
-  const wires = { ...doc.wiring.wires }
+  let next = doc
+  const drop = (w: Jumper) => { next = withWiring(next, { wires: without(next.wiring.wires, (k) => k === w.id) }) }
   const waiting = legsOf(before, before.components[id]!, before.wiring.parts[id]!).map((l) => l.pos)
   for (const p of waiting) {
     const node = nodeAt(p)
     if (legsAtNode.has(node) || holeAt(doc.wiring, p)?.sign) continue
-    const here = Object.values(wires).filter((w) => endsOf(w).some((e) => nodeAt(e) === node))
-    if (here.length !== 1) continue // none, or several that are joined there
-    delete wires[here[0]!.id]
-    waiting.push(...endsOf(here[0]!).filter((e) => nodeAt(e) !== node))
+    const here = Object.values(next.wiring.wires).filter((w) => endsOf(w).some((e) => nodeAt(e) === node))
+    if (!here.length || (here.length > 1 && isStrip(node))) continue
+    const farEnd = (w: Jumper) => endsOf(w).find((e) => nodeAt(e) !== node)
+    // The others take over from this one: rather not from one that has a group or a layer to lose.
+    const first = here.find((w) => !isTagged(w)) ?? here[0]!, to = farEnd(first)
+    for (const w of here) {
+      const far = farEnd(w)
+      if (w === first) continue
+      if (to && far && nodeAt(far) !== nodeAt(to)) next = replug(next, w.id, nodeAt(endsOf(w)[0]) === node ? 0 : 1, to)
+      else drop(w)
+    }
+    drop(first)
+    if (to) waiting.push(to)
   }
-  return withWiring(doc, { wires })
+  return next
 }
 
 /** Holes to try on each side of the part when a leg it gains would touch something. */

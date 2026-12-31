@@ -267,7 +267,7 @@ describe('both views always show the same circuit', () => {
     const pick = <T>(list: readonly T[]): T => list[Math.floor(next() * list.length)]!
     const around = (n: number) => 2 * Math.floor((next() - 0.5) * n)
 
-    let turn = 4 * seed // from 3 * seed, series 2 and 14 meet the two defects kept below
+    let turn = 3 * seed
     const inWiringView = (doc: SchematicDoc): Change => {
       const { parts, boards, wires } = doc.wiring
       const real = Object.keys(parts), all = [...real, ...Object.keys(boards)], jumpers = Object.keys(wires)
@@ -330,8 +330,8 @@ describe('both views always show the same circuit', () => {
   })
 })
 
-/** Found by the series above with the kinds in another order. Once the application is corrected, `.fails` has to go. */
-describe('known defects', () => {
+/** Two defects that the series above have found, each on the smallest circuit that showed it. */
+describe('beside the breadboard', () => {
   /** An upright breadboard with little room left, and a button above it, off the board. */
   const crowded = () => {
     let doc: SchematicDoc = { ...emptyDoc(), wiring: { parts: {}, boards: { b: { id: 'b', kind: 'bb400', rot: 270, pos: { x: -12, y: 30 } } }, wires: {} } }
@@ -352,16 +352,17 @@ describe('known defects', () => {
     const { doc, id } = chained()
     expect(changeKind(doc, id, 'conn:2')).not.toBeNull()
   })
-  // The new LED finds no holes and goes beside the board. Only the bodies are kept apart there, not the legs: two of its legs
-  // fall on two of the button's, which joins them on this view alone.
-  it.fails('puts a new part beside the breadboard with its legs on those of another', () => {
+  // The new LED finds no holes: with the bodies alone kept apart, two of its legs fell on two of the button's, and joined them.
+  it('keeps the legs of a new part away from those of the others', () => {
     const doc = crowded()
     expect(sameCircuit(syncWiring(doc, addPart(doc, { kind: 'led_rgb_ca', value: '', pos: { x: -392, y: 66 } }).doc))).toBe(true)
   })
-  // Both wires of the pin that goes are kept, since they join two others: they now meet where there is nothing.
-  it.fails('leaves two wires joined in the air when a connector loses the pin between them', () => {
+  // Both wires of the pin that goes are needed, since they join two others: they become one.
+  it('leaves no wires joined in the air when a connector loses the pin between them', () => {
     const { doc, id } = chained()
     const next = changeKind(doc, id, 'conn:2')!, { nodeAt, legsAtNode } = contactsOf(next)
     for (const w of Object.values(next.wiring.wires)) for (const p of [w.points[0]!, w.points.at(-1)!]) expect(legsAtNode.has(nodeAt(p)), `${p.x},${p.y}`).toBe(true)
+    expect(wired(next)).toEqual(['J1.2 Q1.S'])
+    expect(Object.keys(next.wiring.wires)).toHaveLength(1)
   })
 })
