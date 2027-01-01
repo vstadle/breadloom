@@ -1,0 +1,24 @@
+#!/bin/sh
+# Before anything leaves for main, which goes online: what GitHub would find wrong a few minutes later, in half a minute.
+# The browser tests are left to GitHub. To push all the same: git push --no-verify
+to_main=
+while read -r _ sha ref _; do
+  case "$ref $sha" in
+    *' 0000000000000000000000000000000000000000') ;; # a branch that is deleted
+    'refs/heads/main '*) to_main=yes ;;
+  esac
+done
+[ "$to_main" ] || exit 0
+
+[ -z "$(git status --porcelain)" ] || echo 'Some changes are not committed: they are checked too, but not sent.'
+check() {
+  printf '%s… ' "$1"; shift
+  if said=$("$@" 2>&1); then echo ok; else
+    printf 'no\n\n%s\n\nNothing was sent. Correct this first.\n' "$(printf '%s' "$said" | tail -n 40)"
+    exit 1
+  fi
+}
+check 'Types' pnpm typecheck
+check 'Rules' pnpm lint --deny-warnings
+check 'Calculations' pnpm test
+check 'Build' pnpm exec vite build --outDir node_modules/.pre-push --emptyOutDir

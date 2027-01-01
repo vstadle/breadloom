@@ -1,5 +1,6 @@
 name: Checks
 
+# Vercel waits for both jobs before it puts a version online, and knows them by their name: a new name has to be given to it too.
 on:
   push:
     branches: [main]
@@ -15,7 +16,7 @@ concurrency:
 
 jobs:
   code:
-    name: Types, rules, calculations
+    name: Code
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -33,7 +34,7 @@ jobs:
       - run: pnpm test
 
   browser:
-    name: The application, as it is put online
+    name: Application
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:

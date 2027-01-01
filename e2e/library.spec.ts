@@ -61,7 +61,8 @@ const TRAPPED = zip({
     ${[15, 25, 35].map((x, i) => `<circle id="connector${i}pin" cx="${x}" cy="35" r="2" fill="#fc0"/>`).join('')}</svg>`,
 })
 
-test('imports a .fzpz file without running anything it contains', async ({ page }) => {
+test('imports a .fzpz file without running anything it contains', async ({ page, problems }) => {
+  problems.allow(/inline event handler/) // some versions of Chrome say that the policy of the page has stopped the trap
   await open(page, { empty: true, view: 'wiring' })
   const outside: string[] = []
   page.on('request', (r) => { if (r.url().includes('trap.test')) outside.push(r.url()) })

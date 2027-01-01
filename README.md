@@ -41,12 +41,16 @@ Keep port 5173: browsers store data per address, so your schematics would not sh
 | `pnpm e2e`, `pnpm e2e:firefox` | Browser tests, in the Chrome or Firefox installed on your machine |
 
 `pnpm e2e:built` runs the browser tests on the application as it is put online: built, with the security policy of its page.
-GitHub runs all these checks at each push (`.github/workflows/`).
+
+Before a push to `main`, Git checks the types, the rules, the calculations and the build, and sends nothing if one of them fails
+(`.githooks/pre-push`, put in place by `pnpm install`). GitHub then runs all the checks, those in the browser too
+(`.github/workflows/`).
 
 ## Putting it online
 
 It is a set of plain files: `pnpm build` writes them in `dist/`. `vercel.json` holds what Vercel needs to know, so that importing
-the repository there is enough: no setting to change. Each push to `main` then puts the new version online.
+the repository there is enough: no setting to change. Each push to `main` is then built, and goes online once the `Code` and
+`Application` checks of GitHub have passed, if they are required in the Deployment Checks of the project.
 
 - **Don't change the address once people use it.** Their schematics are saved by their browser for that address only.
 - **Never remove nor redraw a file of `public/library/`:** saved schematics refer to them.
