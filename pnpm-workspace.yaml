@@ -1,0 +1,17 @@
+# A version published less than three days ago is not installed: most of those that were made to harm are found before.
+minimumReleaseAge: 4320
+# Nor one that is published with fewer proofs of its origin than the versions before it.
+trustPolicy: no-downgrade
+# What our packages need comes from the registry, never from an address of their choice.
+blockExoticSubdeps: true
+# No package runs anything when it is installed. A new one that wants to stops the installation, until it is looked at.
+strictDepBuilds: true
+onlyBuiltDependencies: []
+
+# jsPDF can also turn a web page into a PDF, with these. BreadLoom never asks for it: they are not installed, and vite.config.ts
+# puts an empty file in their place.
+overrides:
+  jspdf>canvg: '-'
+  jspdf>core-js: '-'
+  jspdf>dompurify: '-'
+  jspdf>html2canvas: '-'

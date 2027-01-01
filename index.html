@@ -19,10 +19,20 @@
       try { motion = localStorage.getItem('motion') } catch { /* storage is blocked */ }
       document.documentElement.dataset.motion = motion ?? (matchMedia('(prefers-reduced-motion: reduce)').matches ? 'reduced' : 'full')
       document.documentElement.dataset.theme = theme ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+      // The application may not come, or not be understood by an old browser: an empty page would not say so.
+      addEventListener('error', () => {
+        const failed = document.getElementById('failed')
+        if (failed) failed.hidden = false
+      }, true)
     </script>
   </head>
   <body>
     <div id="root"></div>
+    <div id="failed" role="alert" hidden>
+      <h1>BreadLoom n’a pas pu démarrer</h1>
+      <p>Vérifie ta connexion, puis recharge la page. Si ça recommence, essaie avec une version récente de Chrome, d’Edge, de Firefox ou de Safari. Tes schémas n’ont pas bougé&nbsp;: ils sont toujours dans ce navigateur.</p>
+      <a href="/">Recharger la page</a>
+    </div>
     <noscript>BreadLoom a besoin de JavaScript pour dessiner. Active-le dans les réglages de ton navigateur, puis recharge la page.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>

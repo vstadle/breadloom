@@ -59,6 +59,7 @@ test('gives both views back from a backup file', async ({ page }) => {
 
 test('opens a backup in a browser that never saw it', async ({ page, browser, problems }) => {
   test.setTimeout(30_000) // two pages to open from nothing
+  problems.allow(/inline style \(style-src-elem\)/) // of Playwright in Firefox, which takes a picture of the second page before it closes
   await open(page)
   const file = await exportAs(page, 'Fichier .json')
   const context = await browser.newContext()

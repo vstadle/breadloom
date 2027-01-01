@@ -416,6 +416,13 @@ p.problem { border-color: var(--danger); background: var(--danger-soft); }
 .measures dd { font-weight: 600; font-variant-numeric: tabular-nums; }
 .inspector td.volts { padding-left: 8px; font-weight: 600; white-space: nowrap; }
 
+/* In index.html, for when the application doesn't start. Once it has, its errors are for Crash.tsx. */
+#failed:not([hidden]) { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; }
+#root:not(:empty) + #failed { display: none; }
+#failed h1 { margin: 0; font-size: 22px; }
+#failed p { max-width: 48ch; line-height: 1.5; color: var(--muted); }
+#failed a { padding: 8px 14px; border-radius: 8px; background: var(--accent); font-weight: 600; text-decoration: none; color: var(--on-strong); }
+
 /* Over the application, on a phone or in a very small window: see TooSmall.tsx */
 dialog.too-small[open] { display: flex; flex-direction: column; align-items: center; gap: 12px; width: 100%; max-width: none; height: 100%; max-height: none; padding: 24px; border-radius: 0; outline: 0; background: var(--sheet); text-align: center; transition: none; }
 .too-small > * { flex: none; max-width: 34ch; }

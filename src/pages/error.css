@@ -1,0 +1,33 @@
+@import '@fontsource/barlow/latin-400.css';
+@import '@fontsource/barlow/latin-600.css';
+
+/* The pages that are shown without the application: 404.html and 500.html. Nothing in them runs, so they follow the system and
+   not the theme chosen in the application. Same colors as styles.css. */
+:root {
+  --sheet: light-dark(#f7f9f9, #142026);
+  --dot: light-dark(#c3ced1, #33454d);
+  --ink: light-dark(#15272e, #e4edef);
+  --muted: light-dark(#5b6f77, #9db0b7);
+  --wire: light-dark(#00795c, #3fc49b);
+  --supply: light-dark(#b4232a, #ff8a8d);
+  --accent: light-dark(#2059d6, #86aaff);
+  --on-strong: light-dark(#ffffff, #101b20);
+  color-scheme: light dark;
+  font: 16px/1.5 Barlow, system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--sheet) radial-gradient(circle at 12px 12px, var(--dot) 1px, transparent 1.5px) 0 0 / 24px 24px;
+}
+body { margin: 0; }
+main { display: flex; flex-direction: column; align-items: center; gap: 12px; box-sizing: border-box; min-height: 100vh; min-height: 100dvh; padding: 24px; text-align: center; }
+main > :first-child { margin-top: auto; }
+main > :last-child { margin-bottom: auto; }
+h1 { margin: 8px 0 0; font-size: 26px; font-weight: 600; line-height: 1.25; text-wrap: balance; }
+p { max-width: 44ch; margin: 0; color: var(--muted); text-wrap: balance; }
+a { margin-top: 12px; padding: 9px 18px; border-radius: 8px; background: var(--accent); font-weight: 600; text-decoration: none; color: var(--on-strong); }
+a:hover { background: color-mix(in srgb, var(--ink) 18%, var(--accent)); }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+svg { max-width: 100%; height: auto; }
+.wire { fill: none; stroke: var(--wire); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.end { fill: var(--sheet); stroke: var(--supply); stroke-width: 2.5; }
+.body { fill: none; stroke: var(--ink); stroke-width: 2.5; }
+text { fill: var(--muted); font-size: 18px; font-weight: 600; }

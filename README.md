@@ -54,6 +54,9 @@ the repository there is enough: no setting to change. Each push to `main` is the
 
 - **Don't change the address once people use it.** Their schematics are saved by their browser for that address only.
 - **Never remove nor redraw a file of `public/library/`:** saved schematics refer to them.
+- **On another host,** send the headers of `vercel.json` too, and `404.html` for what doesn't exist. `pnpm preview` answers the same way.
+
+Found a flaw? [SECURITY.md](SECURITY.md) says how to report it in private.
 
 ## Code layout
 
