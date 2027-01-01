@@ -11,6 +11,7 @@ import { fit } from './store/view.ts'
 import { startAutosave } from './store/storage.ts'
 import { SafeSheet } from './ui/Crash.tsx'
 import { HelpDialog, ModuleDialog } from './ui/Dialogs.tsx'
+import { EmptySheet } from './ui/EmptySheet.tsx'
 import { HintBar } from './ui/HintBar.tsx'
 import { InlineEditor } from './ui/InlineEditor.tsx'
 import { Inspector } from './ui/Inspector.tsx'
@@ -72,6 +73,7 @@ export function App() {
       <TopBar storageFailed={storageFailed} />
       <Palette />
       <main className="sheet">
+        {ready && <EmptySheet />}
         <div className="stages">
           <div className={`stage${sheet === 'schematic' ? ' front' : ''}`}><SafeSheet sheet="schematic"><Canvas /></SafeSheet></div>
           <div className={`stage${sheet === 'wiring' ? ' front' : ''}`}><SafeSheet sheet="wiring"><WiringCanvas /></SafeSheet></div>

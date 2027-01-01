@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { isBlank } from '../core/doc.ts'
 import type { Format } from '../export/index.ts'
 import { load, NotLoaded } from '../export/load.ts'
 import { fileName } from '../export/page.ts'
@@ -33,9 +34,7 @@ export function ExportMenu() {
     return () => clearTimeout(timer)
   }, [done])
   const wiring = useEditor((s) => s.sheet === 'wiring')
-  const empty = useEditor((s) => (s.sheet === 'wiring' ? [s.doc.wiring.parts, s.doc.wiring.boards, s.doc.wiring.wires] : [s.doc.components, s.doc.wires, s.doc.labels, s.doc.noConnects])
-    .every((items) => Object.keys(items).length === 0))
-
+  const empty = useEditor((s) => isBlank(s.doc, s.sheet))
   const noParts = useEditor((s) => Object.keys(s.doc.components).length === 0)
 
   const run = async (format: Format) => {

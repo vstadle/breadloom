@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef } from 'react'
+import { isBlank } from '../core/doc.ts'
 import type { Id, SchematicDoc } from '../core/types.ts'
 import { onlyWires } from '../editor/actions.ts'
 import { underCursor } from '../editor/cursor.ts'
@@ -66,6 +67,7 @@ export function HintBar() {
     simulating: s.simulating,
     wiring: s.sheet === 'wiring',
     empty: Object.keys(s.doc.components).length === 0,
+    blank: isBlank(s.doc, s.sheet),
   }))
   const kind = useEditor((s): Kind => (s.notice ? 'notice' : s.info ? 'info' : 'hint'))
   const { bar, words, past } = useWords(hint, kind)

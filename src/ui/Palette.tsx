@@ -126,7 +126,7 @@ export function Palette() {
     <aside className="palette" aria-label="Composants">
       <label className="search">
         <Icon name="search" size={16} />
-        <input type="search" placeholder="Chercher : res 220, DHT22…" value={query} maxLength={MAX_TEXT} onChange={(e) => setQuery(e.target.value)}
+        <input type="search" placeholder="Chercher un composant" value={query} maxLength={MAX_TEXT} onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
             if (e.key !== 'Enter' || !query.trim()) return
             const [first] = searchCatalog(query, customItems(doc), sheet)
@@ -137,9 +137,9 @@ export function Palette() {
           }} />
       </label>
       <div ref={list} className="palette-scroll">
+        {!query.trim() && <p className="note">Plus de 2&nbsp;300 composants&nbsp;: relais, DHT22… Ou une valeur&nbsp;: res&nbsp;220.</p>}
         {query.trim() ? <Results query={query} doc={doc} sheet={sheet} searching={searching} /> : <Shelves doc={doc} sheet={sheet} />}
         {searching ? <LibraryResults search={library} shown={pages * PAGE} onMore={() => setMore({ query, pages: pages + 1 })} /> : <KnownParts />}
-        {!query.trim() && <p className="note library-note">Cherche aussi parmi plus de 2&nbsp;300 composants&nbsp;: HC-SR04, relais, gyroscope…</p>}
         <ImportButton />
         <button type="button" className="new-module" data-glide="module" onClick={() => useEditor.setState({ moduleDialog: true })}><Icon name="plus" size={16} /> Nouveau module</button>
       </div>

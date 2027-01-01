@@ -48,6 +48,10 @@
 @starting-style { .tile-wait, .tile-wait:nth-child(n + 4) { opacity: 0; } }
 
 /* --------------------------------------------------------------------------------------------- boxes over the sheet */
+/* It comes softly, once the last part has gone or the other view has left, and is out of the way at once. */
+.empty-sheet { transition: opacity 260ms ease-out 260ms; }
+:root[data-motion='reduced'] .empty-sheet { transition: opacity var(--fade); }
+@starting-style { .empty-sheet { opacity: 0; } }
 .quick-add { transform-origin: var(--from, 0 0); transition: scale var(--quick), opacity var(--fade); }
 .quick-add.closing { scale: 0.7; opacity: 0; transition: scale var(--leave), opacity var(--leave); }
 .quick-add ul { position: relative; isolation: isolate; }

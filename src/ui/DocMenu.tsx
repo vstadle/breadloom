@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { emptyDoc } from '../core/doc.ts'
 import type { Id, SchematicDoc } from '../core/types.ts'
-import { plantGptNode } from '../examples/plantgpt.ts'
 import { LEAVES, useLeaving, useLeavingOne } from '../motion/lists.ts'
 import { useEditor } from '../store/editor.ts'
 import { deleteDoc, listDocs, openBackup, openDoc, restoreDoc, saveDoc, type SavedDoc, type StoredDoc } from '../store/storage.ts'
@@ -9,9 +8,7 @@ import { loadDoc } from '../store/view.ts'
 import { DeleteDialog } from './Dialogs.tsx'
 import { Icon } from './Icon.tsx'
 import { growFromButton, useClosingGap } from './menu.ts'
-
-/** Without storage the menu still works: the top bar already says that nothing is saved. */
-const saveCurrent = () => saveDoc(useEditor.getState().doc).catch(() => undefined)
+import { goTo, openExample, saveCurrent } from './otherDoc.ts'
 
 const MAX_BACKUP = 100_000_000
 
@@ -29,11 +26,9 @@ export function DocMenu() {
   const menu = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
   const current = useEditor((s) => s.doc.id)
-  const open = (action: () => void | Promise<unknown>) => async () => {
+  const open = (action: () => void | Promise<unknown>) => () => {
     menu.current?.hidePopover()
-    await saveCurrent() // the current schematic first: its last change may not be stored yet
-    await action()
-    await saveCurrent()
+    return goTo(action)
   }
 
   // A deletion can be undone as long as the page is open, the last one first.
@@ -110,11 +105,11 @@ export function DocMenu() {
   }
   return (
     <>
-      <button type="button" className="bar-button" popoverTarget="doc-menu" aria-label="Mes schémas"><Icon name="down" size={16} /></button>
+      <button type="button" className="bar-button" popoverTarget="doc-menu" title="Mes schémas : en ouvrir un, en commencer un autre" aria-label="Mes schémas"><Icon name="down" size={16} /></button>
       <div id="doc-menu" className="menu" popover="auto" ref={menu} onBeforeToggle={growFromButton} onToggle={(e) => { if (e.newState === 'open') void refresh(); else setAsked(null) /* closed by the message of TooSmall */ }}>
         <button type="button" className="menu-item" onClick={open(() => loadDoc(emptyDoc('Nouveau schéma')))}><Icon name="plus" size={16} /> Nouveau schéma</button>
         <button type="button" className="menu-item" title="Copie de sécurité faite avec Exporter (.json)" onClick={() => input.current!.click()}><Icon name="open" size={16} /> Ouvrir un fichier…</button>
-        <button type="button" className="menu-item" onClick={open(() => loadDoc(plantGptNode()))}><Icon name="file" size={16} /> Exemple : nœud Plant-GPT</button>
+        <button type="button" className="menu-item" onClick={() => { menu.current?.hidePopover(); void openExample() }}><Icon name="file" size={16} /> Exemple : nœud Plant-GPT</button>
         {docs.length > 0 && <p className="menu-title">Mes schémas</p>}
         <ul className="menu-list docs" ref={list}>
           {listed.map(({ item: d, leaving }) => (

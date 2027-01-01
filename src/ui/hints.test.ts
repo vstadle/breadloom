@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import { hintFor, type HeldWires, type Situation } from './hints.ts'
 
-const REST: Situation = { notice: null, info: null, mode: 'idle', started: false, selected: false, wires: null, keyboard: false, under: '', simulating: false, wiring: false, empty: false }
+const REST: Situation = { notice: null, info: null, mode: 'idle', started: false, selected: false, wires: null, keyboard: false, under: '', simulating: false, wiring: false, empty: false, blank: false }
 const held = (wires: Partial<HeldWires>, more: Partial<Situation> = {}): Partial<Situation> => ({ selected: true, wires: { one: false, whole: false, grouped: false, ...wires }, ...more })
 
 type Table = readonly (readonly [situation: string, Partial<Situation>, sentence: string])[]
 const check = (table: Table) => it.each(table)('%s', (_, situation, sentence) => expect(hintFor({ ...REST, ...situation })).toBe(sentence))
 
+const BLANK = 'Molette : zoomer · Clic droit + glisser : déplacer la vue · ? : tous les raccourcis'
+
 describe('the hint of the schematic', () => check([
   ['at rest', {}, 'Double-clic : ajouter un composant · Glisse depuis une broche : tracer un fil'],
-  ['nothing on the sheet', { empty: true }, 'Double-clique sur la feuille pour ajouter ton premier composant'],
+  ['no component yet', { empty: true }, 'Double-clique sur la feuille pour ajouter ton premier composant'],
+  ['nothing at all', { empty: true, blank: true }, BLANK],
+  ['the first part in hand', { empty: true, blank: true, mode: 'place' }, 'Clique pour poser, ou sur un fil pour insérer en série · R tourner · Maj + clic pour en poser plusieurs · Échap annuler'],
   ['something selected', { selected: true }, 'Glisse pour déplacer, les fils suivent · R tourner · M miroir · Suppr effacer'],
   ['a part in hand', { mode: 'place' }, 'Clique pour poser, ou sur un fil pour insérer en série · R tourner · Maj + clic pour en poser plusieurs · Échap annuler'],
   ['a wire to start', { mode: 'wire' }, 'Clique où le fil commence · Échap annuler'],
@@ -18,7 +22,8 @@ describe('the hint of the schematic', () => check([
 
 describe('the hint of the wiring view', () => check([
   ['at rest', { wiring: true }, 'Glisse d’un trou à un autre : poser un fil · Double-clic : ajouter un composant · V : revenir au schéma'],
-  ['nothing on the sheet', { wiring: true, empty: true }, 'Glisse une breadboard et des composants depuis la gauche, ou double-clique sur la feuille'],
+  ['nothing at all', { wiring: true, empty: true, blank: true }, BLANK],
+  ['a breadboard alone', { wiring: true, empty: true }, 'Glisse une breadboard et des composants depuis la gauche, ou double-clique sur la feuille'],
   ['something selected', { wiring: true, selected: true }, 'Glisse pour déplacer, les fils suivent · R tourner · Suppr effacer'],
   ['a part in hand', { wiring: true, mode: 'place' }, 'Clique pour poser : les pattes dans la même colonne de trous sont reliées · R tourner · Maj + clic pour en poser plusieurs · Échap annuler'],
   ['a wire in hand', { wiring: true, mode: 'wire', started: true }, 'Clique sur un trou ou une broche pour finir · dans le vide pour un coude · double-clic pour ajouter un composant · Échap annuler'],

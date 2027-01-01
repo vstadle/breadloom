@@ -19,6 +19,8 @@ export interface Situation {
   readonly wiring: boolean
   /** There is no component yet. */
   readonly empty: boolean
+  /** There is nothing at all on this sheet: the middle of the sheet says how to begin (EmptySheet). */
+  readonly blank: boolean
 }
 export interface HeldWires {
   readonly one: boolean
@@ -35,6 +37,7 @@ export function hintFor(s: Situation): string {
   if (s.mode === 'idle' && s.wires) return wireHint(s, s.wires)
   if (s.keyboard) return keyboardHint(s)
   if (s.simulating && s.mode === 'idle' && !s.selected) return 'Survole un fil ou un composant pour lire ses valeurs · Clique sur un bouton pour l’actionner · S : arrêter'
+  if (s.blank && s.mode === 'idle') return 'Molette : zoomer · Clic droit + glisser : déplacer la vue · ? : tous les raccourcis'
   if (s.wiring) return wiringHint(s)
   return schematicHint(s)
 }

@@ -11,6 +11,10 @@ export function emptyDoc(name = 'Sans titre'): SchematicDoc {
 
 export const EMPTY_WIRING: Wiring = { parts: {}, boards: {}, wires: {} }
 
+/** Nothing is drawn on a sheet. The other one may still hold something: a breadboard stays when its last part goes. */
+export const isBlank = ({ components, wires, labels, noConnects, wiring }: SchematicDoc, sheet: 'schematic' | 'wiring'): boolean =>
+  (sheet === 'wiring' ? [wiring.parts, wiring.boards, wiring.wires] : [components, wires, labels, noConnects]).every((items) => Object.keys(items).length === 0)
+
 export function nextRef(doc: SchematicDoc, prefix: string): string {
   const used = new Set(Object.values(doc.components).map((c) => c.ref))
   let n = 1
