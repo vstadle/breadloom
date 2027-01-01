@@ -10,6 +10,10 @@ updates:
     groups:
       packages:
         patterns: ['*']
+    # Held back in package.json: the export to PDF leans on how it works inside. To be changed by hand, and looked at.
+    ignore:
+      - dependency-name: svg2pdf.js
+        update-types: ['version-update:semver-minor', 'version-update:semver-major']
   - package-ecosystem: github-actions
     directory: /
     schedule:

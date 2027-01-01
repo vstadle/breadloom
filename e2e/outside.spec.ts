@@ -103,7 +103,8 @@ test('refuses a schematic made to stop the page, and keeps the one on screen', a
   expect(Date.now() - start).toBeLessThan(3000)
 })
 
-test('takes out of a drawing what it doesn’t need, when it comes inside a schematic', async ({ page }) => {
+test('takes out of a drawing what it doesn’t need, when it comes inside a schematic', async ({ page, problems }) => {
+  problems.allow(/inline event handler/) // some versions of Chrome say that the policy of the page has stopped the trap
   await open(page)
   const asked: string[] = []
   await page.route((u) => u.host.endsWith('.test'), (r) => { asked.push(r.request().url()); return r.abort() })
