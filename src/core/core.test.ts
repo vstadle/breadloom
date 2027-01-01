@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { bodyOf, findDef, pinsOf, searchCatalog } from '../catalog/index.ts'
 import { pinsFromText } from '../catalog/module.ts'
-import { plantGptNode } from '../examples/plantgpt.ts'
+import { sensorNode } from '../sensorNode.testing.ts'
 import { groupWires, renameGroup } from '../layers/groups.ts'
 import { addLayer, renameLayer } from '../layers/layers.ts'
 import { deleteFromWiring } from '../wiring/edit.ts'
@@ -125,7 +125,7 @@ describe('normalizeWires', () => {
     expect(n.junctions).toEqual([P(10, 0)])
   })
   it('is stable', () => {
-    const doc = plantGptNode()
+    const doc = sensorNode()
     expect(normalizeWires(doc)).toBe(doc)
   })
   it('drops wires without length', () => {
@@ -195,7 +195,7 @@ describe('gestures', () => {
     ])
   })
   it('redraws no other wire for a part in series, unless it is in the way', () => {
-    const doc = plantGptNode()
+    const doc = sensorNode()
     let drops = 0
     for (const w of Object.values(doc.wires)) {
       w.points.slice(1).forEach((b, i) => {
@@ -231,7 +231,7 @@ describe('gestures', () => {
     expect(snapped.pos.x).toBe(0)
   })
   it('keeps the connections when a part moves, turns or is mirrored', () => {
-    const doc = plantGptNode()
+    const doc = sensorNode()
     const before = netText(doc)
     for (const c of Object.values(doc.components)) {
       const sel = new Set([c.id])
@@ -257,7 +257,7 @@ describe('gestures', () => {
     expect(moveSelection(s.doc, sel, P(4, 4)).labels).toEqual(Object.fromEntries(Object.values(s.doc.labels).map((l) => [l.id, { ...l, pos: P(l.pos.x + 4, l.pos.y + 4) }])))
   })
   it('comes back to the same nets after a move and its opposite', () => {
-    const doc = plantGptNode()
+    const doc = sensorNode()
     const all = new Set(Object.values(doc.components).slice(0, 4).map((c) => c.id))
     const there = settle(moveSelection(doc, all, P(-8, 10)), all)
     expect(netText(settle(moveSelection(there, all, P(8, -10)), all))).toEqual(netText(doc))
@@ -265,7 +265,7 @@ describe('gestures', () => {
   it.each([1, 2, 3])('never connects or disconnects anything in silence when wired parts move (series %i)', (series) => {
     let seed = 7919 * series
     const random = (n: number) => (seed = (seed * 16807) % 2147483647) % n
-    let start = plantGptNode()
+    let start = sensorNode()
     let from = pinsOf(start, Object.values(start.components).at(-1)!)[0]!.pos
     for (let k = 0; k < 10; k++) { // ten more kinds in each series, wired one to the next below the example
       const added = addPart(start, { kind: KINDS[(10 * series + k) % KINDS.length]!, value: '', pos: P(100 * (k % 5) - 200, 130 + 120 * Math.floor(k / 5)) })
@@ -342,7 +342,7 @@ describe('gestures', () => {
     expect(connectToNewPart(s.doc, pin(r, '2'), P(16, 0), { kind: 'led', value: 'rouge' }).blocked).toBe(false)
   })
   it('deletes the wires of a deleted part only', () => {
-    const doc = plantGptNode()
+    const doc = sensorNode()
     const r1 = Object.values(doc.components).find((c) => c.ref === 'R1')!
     const after = deleteSelection(doc, new Set([r1.id]))
     expect(netText(after)).toEqual(netText(doc).filter((t) => !/\bR1\./.test(t)))
@@ -394,7 +394,7 @@ describe('gestures', () => {
 
 describe('a copy', () => {
   it('finds where it would touch nothing', () => {
-    const doc = plantGptNode()
+    const doc = sensorNode()
     for (const c of Object.values(doc.components)) {
       const clip = copySelection(doc, new Set([c.id]))!, isClear = clearOf(doc, clip)
       expect(isClear(P(0, 0)), c.ref).toBe(false)
@@ -454,7 +454,7 @@ describe('any series of commands', () => {
   const random = (seed: number) => (n: number) => (seed = (seed * 48271) % 2147483647) % n
   it.each([1, 2, 3, 4, 5, 6])('leaves a sound schematic, and never joins or cuts anything else (series %i)', (series) => {
     const next = random(series * 7919), pick = <T>(list: readonly T[]): T => list[next(list.length)]!
-    let doc = plantGptNode(), turn = 5 * series
+    let doc = sensorNode(), turn = 5 * series
     const kind = () => DRAWN_KINDS[turn++ % DRAWN_KINDS.length]! // each in its turn: the series together go through them all
     for (let i = 0; i < 40; i++) {
       const pin = (): Point => pick(pinsOf(doc, pick(Object.values(doc.components)))).pos
@@ -480,7 +480,7 @@ describe('any series of commands', () => {
   it.each([1, 2, 3, 4])('deletes a part the same way in both views (series %i)', (series) => {
     const next = random(series * 104729), pick = <T>(list: readonly T[]): T => list[next(list.length)]!
     for (let round = 0; round < 6; round++) {
-      let doc = plantGptNode()
+      let doc = sensorNode()
       // Two more kinds each time, in their turn, among the parts that are wired.
       const more = [0, 1].map((k) => {
         const added = addPart(doc, { kind: KINDS[(11 * series + 2 * round + k) % KINDS.length]!, value: '', pos: P(100 * k - 60, 90) })
@@ -523,13 +523,13 @@ describe('catalog', () => {
   })
 })
 
-describe('Plant-GPT node', () => {
+describe('sensor node', () => {
   it('has the wiring recorded in the project', () => {
-    expect(netText(plantGptNode())).toEqual([
+    expect(netText(sensorNode())).toEqual([
       '#PWR1.1 #PWR2.1 #PWR3.1 #PWR8.1 #PWR9.1 D1.COM RPI1.1 RPI1.17 U2.VCC U3.VDD U4.VCC',
       '#PWR10.1 #PWR4.1 #PWR5.1 #PWR6.1 #PWR7.1 RPI1.14 RPI1.20 RPI1.25 RPI1.30 RPI1.34 RPI1.39 RPI1.6 RPI1.9 U2.GND U3.ADDR U3.GND U4.GND',
       'D1.B RPI1.16', 'D1.G RPI1.15', 'D1.R R1.2', 'R1.1 RPI1.13', 'RPI1.11 U4.DO', 'RPI1.3 U2.SDA U3.SDA', 'RPI1.5 U2.SCL U3.SCL', 'U3.A0 U4.AO',
     ])
   })
-  it('has no loose wire end', () => expect(computeNets(plantGptNode()).openWireEnds).toEqual([]))
+  it('has no loose wire end', () => expect(computeNets(sensorNode()).openWireEnds).toEqual([]))
 })

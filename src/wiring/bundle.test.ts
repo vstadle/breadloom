@@ -9,7 +9,7 @@ import { checkRules } from '../core/rules.testing.ts'
 import type { Id, Jumper, Point, SchematicDoc, Wire } from '../core/types.ts'
 import { normalizeWires } from '../core/wires.ts'
 import { groupSelection, nudge, ungroupSelection } from '../editor/actions.ts'
-import { plantGptNode } from '../examples/plantgpt.ts'
+import { sensorNode } from '../sensorNode.testing.ts'
 import { withGroups } from '../layers/groups.ts'
 import { select, undo, useEditor } from '../store/editor.ts'
 import { loadDoc, showSheet } from '../store/view.ts'
@@ -105,7 +105,7 @@ describe('a bundle on the schematic', () => {
 })
 
 describe('the arrows and the groups', () => {
-  beforeEach(() => loadDoc(plantGptNode()))
+  beforeEach(() => loadDoc(sensorNode()))
   const jumpers = () => state().doc.wiring.wires
   /** Wires of the breadboard that have a vertical part in their middle. */
   const bent = () => Object.values(jumpers()).filter((w) => w.points.length > 3).slice(0, 3).map((w) => w.id)
@@ -163,7 +163,7 @@ describe('the arrows and the groups', () => {
 })
 
 it('keeps the circuit whatever bundle is moved, on the example', () => {
-  loadDoc(plantGptNode())
+  loadDoc(sensorNode())
   const { doc } = state()
   let seed = 7
   const random = (n: number) => { seed = (seed * 16807) % 2147483647; return seed % n }

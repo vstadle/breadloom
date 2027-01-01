@@ -4,7 +4,7 @@ import { emptyDoc } from '../core/doc.ts'
 import { computeNets, drawnNets, pinKey } from '../core/nets.ts'
 import { MAX_TEXT } from '../core/text.ts'
 import type { Id, SchematicDoc } from '../core/types.ts'
-import { plantGptNode } from '../examples/plantgpt.ts'
+import { sensorNode } from '../sensorNode.testing.ts'
 import { commitWiring, NO_ROOM, select, undo, useEditor } from '../store/editor.ts'
 import { loadDoc, showSheet } from '../store/view.ts'
 import { moveInWiring } from '../wiring/edit.ts'
@@ -22,7 +22,7 @@ const circuit = (doc: SchematicDoc = state().doc): string[] =>
 
 describe('moving a part on the breadboard, step by step', () => {
   beforeEach(() => {
-    loadDoc(plantGptNode())
+    loadDoc(sensorNode())
     showSheet('wiring')
   })
 
@@ -152,7 +152,7 @@ describe('a place where the board would join the pins of a part', () => {
 
 describe('copies on the schematic', () => {
   beforeEach(() => {
-    loadDoc(plantGptNode())
+    loadDoc(sensorNode())
     showSheet('schematic')
   })
   /** Pins joined by the wires alone: names connect on purpose. */
@@ -211,7 +211,7 @@ describe('copies on the schematic', () => {
 describe('what is typed or drawn and can’t be done', () => {
   const LONG = 'x'.repeat(MAX_TEXT + 1)
   beforeEach(() => {
-    loadDoc(plantGptNode())
+    loadDoc(sensorNode())
     showSheet('schematic')
   })
 

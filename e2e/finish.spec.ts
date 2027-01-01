@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './test.ts'
-import { clickHere, exportAs, nets, open, ready, rename, saved, screen, showWiring } from './tools.ts'
+import { clickHere, exportAs, nets, open, rename, saved, screen, showWiring, started } from './tools.ts'
 
 async function press(page: Page, ...keys: string[]) {
   for (const k of keys) await page.keyboard.press(k)
@@ -111,7 +111,7 @@ test('has a dark theme that stays, and never reaches the exports', async ({ page
   expect(await background()).toBe('rgb(20, 32, 38)')
   expect(await svg()).toBe(light)
   await page.reload()
-  await ready(page)
+  await started(page)
   expect(await background()).toBe('rgb(20, 32, 38)')
 
   // Back to the choice of the system, which is followed again.

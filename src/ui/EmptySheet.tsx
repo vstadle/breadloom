@@ -1,9 +1,7 @@
 import { isBlank } from '../core/doc.ts'
 import { addHere } from '../editor/actions.ts'
-import { focusSheet } from '../editor/cursor.ts'
 import { useEditor } from '../store/editor.ts'
 import { Icon } from './Icon.tsx'
-import { openExample } from './otherDoc.ts'
 
 /** Two presses closer than this, in milliseconds and in pixels, are a double click for most systems. */
 const SOON = 500, NEAR = 8
@@ -26,9 +24,9 @@ function onlyOnce(first: MouseEvent): void {
 }
 
 /**
- * In the middle of a sheet that holds nothing: the ways to begin. It leaves as soon as one is taken. The pointer goes through
- * it, except on its buttons: a double click on the words is one on the sheet. In the page, it comes before the sheet: the
- * keyboard would make it leave on its way to the buttons.
+ * In the middle of a sheet that holds nothing: how to begin. It leaves as soon as that is done. The pointer goes through it,
+ * except on its button: a double click on the words is one on the sheet. In the page, it comes before the sheet: the
+ * keyboard would make it leave on its way to the button.
  */
 export function EmptySheet() {
   const shown = useEditor((s) => s.mode.type === 'idle' && !s.quickAdd && !s.cursor && isBlank(s.doc, s.sheet))
@@ -37,10 +35,7 @@ export function EmptySheet() {
     <section className="empty-sheet" aria-labelledby="empty-sheet">
       <h2 id="empty-sheet">Ta feuille est vide</h2>
       <p>{wiring ? 'Commence par glisser une breadboard depuis la gauche, ou double-clique n’importe où.' : 'Double-clique n’importe où pour ajouter un composant, ou glisse-le depuis la gauche.'}</p>
-      <div>
-        <button type="button" className="primary" onClick={(e) => { onlyOnce(e.nativeEvent); addHere() }}><Icon name="plus" size={16} /> Ajouter un composant</button>
-        <button type="button" onClick={(e) => { onlyOnce(e.nativeEvent); void openExample().then(focusSheet) }}><Icon name="file" size={16} /> Voir un exemple</button>
-      </div>
+      <button type="button" onClick={(e) => { onlyOnce(e.nativeEvent); addHere() }}><Icon name="plus" size={16} /> Ajouter un composant</button>
     </section>
   )
 }

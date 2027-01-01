@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { Id, SchematicDoc } from '../core/types.ts'
-import { plantGptNode } from '../examples/plantgpt.ts'
+import { sensorNode } from '../sensorNode.testing.ts'
 import { syncViews } from '../wiring/sync.ts'
 import { contentsOf } from './contents.ts'
 import { landed, landingOn, takenWith } from './drop.ts'
 import { groupWires, membersOf } from './groups.ts'
 import { layerOf, NO_LAYER } from './layers.ts'
 
-const start = syncViews(null, plantGptNode(), 'schematic')
+const start = syncViews(null, sensorNode(), 'schematic')
 const layer = (name: string): string => start.layers.find((l) => l.name === name)!.id
 const part = (ref: string): Id => Object.values(start.components).find((c) => c.ref === ref)!.id
 const LED = layer('LED'), SOIL = layer('Humidité du sol')

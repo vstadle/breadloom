@@ -80,7 +80,7 @@ Found a flaw? [SECURITY.md](SECURITY.md) says how to report it in private.
 - `src/export/`: PDF, PNG and SVG files. `drawing.tsx` reuses the drawing of the screen, `page.ts` lays out the page and the
   credits, `kicad.ts` writes the KiCad schematic.
 - `src/library/`: search in the parts library, reading of Fritzing parts (`convert.ts`), import of `.fzpz` files.
-- `src/examples/plantgpt.ts`: the example that opens first, a plant sensor node.
+- `src/sensorNode.testing.ts`: a whole circuit that the tests begin with. The application has no example to show.
 
 ## Parts library
 

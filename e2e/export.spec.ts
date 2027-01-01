@@ -39,17 +39,17 @@ test('gives both views back from a backup file', async ({ page }) => {
   await saved(page)
   const before = await docOf(page)
   const file = await exportAs(page, 'Fichier .json')
-  expect(file.name).toBe('Nœud Plant-GPT.json')
+  expect(file.name).toBe('Nœud capteur.json')
 
   // The same schematic is already here: it opens again, without a second copy.
   await openFile(page, file.name, file.data)
-  await expect(page.locator('.hint-bar')).toContainText('Ouvert : Nœud Plant-GPT')
+  await expect(page.locator('.hint-bar')).toContainText('Ouvert : Nœud capteur')
   expect(await docOf(page)).toEqual(before)
 
   // It changed since: the file opens as a copy, and the changed one stays in the list.
   await rename(page, 'Changé depuis')
   await openFile(page, file.name, file.data)
-  await expect(page.getByLabel('Nom du schéma')).toHaveValue('Nœud Plant-GPT (copie)')
+  await expect(page.getByLabel('Nom du schéma')).toHaveValue('Nœud capteur (copie)')
   const copy = await docOf(page)
   expect(copy.id).not.toBe(before.id)
   expect({ ...copy, id: before.id, name: before.name }).toEqual(before)
@@ -71,7 +71,7 @@ test('opens a backup in a browser that never saw it', async ({ page, browser, pr
   expect(await docOf(other)).toEqual(await docOf(page))
   await saved(other)
   await other.reload()
-  await expect(other.getByLabel('Nom du schéma')).toHaveValue('Nœud Plant-GPT')
+  await expect(other.getByLabel('Nom du schéma')).toHaveValue('Nœud capteur')
   await context.close()
 })
 
@@ -89,7 +89,7 @@ test('refuses a file that is not a schematic and keeps the current one', async (
 test('exports an SVG that needs nothing else', async ({ page }) => {
   await open(page)
   const schematic = await exportAs(page, 'Image SVG')
-  expect(schematic.name).toBe('Nœud Plant-GPT - schéma.svg')
+  expect(schematic.name).toBe('Nœud capteur - schéma.svg')
   const text = schematic.data.toString()
   for (const word of ['GPIO2 SDA', '220 Ω', 'SOL_DO', '#00795c', 'font/woff2']) expect(text).toContain(word)
   await showWiring(page)
@@ -147,9 +147,9 @@ test('gives the schematic to KiCad, from either view', async ({ page }) => {
   await open(page)
   await showWiring(page)
   const file = await exportAs(page, 'Schéma KiCad')
-  expect(file.name).toBe('Nœud Plant-GPT.kicad_sch')
+  expect(file.name).toBe('Nœud capteur.kicad_sch')
   const text = file.data.toString()
   expect(text).toMatch(/^\(kicad_sch \(version 20231120\)/)
-  for (const part of ['"RPI1"', '"BMP280 (0x76)"', '"220 Ω"', '(global_label "LED_R"', '(title "Nœud Plant-GPT")']) expect(text).toContain(part)
+  for (const part of ['"RPI1"', '"BMP280 (0x76)"', '"220 Ω"', '(global_label "LED_R"', '(title "Nœud capteur")']) expect(text).toContain(part)
   await expect(page.locator('.hint-bar')).toContainText('KiCad 8')
 })

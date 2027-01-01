@@ -1,16 +1,16 @@
-import { pinsOf } from '../catalog/index.ts'
-import { addPart, connect, setLabel, updateComponent } from '../core/commands.ts'
-import { emptyDoc } from '../core/doc.ts'
-import type { Id, Point, Rot, SchematicDoc } from '../core/types.ts'
-import { addLayer } from '../layers/layers.ts'
+import { pinsOf } from './catalog/index.ts'
+import { addPart, connect, setLabel, updateComponent } from './core/commands.ts'
+import { emptyDoc } from './core/doc.ts'
+import type { Id, Point, Rot, SchematicDoc } from './core/types.ts'
+import { addLayer } from './layers/layers.ts'
 
 /**
- * Sensor node of the Plant-GPT project, as built. The repo doesn't say which 3V3 and GND pins of the Pi are used: power
- * goes through symbols. The BMP280 is the 6-pin board. Its CSB and SDO pins stay free: the board itself holds CSB high,
- * which chooses I2C, and SDO low, which gives the address 0x76.
+ * A sensor node as one was built, for the tests: a circuit with a bit of everything. Never part of the application. The BMP280
+ * is the 6-pin board. Its CSB and SDO pins stay free: the board itself holds CSB high, which chooses I2C, and SDO low, which
+ * gives the address 0x76.
  */
-export function plantGptNode(): SchematicDoc {
-  let doc: SchematicDoc = emptyDoc('Nœud Plant-GPT')
+export function sensorNode(): SchematicDoc {
+  let doc: SchematicDoc = emptyDoc('Nœud capteur')
   const part = (kind: string, value: string, x: number, y: number, rot: Rot = 0): Id => {
     const r = addPart(doc, { kind, value, pos: { x, y }, rot })
     doc = r.doc

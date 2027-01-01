@@ -7,7 +7,7 @@ import { contains, crosses } from '../core/geometry.ts'
 import { computeNets } from '../core/nets.ts'
 import { checkRules } from '../core/rules.testing.ts'
 import type { Id, Point, SchematicDoc } from '../core/types.ts'
-import { plantGptNode } from '../examples/plantgpt.ts'
+import { sensorNode } from '../sensorNode.testing.ts'
 import { modelsOf } from '../parts/index.ts'
 import { parseDoc } from '../store/schema.ts'
 import { BOARDS, holesOf } from './boards.ts'
@@ -55,7 +55,7 @@ describe('codes printed on the parts', () => {
 
 it('has no words for what is no longer there', () => {
   // The pointer can rest on a part or a breadboard that a key has just deleted.
-  const doc = syncWiring(null, plantGptNode())
+  const doc = syncWiring(null, sensorNode())
   const board = Object.keys(doc.wiring.boards)[0]!, part = Object.keys(doc.wiring.parts)[0]!, jumper = Object.keys(doc.wiring.wires)[0]!
   const { pin, pos } = contactsOf(doc).legs.find((l) => l.component === part)!
   const [hole] = holesOf(doc.wiring.boards[board]!)
@@ -71,14 +71,14 @@ it('has no words for what is no longer there', () => {
 
 describe('from the schematic to the wiring view', () => {
   it('opens a schematic saved before the wiring view existed', () => {
-    const { wiring: _, ...old } = plantGptNode()
+    const { wiring: _, ...old } = sensorNode()
     const opened = parseDoc(JSON.parse(JSON.stringify(old)))!
     expect(sameCircuit(syncWiring(null, opened))).toBe(true)
-    const saved = syncWiring(null, plantGptNode())
+    const saved = syncWiring(null, sensorNode())
     expect(parseDoc(JSON.parse(JSON.stringify(saved)))).toEqual(saved)
   })
-  it('wires the whole Plant-GPT node', () => {
-    const doc = syncWiring(null, plantGptNode())
+  it('wires the whole sensor node', () => {
+    const doc = syncWiring(null, sensorNode())
     expect(sameCircuit(doc)).toBe(true)
     expect(syncWiring(doc, doc)).toBe(doc)
   })
@@ -122,7 +122,7 @@ describe('parts and wires do not hide each other', () => {
     expect(wires.flatMap((w) => [w.points[0]!, w.points.at(-1)!]).filter((p) => contains(coverRect(doc, c, at), p))).toEqual([])
   })
   it('keeps boards wired by their own pins behind the wires, unless asked otherwise', () => {
-    const doc = syncWiring(null, plantGptNode())
+    const doc = syncWiring(null, sensorNode())
     const pi = Object.values(doc.components).find((c) => c.kind === 'rpi')!.id
     expect(isFront(doc, pi)).toBe(false)
     const front = setFront(doc, new Set([pi]), true)
@@ -192,7 +192,7 @@ describe('from the wiring view to the schematic', () => {
     expect(sameCircuit(doc)).toBe(true)
   })
   it('only stretches the wires during a rough move, and leaves every end on its pin', () => {
-    const doc = syncWiring(null, plantGptNode())
+    const doc = syncWiring(null, sensorNode())
     const pi = Object.values(doc.components).find((c) => c.kind === 'rpi')!.id
     const by = { x: -6, y: 4 }
     const rough = moveInWiring(doc, new Set([pi]), by, true), real = moveInWiring(doc, new Set([pi]), by)
@@ -242,7 +242,7 @@ describe('from the wiring view to the schematic', () => {
     expect(sameCircuit(inWiring(doc, (d) => connectPoints(d, leg(d, ids[0]!, '1'), leg(d, ids[1]!, '1'))))).toBe(true)
   })
   it('keeps the circuit when the breadboard is deleted', () => {
-    const doc = syncWiring(null, plantGptNode())
+    const doc = syncWiring(null, sensorNode())
     const before = wired(doc)
     const after = inWiring(doc, (d) => deleteFromWiring(d, new Set(Object.keys(d.wiring.boards))))
     expect(wired(after)).toEqual(before)
@@ -306,7 +306,7 @@ describe('both views always show the same circuit', () => {
       return ['delete', deleteSelection(doc, new Set([pick([...Object.keys(doc.components), ...Object.keys(doc.wires), ...Object.keys(doc.labels)])]))]
     }
 
-    let doc = seed % 3 ? addBoard(emptyDoc(), 'bb400', { x: 0, y: 0 }).doc : syncWiring(null, plantGptNode())
+    let doc = seed % 3 ? addBoard(emptyDoc(), 'bb400', { x: 0, y: 0 }).doc : syncWiring(null, sensorNode())
     for (let step = 0; step < 45; step++) {
       const before = doc
       const side = next() < 0.6 ? 'wiring' : 'schematic'

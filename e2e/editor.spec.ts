@@ -125,22 +125,22 @@ test('deletes a schematic, and brings it back', async ({ page }) => {
   // Nothing goes without a yes: neither by Enter alone, nor by Escape, nor by a click beside the question.
   await openMenu()
   for (const no of [() => page.keyboard.press('Enter'), () => page.keyboard.press('Escape'), () => page.mouse.click(5, 600)]) {
-    await menu.getByRole('button', { name: 'Supprimer Nœud Plant-GPT' }).click()
-    await expect(ask).toContainText('Supprimer « Nœud Plant-GPT » ?')
+    await menu.getByRole('button', { name: 'Supprimer Nœud capteur' }).click()
+    await expect(ask).toContainText('Supprimer « Nœud capteur » ?')
     await expect(ask.getByRole('button', { name: 'Annuler' })).toBeFocused()
     await no()
     await expect(ask).toHaveCount(0)
-    await expect(row('Nœud Plant-GPT')).toHaveCount(1)
+    await expect(row('Nœud capteur')).toHaveCount(1)
   }
 
   // One that isn't open.
-  await remove('Nœud Plant-GPT')
-  await expect(menu).toContainText('« Nœud Plant-GPT » supprimé')
-  await expect(row('Nœud Plant-GPT')).toHaveCount(0)
+  await remove('Nœud capteur')
+  await expect(menu).toContainText('« Nœud capteur » supprimé')
+  await expect(row('Nœud capteur')).toHaveCount(0)
   await expect(name).toHaveValue('Nouveau schéma')
   await expect(undo).toBeFocused()
   await page.keyboard.press('Enter')
-  await expect(row('Nœud Plant-GPT')).toBeFocused()
+  await expect(row('Nœud capteur')).toBeFocused()
   await expect(menu).not.toContainText('supprimé')
   await page.keyboard.press('Escape')
 
@@ -148,7 +148,7 @@ test('deletes a schematic, and brings it back', async ({ page }) => {
   await quickAdd(page, await screen(page, 0, 0), 'res 1k')
   await openMenu()
   await remove('Nouveau schéma')
-  await expect(name).toHaveValue('Nœud Plant-GPT')
+  await expect(name).toHaveValue('Nœud capteur')
   await expect(row('Nouveau schéma')).toHaveCount(1) // the command, not a saved one
   await undo.click()
   await expect(name).toHaveValue('Nouveau schéma')
@@ -156,14 +156,14 @@ test('deletes a schematic, and brings it back', async ({ page }) => {
   await expect(page.locator('.canvas')).toContainText('1 kΩ')
 
   // All of them: an empty sheet is left. They come back one by one, the last one first.
-  await remove('Nœud Plant-GPT')
-  await expect(menu).toContainText('« Nœud Plant-GPT » supprimé')
+  await remove('Nœud capteur')
+  await expect(menu).toContainText('« Nœud capteur » supprimé')
   await remove('Nouveau schéma')
   await expect(menu).toContainText('« Nouveau schéma » supprimé')
   await expect(page.locator('.canvas .component')).toHaveCount(0)
   await undo.click()
   await expect(page.locator('.canvas .component')).toHaveCount(1)
-  await expect(menu).toContainText('« Nœud Plant-GPT » supprimé')
+  await expect(menu).toContainText('« Nœud capteur » supprimé')
 
   // Deleted for good once the page is left.
   await saved(page)
@@ -171,7 +171,7 @@ test('deletes a schematic, and brings it back', async ({ page }) => {
   await expect(page.locator('.canvas .component')).toHaveCount(1)
   await openMenu()
   await expect(menu.getByRole('button', { name: 'Supprimer Nouveau schéma' }).first()).toBeAttached()
-  await expect(menu.getByRole('button', { name: 'Supprimer Nœud Plant-GPT' })).toHaveCount(0)
+  await expect(menu.getByRole('button', { name: 'Supprimer Nœud capteur' })).toHaveCount(0)
   await expect(menu).not.toContainText('supprimé')
 })
 
@@ -190,8 +190,8 @@ test('never puts older work over newer one, with the same schematic in two tabs'
   const menu = page.locator('#doc-menu')
   await page.bringToFront() // the browser slows down a tab that is behind
   await page.getByRole('button', { name: 'Mes schémas' }).click()
-  await menu.getByRole('button', { name: /^Nœud Plant-GPT/ }).click()
-  await expect(page.getByLabel('Nom du schéma')).toHaveValue('Nœud Plant-GPT')
+  await menu.getByRole('button', { name: /^Nœud capteur/ }).click()
+  await expect(page.getByLabel('Nom du schéma')).toHaveValue('Nœud capteur')
   await page.getByRole('button', { name: 'Mes schémas' }).click()
   await menu.locator('li').getByRole('button', { name: /^Nouveau schéma/ }).click()
   await expect(page.locator('.canvas .component')).toHaveCount(2)
@@ -223,7 +223,7 @@ test('creates a module from a list of pins', async ({ page }) => {
   await expect(page.locator('.canvas')).toContainText('SDA')
 })
 
-test('draws the whole Plant-GPT node with the mouse', async ({ page }) => {
+test('draws the whole sensor node with the mouse', async ({ page }) => {
   await open(page, { empty: true })
   for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Réduire' }).click()
   await quickAdd(page, await screen(page, 40, 0), 'raspberry')
@@ -246,5 +246,5 @@ test('draws the whole Plant-GPT node with the mouse', async ({ page }) => {
   expect((await nets(page, true)).filter((n) => !n.includes('R1'))).toEqual(expect.arrayContaining([
     'D1.B U1.16', 'D1.G U1.15', 'U1.11 U4.DO', 'U1.3 U2.SDA U3.SDA', 'U1.5 U2.SCL U3.SCL', 'U3.A0 U4.AO',
   ]))
-  await page.screenshot({ path: 'test-results/plantgpt-drawn.png' })
+  await page.screenshot({ path: 'test-results/node-drawn.png' })
 })

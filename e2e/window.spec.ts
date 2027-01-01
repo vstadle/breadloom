@@ -12,6 +12,8 @@ const bar = (page: Page) => page.evaluate(() => {
   return { names: buttons.map(nameOf), outside: buttons.filter(outside).map(nameOf), name: document.querySelector('.doc-name')!.getBoundingClientRect().width }
 })
 const viewOf = (page: Page) => page.evaluate(() => window.testHook.useEditor.getState().view)
+/** A circuit that the next visit opens. */
+const stored = async (page: Page) => { await open(page); await saved(page) }
 const message = (page: Page) => page.getByRole('heading', { name: 'BreadLoom a besoin d’un plus grand écran' })
 
 test('keeps what can be done with a part in sight, however long its list of pins', async ({ page }) => {
@@ -87,8 +89,9 @@ test('says that the window is too small, and gives everything back with more roo
 })
 
 test('opens in a small window, then shows the whole circuit in a larger one', async ({ page }) => {
+  await stored(page)
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.goto('/')
+  await page.reload()
   await expect(message(page)).toBeVisible({ timeout: 15_000 })
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
 
@@ -99,8 +102,9 @@ test('opens in a small window, then shows the whole circuit in a larger one', as
 })
 
 test('follows a window that is enlarged little by little, until the sheet is used', async ({ page }) => {
+  await stored(page)
   await page.setViewportSize({ width: 500, height: 900 })
-  await page.goto('/')
+  await page.reload()
   await expect(message(page)).toBeVisible({ timeout: 15_000 })
   for (const width of [670, 690, 800, 1000, 1250, 1440]) await page.setViewportSize({ width, height: 900 })
   await expect.poll(async () => (await viewOf(page)).zoom).toBeGreaterThan(0.7)

@@ -4,7 +4,7 @@ import { addPart } from '../core/commands.ts'
 import { key, onPolyline } from '../core/geometry.ts'
 import type { Id, SchematicDoc } from '../core/types.ts'
 import { copy, paste, remove, selectAll } from '../editor/actions.ts'
-import { plantGptNode } from '../examples/plantgpt.ts'
+import { sensorNode } from '../sensorNode.testing.ts'
 import { chooseLayer, commit, currentLayer, redo, seenDoc, select, setLevel, setLevels, setOthers, undo, useEditor } from '../store/editor.ts'
 import { loadDoc, showSheet } from '../store/view.ts'
 import { parseDoc } from '../store/schema.ts'
@@ -16,9 +16,9 @@ import { seenOf } from './seen.ts'
 const idOf = (doc: SchematicDoc, ref: string): Id => Object.values(doc.components).find((c) => c.ref === ref)!.id
 const refs = (doc: SchematicDoc, ids: Iterable<Id>): string[] => [...ids].flatMap((id) => (doc.components[id] && !doc.components[id].ref.startsWith('#') ? doc.components[id].ref : [])).sort()
 
-/** The Plant-GPT node, cut into three layers. The Raspberry Pi has none. */
+/** The sensor node, cut into three layers. The Raspberry Pi has none. */
 function layered(): { doc: SchematicDoc; soil: Id; air: Id; led: Id } {
-  const base = syncViews(null, plantGptNode(), 'schematic')
+  const base = syncViews(null, sensorNode(), 'schematic')
   const bare = base.layers.reduce<SchematicDoc>((d, l) => removeLayer(d, l.id), base)
   const soil = addLayer(bare, [idOf(bare, 'U4'), idOf(bare, 'U3')], 'Sol')
   const air = addLayer(soil.doc, [idOf(bare, 'U2')], 'Air')
@@ -86,7 +86,7 @@ describe('layers', () => {
   it('are saved with the schematic, and absent from older ones', () => {
     const { doc } = layered()
     expect(parseDoc(JSON.parse(JSON.stringify(doc)))).toEqual(doc)
-    const { layers: _, ...old } = JSON.parse(JSON.stringify(syncViews(null, plantGptNode(), 'schematic'))) as SchematicDoc
+    const { layers: _, ...old } = JSON.parse(JSON.stringify(syncViews(null, sensorNode(), 'schematic'))) as SchematicDoc
     expect(parseDoc(old)!.layers).toEqual([])
     expect(parseDoc({ ...doc, layers: [doc.layers[0], doc.layers[0]] })).toBeNull()
   })

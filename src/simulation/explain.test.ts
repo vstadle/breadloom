@@ -3,7 +3,7 @@ import { circuit, withPi } from '../checks/testCircuit.ts'
 import { updateComponent } from '../core/commands.ts'
 import { pinKey } from '../core/nets.ts'
 import type { Id, PropValue, SchematicDoc } from '../core/types.ts'
-import { plantGptNode } from '../examples/plantgpt.ts'
+import { sensorNode } from '../sensorNode.testing.ts'
 import { sameWarning } from './bench.ts'
 import { explain } from './explain.ts'
 import { isClosed } from './models.ts'
@@ -51,7 +51,7 @@ function row(c: Sheet, from: string, to: string, ohms = '220', color = 'rouge') 
 
 describe('one setting away', () => {
   it('knows that the RGB LED of the example lights on Bas', () => {
-    let doc = plantGptNode()
+    let doc = sensorNode()
     const pi = Object.values(doc.components).find((c) => c.kind === 'rpi')!.id
     expect(advice(doc)).toEqual(['27', '22', '23'].map((n, i) => `D1.${'RGB'[i]}: GPIO${n}=low | GPIO${n} est en entrée : il ne commande rien.`))
     doc = updateComponent(doc, pi, { props: { 'pin:13': 'high', 'pin:15': 'low', 'pin:16': 'pulldown' } })

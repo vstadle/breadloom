@@ -42,8 +42,8 @@ test('gives up what was typed with Escape, in every field', async ({ page }) => 
   const name = page.getByLabel('Nom du schéma')
   await name.fill('Oups')
   await page.keyboard.press('Escape')
-  await expect(name).toHaveValue('Nœud Plant-GPT')
-  expect(await state(page)).toMatchObject({ name: 'Nœud Plant-GPT', steps })
+  await expect(name).toHaveValue('Nœud capteur')
+  expect(await state(page)).toMatchObject({ name: 'Nœud capteur', steps })
 
   // Enter still keeps it.
   await name.fill('Serre')
@@ -341,8 +341,8 @@ test('says that a saved schematic can’t be read, instead of doing nothing', as
   // The storage itself gives up.
   await page.evaluate(() => { IDBObjectStore.prototype.get = () => { throw new DOMException('Gone', 'UnknownError') } })
   await page.getByRole('button', { name: 'Mes schémas' }).click()
-  await page.locator('#doc-menu').getByRole('button', { name: /^Nœud Plant-GPT/ }).click()
-  await expect(said).toContainText('« Nœud Plant-GPT » n’a pas pu être ouvert')
+  await page.locator('#doc-menu').getByRole('button', { name: /^Nœud capteur/ }).click()
+  await expect(said).toContainText('« Nœud capteur » n’a pas pu être ouvert')
   await expect(name).toHaveValue('Nouveau schéma')
 })
 

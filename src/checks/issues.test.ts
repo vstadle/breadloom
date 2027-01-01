@@ -4,7 +4,7 @@ import { pinsFromText } from '../catalog/module.ts'
 import { addPart, connect, toggleNoConnect, updateComponent } from '../core/commands.ts'
 import { addModule, emptyDoc } from '../core/doc.ts'
 import type { ModulePin } from '../core/types.ts'
-import { plantGptNode } from '../examples/plantgpt.ts'
+import { sensorNode } from '../sensorNode.testing.ts'
 import { syncViews } from '../wiring/sync.ts'
 import { findIssues, ignoreIssue, restoreIssue } from './issues.ts'
 import { voltsOf } from './circuit.ts'
@@ -16,7 +16,7 @@ it.each([['3V3', 3.3], ['+3V3', 3.3], ['5V', 5], ['+5.0V', 5], ['-12V', -12], ['
 
 describe('the example', () => {
   it('has nothing to report, in both views', () => {
-    expect(findIssues(syncViews(null, plantGptNode(), 'schematic'))).toEqual([])
+    expect(findIssues(syncViews(null, sensorNode(), 'schematic'))).toEqual([])
   })
 })
 

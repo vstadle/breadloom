@@ -4,7 +4,7 @@ import type { Id, ModuleDef, SchematicDoc } from '../core/types.ts'
 import { PartError } from '../library/partError.ts'
 import { withCleanDrawings } from '../library/received.ts'
 import { newId } from '../core/wires.ts'
-import { plantGptNode } from '../examples/plantgpt.ts'
+import { emptyDoc } from '../core/doc.ts'
 import { continueAs, QUIET, useEditor } from './editor.ts'
 import { loadDoc } from './view.ts'
 import { isNewer, parseDoc, parseModule } from './schema.ts'
@@ -54,6 +54,8 @@ function open(): Promise<IDBPDatabase<Schema>> {
 const kept = new Map<Id, { readonly doc: SchematicDoc; readonly savedAt: number }>()
 /** Last state of the schematics that have changed, until it is stored. */
 const waiting = new Map<Id, SchematicDoc>()
+/** False for a sheet that was never stored, like the one of the first visit. */
+export const isStored = (id: Id): boolean => kept.has(id)
 const unsaved = (): SchematicDoc[] => [...waiting.values()].filter((doc) => kept.get(doc.id)?.doc !== doc)
 
 const copyOf = (doc: SchematicDoc): SchematicDoc => ({ ...doc, id: newId('d'), name: `${[...doc.name].slice(0, MAX_TEXT - 10).join('')} (copie)` })
@@ -265,7 +267,7 @@ export const listImports = async (): Promise<ModuleDef[]> =>
 export const saveImport = async (module: ModuleDef): Promise<void> => { await (await open()).put('imports', module) }
 export const deleteImport = async (id: Id): Promise<void> => (await open()).delete('imports', id)
 
-/** Reopens the last schematic, or the example on the first visit and when it can't be opened. */
+/** Reopens the last schematic, or an empty sheet on the first visit and when it can't be opened. */
 async function restore(): Promise<void> {
   const d = await open()
   const [current, sheet, crashed] = await Promise.all([d.get('settings', 'current'), d.get('settings', 'sheet'), d.get('settings', 'crashed')])
@@ -281,7 +283,7 @@ async function restore(): Promise<void> {
     if (await openDoc(current)) return
     notice = useEditor.getState().notice
   }
-  loadDoc(plantGptNode())
+  loadDoc(emptyDoc('Nouveau schéma'))
   useEditor.setState({ notice })
 }
 
@@ -333,7 +335,7 @@ export function startAutosave(onState: (failed: boolean) => void): Promise<void>
     try {
       await restore()
     } catch {
-      loadDoc(plantGptNode())
+      loadDoc(emptyDoc('Nouveau schéma'))
       report(true)
     }
     useEditor.subscribe((s, before) => {

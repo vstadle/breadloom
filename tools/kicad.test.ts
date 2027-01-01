@@ -10,7 +10,7 @@ import { addPart, connect, moveSelection, setLabel, toggleNoConnect, updateCompo
 import { emptyDoc } from '../src/core/doc.ts'
 import { computeNets, pinKey, untiedNets } from '../src/core/nets.ts'
 import type { Point, Rot, SchematicDoc, Wire } from '../src/core/types.ts'
-import { plantGptNode } from '../src/examples/plantgpt.ts'
+import { sensorNode } from '../src/sensorNode.testing.ts'
 import { pinNumbers, referencesOf, toKicad } from '../src/export/kicad.ts'
 
 const run = promisify(execFile)
@@ -96,8 +96,8 @@ describe.skipIf(!installed)('KiCad', () => {
     expect(await kicadNets(doc)).toEqual(ourNets(doc))
   })
 
-  it('finds the connections of the Plant-GPT node, and no mistake in it', async () => {
-    const doc = plantGptNode()
+  it('finds the connections of the sensor node, and no mistake in it', async () => {
+    const doc = sensorNode()
     expect(await kicadNets(doc)).toEqual(ourNets(doc))
     const file = save(doc)
     await run('kicad-cli', ['sch', 'erc', '--severity-error', '--format', 'json', '-o', `${file}.json`, file])

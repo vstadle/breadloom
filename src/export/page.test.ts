@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { addPart } from '../core/commands.ts'
 import { emptyDoc, withModule } from '../core/doc.ts'
 import type { ModuleDef, RealPart, SchematicDoc } from '../core/types.ts'
-import { plantGptNode } from '../examples/plantgpt.ts'
+import { sensorNode } from '../sensorNode.testing.ts'
 import { parseDoc } from '../store/schema.ts'
 import { syncViews } from '../wiring/sync.ts'
 import { creditsOf, fileName, layoutPage, MARGIN, wrap } from './page.ts'
@@ -22,7 +22,7 @@ const CC = 'CC BY-SA 3.0'
 
 describe('file names', () => {
   it('keep accents and drop what file systems refuse', () => {
-    expect(fileName('Nœud Plant-GPT', 'câblage', 'pdf')).toBe('Nœud Plant-GPT - câblage.pdf')
+    expect(fileName('Nœud capteur', 'câblage', 'pdf')).toBe('Nœud capteur - câblage.pdf')
     expect(fileName('a/b\\c: "d" <e>|f?*\n', null, 'json')).toBe('a b c d e f.json')
     expect(fileName('../..', 'schéma', 'png')).toBe('Schéma - schéma.png')
     expect(fileName('x'.repeat(300), null, 'svg')).toHaveLength(104)
@@ -50,7 +50,7 @@ describe('credits', () => {
     expect(line).toContain('(lady ada, Adafruit). Adaptés, sous licence CC BY-SA 3.0')
   })
   it('are not needed for the parts drawn for this project', () => {
-    expect(creditsOf(syncViews(null, plantGptNode(), 'schematic'))).toEqual([])
+    expect(creditsOf(syncViews(null, sensorNode(), 'schematic'))).toEqual([])
   })
 })
 
@@ -88,6 +88,6 @@ describe('A4 page', () => {
 describe('backup file', () => {
   it('gives the same document back', () => {
     const doc = docWith(part('1', 'DHT22', { author: 'ladyada', source: 'Adafruit', license: CC }))
-    for (const d of [doc, syncViews(null, plantGptNode(), 'schematic')]) expect(parseDoc(JSON.parse(JSON.stringify(d, null, 1)))).toEqual(d)
+    for (const d of [doc, syncViews(null, sensorNode(), 'schematic')]) expect(parseDoc(JSON.parse(JSON.stringify(d, null, 1)))).toEqual(d)
   })
 })

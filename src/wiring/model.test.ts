@@ -5,7 +5,7 @@ import { addPart, connect, mirrorSelection, rotateSelection, updateComponent } f
 import { emptyDoc } from '../core/doc.ts'
 import { computeNets, pinKey } from '../core/nets.ts'
 import type { Id, SchematicDoc } from '../core/types.ts'
-import { plantGptNode } from '../examples/plantgpt.ts'
+import { sensorNode } from '../sensorNode.testing.ts'
 import { addBoard, addToWiring, withWiring } from './place.ts'
 import { connectPoints } from './connect.ts'
 import { legsOf } from './footprints.ts'
@@ -26,7 +26,7 @@ const looseEnds = (doc: SchematicDoc): number => {
     !legsAtNode.has(nodeAt(p)) && wires.filter((w) => [w.points[0]!, w.points.at(-1)!].some((q) => nodeAt(q) === nodeAt(p))).length < 2).length
 }
 const example = () => {
-  const doc = syncViews(null, plantGptNode(), 'schematic')
+  const doc = syncViews(null, sensorNode(), 'schematic')
   return { doc, bmp: Object.values(doc.components).find((c) => c.kind === 'bmp280_6')!.id }
 }
 
@@ -64,7 +64,7 @@ describe('the BMP280, sold with 4 or 6 pins', () => {
   it('does so when it is turned or mirrored', () => {
     for (const mirror of [false, true]) {
       for (let turns = 0; turns < 4; turns++) {
-        let doc = syncViews(null, plantGptNode(), 'schematic')
+        let doc = syncViews(null, sensorNode(), 'schematic')
         const id = Object.values(doc.components).find((c) => c.kind === 'bmp280_6')!.id
         const before = doc
         if (mirror) doc = mirrorSelection(doc, new Set([id]))

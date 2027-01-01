@@ -79,7 +79,7 @@ test('offers a way out when the application stops, and doesn’t stop for ever',
   await page.getByRole('button', { name: 'Recharger la page' }).click()
   // It had just been opened: it waits in the menu.
   await expect(page.locator('.hint-bar')).toContainText('« Piège » a arrêté BreadLoom')
-  await expect(name(page)).toHaveValue('Nœud Plant-GPT')
+  await expect(name(page)).toHaveValue('Nouveau schéma')
   await page.getByRole('button', { name: 'Mes schémas' }).click()
   await page.locator('#doc-menu').getByRole('button', { name: /^Piège/ }).click()
   await expect(name(page)).toHaveValue('Piège')

@@ -10,7 +10,7 @@ import { checkRules, KINDS } from '../core/rules.testing.ts'
 import type { Id, Point, SchematicDoc, Wire } from '../core/types.ts'
 import { normalizeWires } from '../core/wires.ts'
 import { duplicate, groupSelection, remove, ungroupSelection } from '../editor/actions.ts'
-import { plantGptNode } from '../examples/plantgpt.ts'
+import { sensorNode } from '../sensorNode.testing.ts'
 import { select, undo, useEditor } from '../store/editor.ts'
 import { loadDoc, showSheet } from '../store/view.ts'
 import { copyInWiring, deleteFromWiring, moveInWiring, rotateInWiring } from '../wiring/edit.ts'
@@ -24,7 +24,7 @@ import { addLayer, around, chosenLayer, moveToLayer, NO_LAYER, removeLayer, type
 import { seenOf } from './seen.ts'
 
 const SHEETS: readonly Sheet[] = ['schematic', 'wiring']
-const example = () => syncViews(null, plantGptNode(), 'schematic')
+const example = () => syncViews(null, sensorNode(), 'schematic')
 const idOf = (doc: SchematicDoc, ref: string): Id => Object.values(doc.components).find((c) => c.ref === ref)!.id
 const pinAt = (doc: SchematicDoc, ref: string, pin: string): Point => pinsOf(doc, doc.components[idOf(doc, ref)]!).find((p) => p.def.id === pin)!.pos
 const wiresOf = (doc: SchematicDoc, sheet: Sheet): Wire[] => Object.values(sheet === 'wiring' ? doc.wiring.wires : doc.wires)

@@ -286,11 +286,8 @@ dialog.question { width: min(420px, calc(100vw - 32px)); }
 .empty-sheet { position: absolute; z-index: 1; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; padding: 24px 24px 72px; text-align: center; pointer-events: none; }
 .empty-sheet h2 { font-size: 20px; font-weight: 600; }
 .empty-sheet p { max-width: 42ch; line-height: 1.45; color: var(--muted); text-wrap: balance; }
-.empty-sheet div { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
-.empty-sheet button { display: flex; align-items: center; gap: 7px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-weight: 500; pointer-events: auto; }
-.empty-sheet button:hover { background: var(--accent-soft); }
-.empty-sheet .primary { border-color: var(--accent); background: var(--accent); color: var(--on-strong); }
-.empty-sheet .primary:hover { background: color-mix(in srgb, var(--ink) 18%, var(--accent)); }
+.empty-sheet button { display: flex; align-items: center; gap: 7px; margin-top: 8px; padding: 9px 14px; border: 0; border-radius: 8px; background: var(--accent); font-weight: 500; color: var(--on-strong); pointer-events: auto; }
+.empty-sheet button:hover { background: color-mix(in srgb, var(--ink) 18%, var(--accent)); }
 @media (width < 800px) and (height < 540px) { .empty-sheet p { display: none; } } /* no room for the words over the hint */
 
 /* Layers. The panel keeps its height whatever is open in it: no row moves away from the pointer. */

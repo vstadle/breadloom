@@ -24,9 +24,16 @@ export async function showWiring(page: Page) {
   await page.getByRole('button', { name: 'Câblage', exact: true }).click()
   await expect(page.locator('.canvas.wiring')).toBeVisible()
 }
-/** Opens the application on the example, or on an empty sheet. */
+/** Waits for the application, whatever it opens: the sheet of a first visit is empty. */
+export async function started(page: Page) {
+  await page.locator('.canvas .component, .canvas .part, .empty-sheet').first().waitFor({ timeout: 15_000 })
+  await page.waitForFunction(() => 'testHook' in window)
+}
+/** Opens the application on a circuit, the sensor node, or on an empty sheet beside it. */
 export async function open(page: Page, { empty = false, view = 'schematic' }: { empty?: boolean; view?: View } = {}) {
   await page.goto('/')
+  await started(page)
+  if (await page.locator('.empty-sheet').count()) await page.evaluate(() => window.testHook.openNode())
   await ready(page)
   if (empty) await newSheet(page)
   if (view === 'wiring') await showWiring(page)

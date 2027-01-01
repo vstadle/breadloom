@@ -1,5 +1,5 @@
 import { expect, test } from './test.ts'
-import { open, ready } from './tools.ts'
+import { open, started } from './tools.ts'
 
 /** Headers, and pages for what doesn't exist, are the work of the host. `pnpm preview` answers like it: see vite.config.ts. */
 const built = Boolean(process.env.CI || process.env.BUILT)
@@ -18,7 +18,7 @@ test.describe('as the host answers', () => {
     await expect(page.getByRole('heading', { name: 'Cette page n’est reliée à rien' })).toBeVisible()
     expect(await page.evaluate(() => document.fonts.ready.then(() => document.fonts.check('600 26px Barlow')))).toBe(true)
     await page.getByRole('link', { name: 'Ouvrir BreadLoom' }).click()
-    await ready(page)
+    await started(page)
   })
 
   test('sends the rules of the page before the page itself', async ({ page }) => {
@@ -67,6 +67,6 @@ test('says so when the application doesn’t start', async ({ page, problems }) 
   await expect(page.getByRole('alert')).toContainText('BreadLoom n’a pas pu démarrer')
   await page.unroute(/\/(assets\/index-[^/]*\.js|src\/main\.tsx)/)
   await page.getByRole('link', { name: 'Recharger la page' }).click()
-  await ready(page)
+  await started(page)
   await expect(page.getByText('BreadLoom n’a pas pu démarrer')).toBeHidden()
 })

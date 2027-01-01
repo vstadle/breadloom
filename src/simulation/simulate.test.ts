@@ -4,7 +4,7 @@ import { addPart, connect, updateComponent } from '../core/commands.ts'
 import { addModule } from '../core/doc.ts'
 import { computeNets, pinKey } from '../core/nets.ts'
 import type { PropValue, SchematicDoc } from '../core/types.ts'
-import { plantGptNode } from '../examples/plantgpt.ts'
+import { sensorNode } from '../sensorNode.testing.ts'
 import { ignoreIssue } from '../checks/issues.ts'
 import { pinsOf } from '../catalog/index.ts'
 import { pinsFromText } from '../catalog/module.ts'
@@ -109,8 +109,8 @@ describe('basic circuits', () => {
 })
 
 describe('GPIO', () => {
-  it('lights the Plant-GPT LED when its pins are low, without any warning', () => {
-    let doc: SchematicDoc = plantGptNode()
+  it('lights the LED of the sensor node when its pins are low, without any warning', () => {
+    let doc: SchematicDoc = sensorNode()
     const pi = Object.values(doc.components).find((c) => c.kind === 'rpi')!.id
     const led = Object.values(doc.components).find((c) => c.kind === 'led_rgb_ca')!.id
     expect(simulate(doc).gpios.map((g) => g.name)).toEqual(['GPIO27', 'GPIO22', 'GPIO23'])

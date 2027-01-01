@@ -5,7 +5,7 @@ import { dropEmptyGroups, groupWires } from '../layers/groups.ts'
 import { emptyDoc } from '../core/doc.ts'
 import { checkRules } from '../core/rules.testing.ts'
 import type { Id, Point, SchematicDoc } from '../core/types.ts'
-import { plantGptNode } from '../examples/plantgpt.ts'
+import { sensorNode } from '../sensorNode.testing.ts'
 import { select, useEditor } from '../store/editor.ts'
 import { loadDoc, showSheet } from '../store/view.ts'
 import { boardRect } from './boards.ts'
@@ -124,7 +124,7 @@ describe('copies on a breadboard', () => {
     }
   })
   it('find a place when everything is copied, breadboards included', () => {
-    const doc = syncViews(null, plantGptNode(), 'schematic')
+    const doc = syncViews(null, sensorNode(), 'schematic')
     const all = [...Object.keys(doc.wiring.parts), ...Object.keys(doc.wiring.boards)]
     const old = Object.values(doc.wiring.wires)
     for (const by of [{ x: 0, y: 0 }, { x: 10, y: 6 }, { x: 0, y: 200 }]) {

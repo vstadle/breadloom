@@ -1,6 +1,6 @@
 import { deflateRawSync } from 'node:zlib'
 import { expect, test, type Page } from './test.ts'
-import { docOf, exportAs, open, openFile, ready, rename, saved, setState, showWiring } from './tools.ts'
+import { docOf, exportAs, open, openFile, ready, rename, saved, setState, showWiring, started } from './tools.ts'
 
 test.setTimeout(40_000)
 
@@ -145,9 +145,9 @@ test('gets out of a schematic that has frozen the page', async ({ page }) => {
   await page.waitForTimeout(3200)
   await mark(60_000)
   await page.reload()
-  await ready(page)
+  await started(page)
   await expect(hint(page)).toContainText('« Gelé » a arrêté BreadLoom en s’ouvrant')
-  await expect(page.getByLabel('Nom du schéma')).toHaveValue('Nœud Plant-GPT')
+  await expect(page.getByLabel('Nom du schéma')).toHaveValue('Nouveau schéma')
   await page.getByRole('button', { name: 'Mes schémas' }).click()
   await page.locator('#doc-menu').getByRole('button', { name: /^Gelé/ }).click()
   await expect(page.getByLabel('Nom du schéma')).toHaveValue('Gelé')

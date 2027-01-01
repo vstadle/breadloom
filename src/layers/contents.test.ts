@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { Id, SchematicDoc } from '../core/types.ts'
-import { plantGptNode } from '../examples/plantgpt.ts'
+import { sensorNode } from '../sensorNode.testing.ts'
 import { contactsOf } from '../wiring/nets.ts'
 import { syncViews, type Sheet } from '../wiring/sync.ts'
 import { contentsOf, type LayerContent } from './contents.ts'
 import { groupWires } from './groups.ts'
 import { layerIds, moveToLayer, NO_LAYER, removeLayer } from './layers.ts'
 
-const start = syncViews(null, plantGptNode(), 'schematic')
+const start = syncViews(null, sensorNode(), 'schematic')
 const layer = (doc: SchematicDoc, name: string): Id => doc.layers.find((l) => l.name === name)!.id
 const refs = (doc: SchematicDoc, ids: readonly Id[]) => ids.map((id) => doc.components[id]!.ref).sort()
 const listed = (c: LayerContent): Id[] => [...c.wires, ...c.groups.flatMap((g) => g.wires)]

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './test.ts'
-import { drag, open, ready, stepsOf, type Spot } from './tools.ts'
+import { drag, open, started, stepsOf, type Spot } from './tools.ts'
 
 /** The other files check what the application does, with motion reduced. This one checks that motion never gets in the way. */
 test.use({ motion: true, warnings: true })
@@ -211,7 +211,7 @@ test('can be turned off, for good', async ({ page }) => {
   await page.keyboard.press('v')
   expect(await page.evaluate(() => document.querySelectorAll('.passage, .canvas .passing > *').length)).toBe(0)
   await page.reload()
-  await page.locator('.canvas .part, .canvas .component').first().waitFor()
+  await started(page)
   expect(await page.evaluate(() => document.documentElement.dataset.motion)).toBe('reduced')
 })
 
@@ -223,7 +223,7 @@ test('keeps the choice that was made, whatever the system says later', async ({ 
   await page.getByRole('switch', { name: 'Animations' }).click()
   await page.emulateMedia({ reducedMotion: 'reduce' }) // the system comes to agree with the choice, then changes back
   await page.reload()
-  await ready(page)
+  await started(page)
   expect(await motion()).toBe('reduced')
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.waitForTimeout(100) // time for a change that must not happen
@@ -231,7 +231,7 @@ test('keeps the choice that was made, whatever the system says later', async ({ 
   // Without a choice, it follows the system.
   await page.evaluate(() => localStorage.removeItem('motion'))
   await page.reload()
-  await ready(page)
+  await started(page)
   expect(await motion()).toBe('full')
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect.poll(motion).toBe('reduced')

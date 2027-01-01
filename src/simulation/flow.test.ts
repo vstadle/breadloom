@@ -5,7 +5,7 @@ import { emptyDoc } from '../core/doc.ts'
 import { key } from '../core/geometry.ts'
 import { pinKey, tiedPins, UnionFind } from '../core/nets.ts'
 import type { Id, PropValue, Point, SchematicDoc } from '../core/types.ts'
-import { plantGptNode } from '../examples/plantgpt.ts'
+import { sensorNode } from '../sensorNode.testing.ts'
 import { LEAST, paceOf } from './charges.ts'
 import { addBoard } from '../wiring/place.ts'
 import { connectPoints } from '../wiring/connect.ts'
@@ -125,7 +125,7 @@ describe('the current in the wires', () => {
   })
 
   it('goes through the example color by color, in both views', () => {
-    const doc = syncViews(null, plantGptNode(), 'schematic')
+    const doc = syncViews(null, sensorNode(), 'schematic')
     const pi = Object.values(doc.components).find((c) => c.kind === 'rpi')!, led = Object.values(doc.components).find((c) => c.ref === 'D1')!
     const lit = (props: Record<string, PropValue>) => {
       const set = updateComponent(doc, pi.id, { props })

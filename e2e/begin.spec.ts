@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './test.ts'
-import { docOf, newSheet, open, ready, saved, select, showWiring } from './tools.ts'
+import { docOf, newSheet, open, ready, saved, select, showWiring, started } from './tools.ts'
 
 const guide = (page: Page) => page.getByRole('region', { name: 'Ta feuille est vide' })
 const search = (page: Page) => page.getByRole('combobox', { name: 'Ajouter un composant' })
@@ -44,7 +44,7 @@ test('shows how to begin on an empty sheet, and leaves as soon as it is used', a
 test('leads to a breadboard in the wiring view, where a part dragged over the words is put down', async ({ page }) => {
   await open(page, { empty: true, view: 'wiring' })
   await expect(guide(page)).toContainText('breadboard')
-  const words = (await guide(page).getByRole('button', { name: 'Voir un exemple' }).boundingBox())!
+  const words = (await guide(page).getByRole('button', { name: 'Ajouter un composant' }).boundingBox())!
   await page.getByRole('button', { name: 'Breadboard', exact: true }).hover()
   await page.mouse.down()
   await page.mouse.move(words.x + 10, words.y + 10, { steps: 6 })
@@ -56,41 +56,39 @@ test('leads to a breadboard in the wiring view, where a part dragged over the wo
   await expect(guide(page)).toBeVisible()
 })
 
-test('opens the example from an empty sheet, and keeps the sheet', async ({ page }) => {
-  await open(page, { empty: true })
-  await saved(page)
-  await guide(page).getByRole('button', { name: 'Voir un exemple' }).click()
-  await ready(page)
-  await expect(page.getByLabel('Nom du schéma')).toHaveValue('Nœud Plant-GPT')
-  await expect(guide(page)).toHaveCount(0)
+test('opens on an empty sheet the first time, with no example anywhere', async ({ page }) => {
+  await page.goto('/')
+  await started(page)
+  await expect(guide(page)).toBeVisible()
+  await expect(page.getByLabel('Nom du schéma')).toHaveValue('Nouveau schéma')
+  for (const view of ['Câblage', 'Schéma']) {
+    await page.getByRole('button', { name: view, exact: true }).click()
+    await expect(guide(page)).toBeVisible()
+    await expect(page.locator('.canvas .component, .canvas .part, .canvas .board')).toHaveCount(0)
+  }
+  await page.getByRole('button', { name: 'Mes schémas' }).click()
+  await expect(page.locator('#doc-menu')).not.toContainText(/exemple/i)
+  await expect(page.locator('#doc-menu .docs li')).toHaveCount(0)
+
+  // That sheet, left as it was, is not kept beside the next one.
+  await page.getByRole('button', { name: 'Nouveau schéma' }).first().click()
+  await expect(page.locator('#doc-menu')).toBeHidden()
   await saved(page)
   await page.getByRole('button', { name: 'Mes schémas' }).click()
-  await expect(page.locator('#doc-menu').getByRole('button', { name: /^Nouveau schéma .*\d/ })).toBeVisible()
+  await expect(page.locator('#doc-menu .docs li')).toHaveCount(1)
 })
 
 // In the small window the search box opens under the pointer, in the large one beside it.
 for (const [width, height] of [[900, 600], [1440, 900]] as const) test(`takes a double click on a button for one, in a window of ${width} by ${height}`, async ({ page }) => {
   await page.setViewportSize({ width, height })
   await open(page, { empty: true })
-  const twice = async (name: string) => {
-    const at = (await guide(page).getByRole('button', { name }).boundingBox())!
-    await page.mouse.dblclick(at.x + at.width / 2, at.y + at.height / 2, { delay: 40 })
-  }
-  await twice('Ajouter un composant')
+  const at = (await guide(page).getByRole('button', { name: 'Ajouter un composant' }).boundingBox())!
+  await page.mouse.dblclick(at.x + at.width / 2, at.y + at.height / 2, { delay: 40 })
   await expect(search(page)).toBeFocused()
   expect(Object.keys((await docOf(page)).components)).toEqual([])
   await page.keyboard.type('res 1k')
   await page.getByRole('option', { name: /Résistance/ }).first().click() // a click of its own counts
   await expect(page.locator('.canvas .component')).toHaveCount(1)
-
-  await newSheet(page)
-  await twice('Voir un exemple')
-  await ready(page)
-  await page.waitForTimeout(400) // the box would be there
-  await expect(search(page)).toHaveCount(0)
-  await saved(page)
-  await page.getByRole('button', { name: 'Mes schémas' }).click()
-  await expect(page.locator('#doc-menu .docs').getByText('Nœud Plant-GPT')).toHaveCount(2) // with the one of the first visit
 })
 
 test('can be used without the mouse', async ({ page }) => {
@@ -98,11 +96,8 @@ test('can be used without the mouse', async ({ page }) => {
   await page.getByRole('button', { name: 'Nouveau module' }).focus()
   await page.keyboard.press('Tab')
   await expect(guide(page).getByRole('button', { name: 'Ajouter un composant' })).toBeFocused()
-  await page.keyboard.press('Tab')
-  await expect(guide(page).getByRole('button', { name: 'Voir un exemple' })).toBeFocused()
   await page.keyboard.press('Enter')
-  await ready(page)
-  await expect(page.locator('.canvas').first()).toBeFocused()
+  await expect(search(page)).toBeFocused()
 })
 
 test('says nothing of an empty sheet while the last schematic is being read', async ({ page }) => {
@@ -111,6 +106,7 @@ test('says nothing of an empty sheet while the last schematic is being read', as
     new MutationObserver(() => { if (document.querySelector('.empty-sheet')) (window as unknown as { guides: number }).guides++ }).observe(document, { childList: true, subtree: true })
   })
   await open(page)
+  await saved(page) // or there is no last schematic
   await page.reload()
   await ready(page)
   expect(await page.evaluate(() => (window as unknown as { guides: number }).guides)).toBe(0)
