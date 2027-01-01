@@ -111,7 +111,7 @@ export function DocMenu() {
   return (
     <>
       <button type="button" className="bar-button" popoverTarget="doc-menu" aria-label="Mes schémas"><Icon name="down" size={16} /></button>
-      <div id="doc-menu" className="menu" popover="auto" ref={menu} onBeforeToggle={growFromButton} onToggle={(e) => { if (e.newState === 'open') void refresh() }}>
+      <div id="doc-menu" className="menu" popover="auto" ref={menu} onBeforeToggle={growFromButton} onToggle={(e) => { if (e.newState === 'open') void refresh(); else setAsked(null) /* closed by the message of TooSmall */ }}>
         <button type="button" className="menu-item" onClick={open(() => loadDoc(emptyDoc('Nouveau schéma')))}><Icon name="plus" size={16} /> Nouveau schéma</button>
         <button type="button" className="menu-item" title="Copie de sécurité faite avec Exporter (.json)" onClick={() => input.current!.click()}><Icon name="open" size={16} /> Ouvrir un fichier…</button>
         <button type="button" className="menu-item" onClick={open(() => loadDoc(plantGptNode()))}><Icon name="file" size={16} /> Exemple : nœud Plant-GPT</button>

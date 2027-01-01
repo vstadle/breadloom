@@ -84,7 +84,7 @@ export function ExportMenu() {
   }
   return (
     <>
-      <button type="button" className={`bar-button text${busy ? ' working' : ''}`} popoverTarget="export-menu" disabled={busy}><Icon key={done ? 'done' : 'idle'} name={done ? 'check' : 'export'} size={17} /> Exporter</button>
+      <button type="button" className={`bar-button text${busy ? ' working' : ''}`} popoverTarget="export-menu" disabled={busy} title="Exporter : PDF, image, KiCad ou copie de sécurité"><Icon key={done ? 'done' : 'idle'} name={done ? 'check' : 'export'} size={17} /><span className="long">Exporter</span></button>
       <div id="export-menu" className="menu right" popover="auto" ref={menu} onBeforeToggle={growFromButton}>
         <p className="menu-title">{wiring ? 'Vue Câblage' : 'Vue Schéma'}</p>
         {empty && <p className="empty indent">Cette vue est vide.</p>}

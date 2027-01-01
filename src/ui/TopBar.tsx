@@ -29,7 +29,10 @@ function Zoom() {
 /** The time after a change when it is stored, in milliseconds: see startAutosave. */
 const STORED = 300
 
-/** Says that everything is kept, and breathes once when it has just been. */
+/**
+ * Says that everything is kept, and breathes once when it has just been. Anywhere in the bar, what is `long` leaves the screen
+ * when room is short, and is still read out: see styles.css.
+ */
 function Saved({ failed }: { failed: boolean }) {
   const doc = useEditor((s) => s.doc)
   const words = useRef<HTMLSpanElement>(null)
@@ -43,8 +46,8 @@ function Saved({ failed }: { failed: boolean }) {
     return () => clearTimeout(timer)
   }, [doc, failed])
   return (
-    <span className={`saved${failed ? ' failed' : ''}`} role="status" ref={words}>
-      {failed ? 'Sauvegarde impossible dans ce navigateur' : 'Enregistré dans ce navigateur'}
+    <span className={`saved${failed ? ' failed' : ''}`} role="status" ref={words} title={failed ? 'Sauvegarde impossible dans ce navigateur' : undefined}>
+      {failed && <Icon name="alert" size={16} />}{failed ? 'Sauvegarde impossible' : 'Enregistré'}<span className="long"> dans ce navigateur</span>
     </span>
   )
 }
@@ -86,8 +89,8 @@ export function TopBar({ storageFailed }: { storageFailed: boolean }) {
       <DocMenu />
       <Saved failed={storageFailed} />
       <div className="sheets" role="group" aria-label="Vue">
-        <button type="button" aria-pressed={sheet === 'schematic'} onClick={() => showSheet('schematic')} title="Symboles normalisés (V pour changer de vue)"><Icon name="symbol" size={17} /> Schéma</button>
-        <button type="button" aria-pressed={sheet === 'wiring'} onClick={() => showSheet('wiring')} title="Vrais composants sur breadboard (V pour changer de vue)"><Icon name="breadboard" size={17} /> Câblage</button>
+        <button type="button" aria-pressed={sheet === 'schematic'} onClick={() => showSheet('schematic')} title="Schéma : symboles normalisés (V pour changer de vue)"><Icon name="symbol" size={17} /><span className="long">Schéma</span></button>
+        <button type="button" aria-pressed={sheet === 'wiring'} onClick={() => showSheet('wiring')} title="Câblage : vrais composants sur breadboard (V pour changer de vue)"><Icon name="breadboard" size={17} /><span className="long">Câblage</span></button>
       </div>
       <span className="grow" />
       <button ref={undoButton} type="button" className="bar-button" onClick={undo} disabled={!canUndo} title="Annuler (Ctrl + Z)" aria-label="Annuler"><Icon name="undo" /></button>
@@ -98,8 +101,8 @@ export function TopBar({ storageFailed }: { storageFailed: boolean }) {
       <button type="button" className="bar-button" onClick={() => zoomCenter(1.25)} title="Agrandir" aria-label="Agrandir"><Icon name="plus" /></button>
       <button type="button" className="bar-button" onClick={fit} title="Tout voir (F)" aria-label="Tout voir"><Icon name="fit" /></button>
       <span className="bar-gap" />
-      <button type="button" className={`bar-button text${simulating ? ' simulating' : ''}`} onClick={toggleSimulation} title="Tensions, courants et LED allumées (S)">
-        <Icon name={simulating ? 'stop' : 'play'} size={17} /> {simulating ? 'Arrêter' : 'Simuler'}
+      <button type="button" className={`bar-button text${simulating ? ' simulating' : ''}`} onClick={toggleSimulation} title={simulating ? 'Arrêter la simulation (S)' : 'Simuler : tensions, courants et LED allumées (S)'}>
+        <Icon name={simulating ? 'stop' : 'play'} size={17} /><span className="long">{simulating ? 'Arrêter' : 'Simuler'}</span>
       </button>
       <IssueMenu />
       <ExportMenu />

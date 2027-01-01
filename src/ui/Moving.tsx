@@ -71,7 +71,8 @@ function turn(el: Element, from: Keyframe, delay: number): void {
 
 /**
  * Content that is replaced by another in the same box: what is new slides in from the side, block after block, and the rows
- * of its lists right behind. What stays the same doesn't move. `what` names the content, `side` the way it comes from.
+ * of its lists right behind. The buttons too come one by one: their bar stays still, since it hides what is under it. What
+ * stays the same doesn't move. `what` names the content, `side` the way it comes from.
  */
 export function useTurn(box: RefObject<HTMLElement | null>, what: string, side: 1 | -1): void {
   const before = useRef<{ what: string; looks: ReadonlySet<string> }>({ what: '', looks: new Set() })
@@ -87,7 +88,7 @@ export function useTurn(box: RefObject<HTMLElement | null>, what: string, side: 
         for (const field of el.querySelectorAll('input, select')) play(field, 'turn', { color: 'transparent', textIndent: `${side * 8}px` }, 'quick', { duration: 180, easing: 'ease-out' })
       }
       if (known) return
-      const rows = [...el.querySelectorAll('tr, :scope.net-pins > li')].slice(0, ROWS)
+      const rows = [...el.querySelectorAll('tr, :scope.net-pins > li, :scope.actions > button')].slice(0, ROWS)
       if (!rows.length) turn(el, { translate: `${side * 12}px 0` }, i * FAST)
       rows.forEach((row, j) => turn(row, { translate: `${side * 10}px 0` }, (i + j) * FAST))
     })

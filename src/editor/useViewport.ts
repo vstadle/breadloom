@@ -4,6 +4,7 @@ import { arriveOnSheet } from '../motion/morph.ts'
 import { useEditor } from '../store/editor.ts'
 import { camera, toWorld, zoomAt, zoomToward } from '../store/view.ts'
 import { pointer } from './actions.ts'
+import { isTooSmall } from './room.ts'
 
 const last = { x: NaN, y: NaN }
 /**
@@ -29,11 +30,12 @@ export function useViewport(svg: RefObject<SVGSVGElement | null>, active: boolea
     return toWorld(useEditor.getState().view, e.clientX - box.left, e.clientY - box.top)
   }
 
-  // Size of the sheet on screen. The first measure also centers the document.
+  // Size of the sheet on screen. The first measure also centers the document: not one taken where nobody sees the sheet.
   useEffect(() => {
     if (!active) return
     const el = svg.current!
     const observer = new ResizeObserver(([entry]) => {
+      if (isTooSmall()) return
       const { width, height } = entry!.contentRect
       useEditor.setState({ size: { width, height } })
     })

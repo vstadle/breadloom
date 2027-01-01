@@ -19,7 +19,7 @@ export function IssueMenu() {
   const all = useMemo(() => findIssues(doc), [doc])
   const issues = all.filter((i) => !doc.ignoredIssues.includes(i.id))
   const ignored = all.filter((i) => doc.ignoredIssues.includes(i.id))
-  const count = issues.length ? `${issues.length} alerte${issues.length > 1 ? 's' : ''}` : 'Aucune alerte'
+  const noun = issues.length > 1 ? 'alertes' : 'alerte'
 
   // A new alert shakes the button once. Those of a schematic that has just been opened are not news.
   const button = useRef<HTMLButtonElement>(null)
@@ -54,8 +54,8 @@ export function IssueMenu() {
   )
   return (
     <>
-      <button ref={button} type="button" className={`bar-button text alerts ${issues[0]?.level ?? 'none'}`} popoverTarget="issue-menu" title="Contrôle du circuit">
-        <Icon name={issues.length ? 'alert' : 'check'} size={17} /> {count}
+      <button ref={button} type="button" className={`bar-button text alerts ${issues[0]?.level ?? 'none'}`} popoverTarget="issue-menu" title={`Contrôle du circuit : ${issues.length || 'aucune'} ${noun}`}>
+        <Icon name={issues.length ? 'alert' : 'check'} size={17} />{issues.length ? <span>{issues.length}<span className="long"> {noun}</span></span> : <span className="long">Aucune alerte</span>}
       </button>
       <div id="issue-menu" className="menu right issues" popover="auto" ref={menu} onBeforeToggle={growFromButton} role="group" aria-label="Alertes">
         <div className="menu-list" ref={list}>
