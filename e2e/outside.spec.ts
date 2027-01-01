@@ -63,7 +63,8 @@ test('refuses at once a file made to stop the page, and says why', async ({ page
 test('says to load the page again when a piece of the application is missing', async ({ page, problems }) => {
   problems.allow(/^Failed to load resource/)
   await open(page)
-  for (const [piece, format] of [['**/src/export/pdf.ts*', 'PDF'], ['**/*.woff2*', 'Image SVG'], ['**/src/export/kicad.ts*', 'Schéma KiCad']] as const) {
+  // As they are called while developing, then once built.
+  for (const [piece, format] of [[/\/(export\/pdf\.ts|assets\/pdf-)/, 'PDF'], [/\.woff2/, 'Image SVG'], [/\/(export\/kicad\.ts|assets\/kicad-)/, 'Schéma KiCad']] as const) {
     await page.route(piece, (r) => r.abort())
     await page.getByRole('button', { name: 'Exporter' }).click()
     await page.getByRole('button', { name: format }).click()

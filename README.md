@@ -40,6 +40,17 @@ Keep port 5173: browsers store data per address, so your schematics would not sh
 | `pnpm test` | Unit tests. The simulation is compared with ngspice and the export with KiCad, when they are installed |
 | `pnpm e2e`, `pnpm e2e:firefox` | Browser tests, in the Chrome or Firefox installed on your machine |
 
+`pnpm e2e:built` runs the browser tests on the application as it is put online: built, with the security policy of its page.
+GitHub runs all these checks at each push (`.github/workflows/`).
+
+## Putting it online
+
+It is a set of plain files: `pnpm build` writes them in `dist/`. `vercel.json` holds what Vercel needs to know, so that importing
+the repository there is enough: no setting to change. Each push to `main` then puts the new version online.
+
+- **Don't change the address once people use it.** Their schematics are saved by their browser for that address only.
+- **Never remove nor redraw a file of `public/library/`:** saved schematics refer to them.
+
 ## Code layout
 
 - `src/core/`: model and calculations, without React. `nets.ts` is the only definition of "connected".

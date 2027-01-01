@@ -34,7 +34,7 @@ export function syncViews(before: SchematicDoc | null, doc: SchematicDoc, change
   if (before && before.components === doc.components && before.wiring === doc.wiring && before.wires === doc.wires && before.labels === doc.labels) return doc
   const next = before && changed === 'wiring' ? syncSchematic(before, doc) : syncWiring(before, doc)
   // Never expected. The next change would undo in one view what the other one shows, without a word: say it while developing.
-  if (import.meta.env?.DEV && !sameCircuit(next)) console.error(`The two views disagree after a change of the ${changed} view.`)
+  if ((import.meta.env?.DEV || import.meta.env?.MODE === 'test') && !sameCircuit(next)) console.error(`The two views disagree after a change of the ${changed} view.`)
   return next
 }
 

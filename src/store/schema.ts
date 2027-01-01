@@ -3,6 +3,9 @@ import { findDef } from '../catalog/index.ts'
 import { cleanText } from '../core/text.ts'
 import type { ModuleDef, SchematicDoc } from '../core/types.ts'
 
+/** Without this, zod tries to write code of its own to go faster, which the policy of the page refuses: see vite.config.ts. */
+z.config({ jitless: true })
+
 /** Tables are read by id: "constructor" would find what every object has. */
 const id = z.string().min(1).max(80).refine((s) => !(s in Object.prototype))
 /** "part/pin" names a pin: a part with a slash in its id would be taken for another one. */

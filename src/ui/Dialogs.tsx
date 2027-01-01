@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type PointerEvent, type Re
 import { moduleSymbol, pinsFromText } from '../catalog/module.ts'
 import { addModule } from '../core/doc.ts'
 import { Thumb } from '../editor/Thumb.tsx'
+import FONT_LICENSE from '../export/fonts/OFL.txt?url&no-inline'
 import { setMotion, useMotion } from '../motion/motion.ts'
 import { commit, startPlacing, useEditor } from '../store/editor.ts'
 
@@ -121,6 +122,9 @@ export function HelpDialog({ open }: Shown) {
         d’<a href="https://github.com/adafruit/Fritzing-Library" target="_blank" rel="noreferrer">Adafruit</a>, sous licence{' '}
         <a href="https://creativecommons.org/licenses/by-sa/3.0/" target="_blank" rel="noreferrer">CC BY-SA 3.0</a>. Si tu publies un câblage qui les
         contient, cite la source et partage-le sous la même licence.
+        <br />
+        BreadLoom est un logiciel libre, sous licence MIT. Licences de ce qu’il utilise : <a href="/licenses.txt" target="_blank" rel="noreferrer">bibliothèques</a>,{' '}
+        <a href={FONT_LICENSE} target="_blank" rel="noreferrer">police Barlow</a>.
       </p>
     </Dialog>
   )

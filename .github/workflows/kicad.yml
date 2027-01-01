@@ -1,0 +1,29 @@
+name: KiCad
+
+# KiCad is long to install: only when what it reads may have changed.
+on:
+  push:
+    branches: [main]
+    paths: [src/export/kicad.ts, src/core/**, src/catalog/**, src/parts/**, tools/kicad.test.ts, .github/workflows/kicad.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kicad:
+    name: The schematics that KiCad opens
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: sudo add-apt-repository --yes ppa:kicad/kicad-10.0-releases && sudo apt-get install --yes --no-install-recommends kicad
+      # Without KiCad, its tests would be skipped without a word.
+      - run: kicad-cli version
+      - run: pnpm test tools/kicad.test.ts

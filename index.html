@@ -5,6 +5,12 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>BreadLoom</title>
+    <meta name="description" content="Dessine un circuit électronique dans ton navigateur : schéma et breadboard toujours d’accord, alertes, simulation, export PDF et KiCad. Gratuit, sans compte." />
+    <link rel="canonical" href="https://breadloom.vstadler.com/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://breadloom.vstadler.com/" />
+    <meta property="og:title" content="BreadLoom" />
+    <meta property="og:description" content="Un éditeur de circuits électroniques : le schéma et la breadboard, toujours d’accord." />
     <script>
       // Before anything is drawn, so that a dark page never starts with a white flash. See src/ui/theme.ts and src/motion/motion.ts.
       let theme = null
@@ -17,6 +23,7 @@
   </head>
   <body>
     <div id="root"></div>
+    <noscript>BreadLoom a besoin de JavaScript pour dessiner. Active-le dans les réglages de ton navigateur, puis recharge la page.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

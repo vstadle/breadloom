@@ -46,8 +46,11 @@ test('survives the deletion of what the pointer rests on', async ({ page }) => {
   await expect(page.locator('.pin-lit, .pin-target')).toHaveCount(0)
 })
 
+/** Once the application is built, its components have no name. Chrome then says what is null, Firefox only that there is an error. */
+const NAMELESS = [/\bnull\b/, /^Error\b/]
+
 test('keeps everything else when a view can’t be drawn', async ({ page, problems }) => {
-  problems.allow(/\bMarks\b/) // the component that is given something it can't draw
+  problems.allow(/\bMarks\b/, ...NAMELESS) // the component that is given something it can't draw
   await open(page)
   await setState(page, { marks: [null] })
   await expect(page.getByText('Cette vue n’a pas pu être dessinée.')).toBeVisible()
@@ -63,7 +66,7 @@ test('keeps everything else when a view can’t be drawn', async ({ page, proble
 })
 
 test('offers a way out when the application stops, and doesn’t stop for ever', async ({ page, problems }) => {
-  problems.allow(/\bLayerPanel\b/) // the first component that needs the levels taken away below
+  problems.allow(/\bLayerPanel\b/, ...NAMELESS) // the first component that needs the levels taken away below
   await open(page, { empty: true })
   await rename(page, 'Piège')
   await saved(page)
