@@ -1,4 +1,4 @@
-import { defOf, isReal, netNameOf } from '../catalog/index.ts'
+import { defOf, isReal, netNameOf, pinsOf } from '../catalog/index.ts'
 import { isGroundName, isSupplyName } from '../catalog/module.ts'
 import { key } from '../core/geometry.ts'
 import { computeNets, drawnNets, pinKey, tiedPins, UnionFind, type Net, type NetPin, type Netlist } from '../core/nets.ts'
@@ -42,15 +42,25 @@ export interface Source extends Rail {
 
 const suppliesOf = (def: SymbolDef): Set<string> => new Set(def.pins.filter((p) => p.type === 'power_in').map((p) => p.name))
 
+/** What a symbol is for, found once: it is asked for each pin of each net. */
+const roles = new WeakMap<SymbolDef, 'board' | 'module' | 'other'>()
+function roleOf(def: SymbolDef): 'board' | 'module' | 'other' {
+  let role = roles.get(def)
+  if (!role) {
+    const gives = !def.netName && (def.pins.some((p) => p.type === 'power_out') || (def.pins.length >= 14 && suppliesOf(def).size > 1))
+    roles.set(def, (role = gives ? 'board' : def.pins.some((p) => p.type === 'power_in') ? 'module' : 'other'))
+  }
+  return role
+}
+
 /**
  * Board that powers the others: a Raspberry Pi, an Arduino, an ESP32. The library doesn't tell the supplies a board
  * gives from those it takes, so a large part with several supplies counts as one.
  */
-export const isBoard = (def: SymbolDef): boolean =>
-  !def.netName && (def.pins.some((p) => p.type === 'power_out') || (def.pins.length >= 14 && suppliesOf(def).size > 1))
+export const isBoard = (def: SymbolDef): boolean => roleOf(def) === 'board'
 
 /** Part that has to be powered to work. */
-export const isModule = (def: SymbolDef): boolean => !isBoard(def) && def.pins.some((p) => p.type === 'power_in')
+export const isModule = (def: SymbolDef): boolean => roleOf(def) === 'module'
 
 function sourcesOf(doc: SchematicDoc, net: Net, labels: readonly NetLabel[]): Source[] {
   const found: Source[] = []
@@ -73,17 +83,42 @@ function clash(a: Source, b: Source): boolean {
   return a.weak || b.weak ? a.weak && b.weak && a.pin!.component === b.pin!.component : true
 }
 
+/** The highest voltage first. */
+const inOrder = (a: Source, b: Source): readonly [Source, Source] => (Math.abs(a.volts ?? 1) >= Math.abs(b.volts ?? 1) ? [a, b] : [b, a])
+
+/** Sources of a net that are compared two by two. A sheet drawn by hand has far fewer. */
+const MANY = 300
+
 /** The two sources that clash, the closest to each other on the sheet: the faulty wire is most likely between them. */
 function closestClash(sources: readonly Source[]): readonly [Source, Source] | null {
-  let best: { pair: [Source, Source]; d: number } | null = null
+  if (sources.length > MANY) return anyClash(sources)
+  let best: readonly [Source, Source] | null = null, least = Infinity
   for (const [i, a] of sources.entries()) {
-    for (const b of sources.slice(0, i)) {
+    for (let j = 0; j < i; j++) {
+      const b = sources[j]!
       if (!clash(a, b)) continue
       const d = Math.abs(a.pos.x - b.pos.x) + Math.abs(a.pos.y - b.pos.y)
-      if (!best || d < best.d) best = { pair: Math.abs(a.volts ?? 1) >= Math.abs(b.volts ?? 1) ? [a, b] : [b, a], d }
+      if (d < least) { best = inOrder(a, b); least = d }
     }
   }
-  return best && best.pair
+  return best
+}
+
+/** Two sources that clash, if there are any, without comparing them all: the lowest and the highest voltages clash if any two do. */
+function anyClash(sources: readonly Source[]): readonly [Source, Source] | null {
+  const ground = sources.find((s) => s.volts === 0), supply = sources.find((s) => s.volts !== 0)
+  if (ground && supply) return inOrder(supply, ground)
+  /** Supply pins only clash with those of the same part: see clash. */
+  const groups = new Map<Id | undefined, { low: Source; high: Source }>()
+  for (const s of sources) {
+    if (!s.volts) continue
+    const of = s.weak ? s.pin!.component : undefined, group = groups.get(of)
+    if (!group) groups.set(of, { low: s, high: s })
+    else if (s.volts < group.low.volts!) group.low = s
+    else if (s.volts > group.high.volts!) group.high = s
+  }
+  for (const { low, high } of groups.values()) if (clash(low, high)) return inOrder(high, low)
+  return null
 }
 
 /** The nets of a document with the voltages their pins and names announce. The simulation starts from it too. */
@@ -94,19 +129,30 @@ export class Circuit {
   readonly rails = new Map<number, Rail>()
   /** Nets where two supplies meet. Nothing else can be said about them. */
   readonly shorted = new Map<number, readonly [Source, Source]>()
+  /** Set when there was too much to look at: some alerts are missing. */
+  isPartial = false
+  // Found once each, when they are first asked for: a net with a thousand pins asks for them a thousand times.
+  private readonly defs = new Map<string, SymbolDef>()
+  private readonly names = new Map<Id, string>()
+  private readonly linked = new Map<Id, ReadonlySet<string>>()
+  private readonly supplies = new Map<Id, number | null>()
+  private crossed: ReadonlySet<string> | null = null
 
   constructor(doc: SchematicDoc) {
     this.doc = doc
     this.nets = computeNets(doc)
     this.parts = Object.values(doc.components).filter((c) => isReal(doc, c))
     const labels = labelsByNet(doc, this.nets)
-    let drawn: Netlist | null = null
+    let drawn: { nets: Netlist; labels: Map<number, NetLabel[]> } | null = null
     for (const net of this.nets.nets) {
       const sources = sourcesOf(doc, net, labels.get(net.index) ?? [])
       const pair = closestClash(sources)
       if (pair) {
-        drawn ??= drawnNets(doc)
-        this.shorted.set(net.index, closestDrawnClash(doc, drawn, net) ?? pair)
+        if (!drawn) {
+          const nets = drawnNets(doc)
+          drawn = { nets, labels: labelsByNet(doc, nets) }
+        }
+        this.shorted.set(net.index, closestDrawnClash(doc, drawn.nets, drawn.labels, net) ?? pair)
         continue
       }
       const strong = sources.filter((s) => !s.weak)
@@ -117,32 +163,63 @@ export class Circuit {
     this.followBatteries()
   }
 
-  def(id: Id): SymbolDef { return defOf(this.doc, this.doc.components[id]!.kind) }
+  def(id: Id): SymbolDef {
+    const { kind } = this.doc.components[id]!
+    let def = this.defs.get(kind)
+    if (!def) this.defs.set(kind, (def = defOf(this.doc, kind)))
+    return def
+  }
   net(id: Id, pin: string): Net { return this.nets.nets[this.nets.ofPin.get(pinKey(id, pin))!]! }
   rail(id: Id, pin: string): Rail | undefined { return this.rails.get(this.net(id, pin).index) }
 
   /** "U2 (ADS1015)" for a module, "R1" for the rest. */
   name(id: Id): string {
-    const c = this.doc.components[id]!
-    const model = this.def(id).value.type === 'text' ? c.value.replace(/\s*\(.*$/, '').trim() : ''
-    return model && model !== c.ref ? `${c.ref} (${model.length > 26 ? `${model.slice(0, 25).trim()}…` : model})` : c.ref
+    let name = this.names.get(id)
+    if (name === undefined) {
+      const c = this.doc.components[id]!
+      const model = this.def(id).value.type === 'text' ? c.value.replace(/\s*\(.*$/, '').trim() : ''
+      name = model && model !== c.ref ? `${c.ref} (${model.length > 26 ? `${model.slice(0, 25).trim()}…` : model})` : c.ref
+      this.names.set(id, name)
+    }
+    return name
   }
 
   /** True when a pin leads to something else than the pins it is already joined to inside its part. */
-  connected(id: Id, pin: PinDef): boolean {
-    const net = this.net(id, pin.id)
-    if (net.named) return true
-    const ties = tiedPins(this.def(id)).find((t) => t.includes(pin.id))
-    return net.pins.some((p) => p.component !== id || (p.pin.id !== pin.id && !ties?.includes(p.pin.id)))
+  connected(id: Id, pin: PinDef): boolean { return this.linksOf(id).has(pin.id) }
+
+  /** The connected pins of a part. */
+  private linksOf(id: Id): ReadonlySet<string> {
+    let linked = this.linked.get(id)
+    if (!linked) {
+      const { pins } = this.def(id)
+      /** How many pins of the part are on each net. Those joined inside it are always together. */
+      const own = new Map<Net, number>()
+      for (const p of pins) own.set(this.net(id, p.id), (own.get(this.net(id, p.id)) ?? 0) + 1)
+      const led = new Set([...own.keys()].filter((net) => net.named || net.pins.some((p) => p.component !== id)))
+      const joined = new Map(tiedPins(this.def(id)).flatMap((t) => t.map((p) => [p, t.length] as const)))
+      linked = new Set(pins.filter((p) => led.has(this.net(id, p.id)) || own.get(this.net(id, p.id))! > (joined.get(p.id) ?? 1)).map((p) => p.id))
+      this.linked.set(id, linked)
+    }
+    return linked
   }
 
   /** Marked as unused by the user. */
   unused(id: Id, pin: PinDef): boolean {
-    const at = this.net(id, pin.id).pins.find((p) => p.component === id && p.pin.id === pin.id)!.pos
-    return Object.values(this.doc.noConnects).some((p) => p.x === at.x && p.y === at.y)
+    this.crossed ??= new Set(Object.values(this.doc.noConnects).map(key))
+    return this.crossed.has(key(pinsOf(this.doc, this.doc.components[id]!).find((p) => p.def.id === pin.id)!.pos))
   }
 
-  inUse(id: Id): boolean { return this.def(id).pins.some((p) => this.connected(id, p)) }
+  inUse(id: Id): boolean { return this.linksOf(id).size > 0 }
+
+  /** Highest voltage among the supplies of a module. Null when none is known. */
+  supplyVolts(id: Id): number | null {
+    let volts = this.supplies.get(id)
+    if (volts === undefined) {
+      volts = Math.max(...this.def(id).pins.filter((p) => p.type === 'power_in').map((p) => this.rail(id, p.id)?.volts ?? 0)) || null
+      this.supplies.set(id, volts)
+    }
+    return volts
+  }
 
   /**
    * Carries the known voltages across the batteries. A battery that nothing else holds takes its reference through a button
@@ -151,13 +228,23 @@ export class Circuit {
   private followBatteries(): void {
     const batteries = this.parts.filter((c) => c.kind === 'battery').map((c) => ({ volts: parseQuantity(c.value), plus: this.net(c.id, '+').index, minus: this.net(c.id, '-').index }))
       .filter((b) => b.volts && b.plus !== b.minus && !this.shorted.has(b.plus) && !this.shorted.has(b.minus))
-    const contacts = this.parts.filter((c) => basicOf(c.kind)?.contact).map((c) => [this.net(c.id, '1').index, this.net(c.id, '2').index] as const)
+    /** The nets behind the contacts of each net, in the order of the parts. */
+    const behind = new Map<number, number[]>()
+    const join = (net: number, other: number) => { const all = behind.get(net); if (all) all.push(other); else behind.set(net, [other]) }
+    for (const c of this.parts) {
+      if (!basicOf(c.kind)?.contact) continue
+      const [a, b] = [this.net(c.id, '1').index, this.net(c.id, '2').index]
+      join(a, b)
+      if (a !== b) join(b, a)
+    }
     const at = (net: number) => this.rails.get(net)?.volts ?? null
     const found = new Set<number>()
     const set = (net: number, volts: number) => { found.add(net); this.rails.set(net, { volts, name: this.rails.get(net)?.name ?? inVolts(volts) }) }
     /** Voltage of the first net behind a contact that has one. */
-    const across = (net: number, accept: (other: number) => boolean = () => true) =>
-      contacts.flatMap(([a, b]) => (a === net ? [b] : b === net ? [a] : [])).filter((n) => at(n) !== null && accept(n)).map(at)[0] ?? null
+    const across = (net: number, accept: (other: number) => boolean = () => true) => {
+      const other = behind.get(net)?.find((n) => at(n) !== null && accept(n))
+      return other === undefined ? null : at(other)
+    }
     for (;;) {
       const next = batteries.find((b) => (at(b.plus) === null) !== (at(b.minus) === null))
       if (next) {
@@ -181,15 +268,15 @@ export class Circuit {
 function labelsByNet(doc: SchematicDoc, nets: Netlist): Map<number, NetLabel[]> {
   const found = new Map<number, NetLabel[]>()
   for (const l of Object.values(doc.labels)) {
-    const n = nets.ofPoint.get(key(l.pos))!
-    found.set(n, [...(found.get(n) ?? []), l])
+    const n = nets.ofPoint.get(key(l.pos))!, here = found.get(n)
+    if (here) here.push(l)
+    else found.set(n, [l])
   }
   return found
 }
 
 /** A supply net often spans the whole sheet through its name: looks for the piece of it where the mistake is drawn. */
-function closestDrawnClash(doc: SchematicDoc, drawn: Netlist, net: Net): readonly [Source, Source] | null {
-  const labels = labelsByNet(doc, drawn)
+function closestDrawnClash(doc: SchematicDoc, drawn: Netlist, labels: ReadonlyMap<number, readonly NetLabel[]>, net: Net): readonly [Source, Source] | null {
   const pieces = new Set([...net.pins.map((p) => drawn.ofPin.get(pinKey(p.component, p.pin.id))!), ...net.wires.map((w) => drawn.ofWire.get(w)!)])
   for (const n of pieces) {
     const pair = closestClash(sourcesOf(doc, drawn.nets[n]!, labels.get(n) ?? []))
@@ -211,11 +298,8 @@ export const sends = (x: Circuit, { component, pin }: NetPin): boolean =>
 export function sent(x: Circuit, p: NetPin): number | null {
   const def = x.def(p.component)
   if (isBoard(def)) return p.pin.type === 'bidi' || p.pin.type === 'output' ? p.pin.maxVolts ?? null : null
-  return sends(x, p) || (isModule(def) && p.pin.type === 'bidi' && p.pin.role) ? supplyVolts(x, p.component) : null
+  return sends(x, p) || (isModule(def) && p.pin.type === 'bidi' && p.pin.role) ? x.supplyVolts(p.component) : null
 }
-
-const supplyVolts = (x: Circuit, id: Id): number | null =>
-  Math.max(...x.def(id).pins.filter((p) => p.type === 'power_in').map((p) => x.rail(id, p.id)?.volts ?? 0)) || null
 
 /** What a pin accepts: its highest voltage, and the one from which it really is too much. Null when it isn't known. */
 export function peak(x: Circuit, id: Id, pin: PinDef): { readonly max: number; readonly high: number } | null {
@@ -226,7 +310,7 @@ export function peak(x: Circuit, id: Id, pin: PinDef): { readonly max: number; r
     return named === null || named <= 0 ? null : { max: named, high: Math.max(named + MARGIN, named * 1.1) }
   }
   // The inputs of a sensor never accept more than what powers it.
-  const max = pin.maxVolts ?? (pin.type === 'input' && isModule(x.def(id)) ? supplyVolts(x, id) : null)
+  const max = pin.maxVolts ?? (pin.type === 'input' && isModule(x.def(id)) ? x.supplyVolts(id) : null)
   return max === null ? null : { max, high: max + MARGIN }
 }
 
@@ -247,19 +331,37 @@ export interface Giver { readonly c: Component; readonly pin: PinDef }
 
 export const noSourceId = ({ c, pin }: Giver): string => `nosource:${pinKey(c.id, pin.id)}`
 
+const giversCache = new WeakMap<Circuit, ReadonlyMap<number, Giver>>()
+
+/** The first pin that gives each voltage, among the boards and the batteries in use. Zero for the ground. */
+function giversOf(x: Circuit): ReadonlyMap<number, Giver> {
+  let givers = giversCache.get(x)
+  if (!givers) {
+    const found = new Map<number, Giver>()
+    for (const c of x.parts) {
+      const isBattery = c.kind === 'battery'
+      if (!(isBattery || isBoard(x.def(c.id))) || !x.inUse(c.id)) continue
+      for (const pin of x.def(c.id).pins) {
+        const isGround = isBattery ? pin.id === '-' : pin.type === 'ground'
+        const given = isBattery ? parseQuantity(c.value) : pin.type === 'power_out' || pin.type === 'power_in' ? voltsOf(pin.name) : null
+        const volts = isGround ? 0 : given || null
+        if (volts !== null && !found.has(volts)) found.set(volts, { c, pin })
+      }
+    }
+    giversCache.set(x, (givers = found))
+  }
+  return givers
+}
+
 /** A net that a name says is powered, while the board of the sheet that gives this voltage is not connected to it. */
 export function absentGiver(x: Circuit, net: Net): Giver | null {
   const rail = x.rails.get(net.index)
   if (!rail || rail.volts === null) return null
   const volts = rail.volts
   if (net.pins.some((p) => !x.def(p.component).netName && feeds(x, p, volts === 0))) return null
-  const gives = (c: Component, p: PinDef): boolean => {
-    if (volts === 0) return c.kind === 'battery' ? p.id === '-' : p.type === 'ground'
-    const given = c.kind === 'battery' ? (p.id === '+' ? parseQuantity(c.value) : null) : p.type === 'power_out' || p.type === 'power_in' ? voltsOf(p.name) : null
-    return given !== null && near(given, volts, 0.05)
-  }
-  return x.parts.filter((c) => (c.kind === 'battery' || isBoard(x.def(c.id))) && x.inUse(c.id))
-    .flatMap((c) => x.def(c.id).pins.filter((pin) => gives(c, pin)).slice(0, 1).map((pin) => ({ c, pin })))[0] ?? null
+  if (volts === 0) return giversOf(x).get(0) ?? null
+  for (const [given, giver] of giversOf(x)) if (given !== 0 && near(given, volts, 0.05)) return giver
+  return null
 }
 
 // ------------------------------------------------------------------------------------------------------------ grounds

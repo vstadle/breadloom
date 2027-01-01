@@ -236,8 +236,19 @@ export function insert(part: Chosen, box: QuickAdd): void {
   useEditor.setState({ quickAdd: null, ...(added.blocked && { notice: 'Composant posé sans son fil : ce fil toucherait une autre broche. Éloigne-le un peu, puis relie-le.' }) })
 }
 
+/** A schematic that somebody else made may hold another part under the id of this one: it then gets an id of its own. */
+function apart(module: ModuleDef): ModuleDef {
+  const said = (m: ModuleDef) => JSON.stringify({ ...m, id: '' })
+  for (let n = 1; ; n++) {
+    const id = n === 1 ? module.id : `${module.id}-${n}`
+    const there = get().doc.customModules.find((m) => m.id === id)
+    if (!there || said(there) === said(module)) return { ...module, id }
+  }
+}
+
 /** In the wiring view, a part drawn upright is turned at once the way it fits a breadboard. */
-export function chosen(module: ModuleDef): Chosen {
+export function chosen(part: ModuleDef): Chosen {
+  const module = apart(part)
   const kind = `mod:${module.id}`
   return { kind, value: module.name, module, ...(onWiring() && { rot: plugRotation(footprintOf({ customModules: [module] }, kind)) }) }
 }

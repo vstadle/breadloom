@@ -12,13 +12,18 @@ import { growFromButton, useClosingGap } from './menu.ts'
 
 const LEVELS: readonly (readonly [Level, string])[] = [['error', 'À corriger'], ['warning', 'À vérifier'], ['info', 'Bon à savoir']]
 
+/** Alerts in the list. Nobody reads more, and a file made to harm can have a hundred thousand. */
+const SHOWN = 200
+
 /** What looks wrong in the circuit, always up to date. */
 export function IssueMenu() {
   const menu = useRef<HTMLDivElement>(null)
   const doc = useEditor((s) => s.doc)
   const all = useMemo(() => findIssues(doc), [doc])
-  const issues = all.filter((i) => !doc.ignoredIssues.includes(i.id))
-  const ignored = all.filter((i) => doc.ignoredIssues.includes(i.id))
+  const [issues, ignored] = useMemo(() => {
+    const left = new Set(doc.ignoredIssues)
+    return [all.filter((i) => !left.has(i.id)), all.filter((i) => left.has(i.id))]
+  }, [all, doc.ignoredIssues])
   const noun = issues.length > 1 ? 'alertes' : 'alerte'
 
   // A new alert shakes the button once. Those of a schematic that has just been opened are not news.
@@ -32,7 +37,7 @@ export function IssueMenu() {
 
   // An ignored alert fades, then the others close the gap.
   const list = useRef<HTMLDivElement>(null)
-  const listed = useLeaving(issues, (i) => i.id)
+  const listed = useLeaving(useMemo(() => issues.slice(0, SHOWN), [issues]), (i) => i.id)
   const holdPlaces = useClosingGap(list, 'li, .menu-title, details', listed.length)
 
   /** The row that is used goes away with the keyboard on it: the next one takes it, or the one before. */
@@ -64,7 +69,8 @@ export function IssueMenu() {
             const found = listed.filter((s) => s.item.level === level)
             return found.length > 0 && <section key={level}><p className="menu-title">{title}</p><ul>{found.map((s) => row(s.item, 'Ignorer', ignoreIssue, s.leaving))}</ul></section>
           })}
-          {ignored.length > 0 && <details><summary>{ignored.length > 1 ? `${ignored.length} alertes ignorées` : '1 alerte ignorée'}</summary><ul>{ignored.map((i) => row(i, 'Rétablir', restoreIssue))}</ul></details>}
+          {issues.length > SHOWN && <p className="empty">Et {issues.length - SHOWN} autres, après celles-ci.</p>}
+          {ignored.length > 0 && <details><summary>{ignored.length > 1 ? `${ignored.length} alertes ignorées` : '1 alerte ignorée'}</summary><ul>{ignored.slice(0, SHOWN).map((i) => row(i, 'Rétablir', restoreIssue))}</ul></details>}
         </div>
         <p className="note">Ces contrôles ne voient pas tout&nbsp;: relis ton montage avant de le brancher.</p>
       </div>

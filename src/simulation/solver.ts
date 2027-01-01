@@ -16,6 +16,8 @@ export const VT = (1.380649e-23 * 300.15) / 1.602176634e-19
 export const GMIN = 1e-12
 
 const MAX_STEP = 25
+/** What an element costs in each round, and once to be made, in operations of the elimination. */
+const ELEMENT = 30, MAKING = 300
 
 interface Junction { readonly current: number; readonly slope: number }
 function junction(v: number, is: number, vt: number): Junction {
@@ -70,30 +72,73 @@ export function currentsOf(el: Element, v: ArrayLike<number>): number[] {
   }
 }
 
-/** Solves a·x = b in place, with the largest pivot of each column. Returns false when the system has no single solution. */
-function gauss(a: Float64Array, b: Float64Array, n: number): boolean {
-  for (let k = 0; k < n; k++) {
-    let p = k
-    for (let i = k + 1; i < n; i++) if (Math.abs(a[i * n + k]!) > Math.abs(a[p * n + k]!)) p = i
-    const pivot = a[p * n + k]!
-    if (!(Math.abs(pivot) > 1e-300)) return false
-    if (p !== k) {
-      for (let j = k; j < n; j++) [a[k * n + j], a[p * n + j]] = [a[p * n + j]!, a[k * n + j]!]
-      ;[b[k], b[p]] = [b[p]!, b[k]!]
+/**
+ * The work that some calculations may still do, in operations. Counted, never timed: a circuit stops at the same place at
+ * each visit, on a slow phone too.
+ */
+export interface Budget { left: number }
+/** Thrown in the middle of a calculation: what it had found so far is worth nothing. */
+export class OverBudget extends Error {}
+
+/** What is spent from. Null when nothing counts, as for the simulation: it is only computed when it is asked for. */
+let budget: Budget | null = null
+
+/** Does some work on a budget: each call of solve() in it is paid from there. */
+export function within<T>(paid: Budget, work: () => T): T {
+  const before = budget
+  budget = paid
+  try { return work() } finally { budget = before }
+}
+export function spend(operations: number): void {
+  if (budget && (budget.left -= operations) < 0) throw new OverBudget()
+}
+
+/**
+ * Solves a·x = b in place, for n nodes, with the largest pivot of each column. Returns false when the system has no single
+ * solution. Few parts meet at each node, so most of `a` is zero: only the rest is looked at. Each row is an array of its
+ * own: two rows change places without being copied.
+ */
+function gauss(n: number): (a: Float64Array[], b: Float64Array) => boolean {
+  /** What isn't zero in the column of the pivot, then in its row. */
+  const below = new Int32Array(n), filled = new Int32Array(n), values = new Float64Array(n)
+  return (a, b) => {
+    for (let k = 0; k < n; k++) {
+      let p = k, largest = 0, rows = 0, count = 0
+      for (let i = k; i < n; i++) {
+        const size = Math.abs(a[i]![k]!)
+        if (size === 0) continue
+        below[rows++] = i
+        if (size > largest) { p = i; largest = size }
+      }
+      if (!(largest > 1e-300)) return false
+      const top = a[p]!, sum = b[p]!, pivot = top[k]!
+      a[p] = a[k]!
+      a[k] = top
+      b[p] = b[k]!
+      b[k] = sum
+      for (let j = k + 1; j < n; j++) {
+        const value = top[j]!
+        if (value === 0) continue
+        filled[count] = j
+        values[count++] = value
+      }
+      for (let r = 0; r < rows; r++) {
+        const i = below[r]!, row = a[i]!
+        if (i === k || row[k] === 0) continue // the pivot itself, and the row that gave it its place
+        const f = row[k]! / pivot
+        for (let c = 0; c < count; c++) row[filled[c]!]! -= f * values[c]!
+        b[i]! -= f * sum
+      }
+      spend(rows * count)
     }
-    for (let i = k + 1; i < n; i++) {
-      const f = a[i * n + k]! / pivot
-      if (f === 0) continue
-      for (let j = k + 1; j < n; j++) a[i * n + j]! -= f * a[k * n + j]!
-      b[i]! -= f * b[k]!
+    for (let i = n - 1; i >= 0; i--) {
+      const row = a[i]!
+      let sum = b[i]!
+      for (let j = i + 1; j < n; j++) sum -= row[j]! * b[j]!
+      b[i] = sum / row[i]!
     }
+    return true
   }
-  for (let i = n - 1; i >= 0; i--) {
-    let sum = b[i]!
-    for (let j = i + 1; j < n; j++) sum -= a[i * n + j]! * b[j]!
-    b[i] = sum / a[i * n + i]!
-  }
-  return true
 }
 
 /** Voltage of every node, or null when no steady state was found. The nodes of `ground` are at 0 V. */
@@ -104,24 +149,28 @@ export function solve(nodes: number, ground: ReadonlySet<number>, elements: read
   const v = new Float64Array(nodes)
   /** Last voltage of each junction, two per element at most. */
   const last = new Float64Array(elements.length * 2)
-  const a = new Float64Array(n * n), b = new Float64Array(n)
+  spend(n * n + MAKING * elements.length) // before taking the memory
+  const a = Array.from({ length: n }, () => new Float64Array(n)), b = new Float64Array(n)
 
+  const eliminate = gauss(n)
+
+  const enter = (r: number, g: number, plus: number, minus: number, amps: number) => {
+    if (r < 0) return
+    if (plus >= 0) a[r]![plus]! += g
+    if (minus >= 0) a[r]![minus]! -= g
+    b[r]! -= amps
+  }
   /** Current `amps + g·v(plus − minus)` flowing out of node `from` into node `to`. */
   const stamp = (from: number, to: number, g: number, plus: number, minus: number, amps: number) => {
-    for (const [node, sign] of [[from, 1], [to, -1]] as const) {
-      const r = row[node]!
-      if (r < 0) continue
-      if (row[plus]! >= 0) a[r * n + row[plus]!]! += sign * g
-      if (row[minus]! >= 0) a[r * n + row[minus]!]! -= sign * g
-      b[r]! -= sign * amps
-    }
+    enter(row[from]!, g, row[plus]!, row[minus]!, amps)
+    enter(row[to]!, -g, row[plus]!, row[minus]!, -amps)
   }
 
   const newton = (leak: number, share: number, rounds: number): boolean => {
     for (let round = 0; round < rounds; round++) {
-      a.fill(0)
+      spend(n * n + ELEMENT * elements.length)
       b.fill(0)
-      for (let i = 0; i < n; i++) a[i * n + i] = leak
+      for (let i = 0; i < n; i++) a[i]!.fill(0)[i] = leak
       let limited = false
       /** Voltage to use for a junction, kept within reach of the last one. */
       const held = (slot: number, p: number, q: number, vt: number, is: number): number => {
@@ -153,7 +202,7 @@ export function solve(nodes: number, ground: ReadonlySet<number>, elements: read
           stamp(d, s, m.gds, d, s, 0)
         }
       }
-      if (!gauss(a, b, n)) return false
+      if (!eliminate(a, b)) return false
       let change = 0
       for (let i = 0; i < nodes; i++) {
         if (row[i]! < 0) continue

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
+import { defOf, pinsOf } from '../catalog/index.ts'
 import { pinsFromText } from '../catalog/module.ts'
 import { addPart, connect, toggleNoConnect, updateComponent } from '../core/commands.ts'
-import { addModule } from '../core/doc.ts'
+import { addModule, emptyDoc } from '../core/doc.ts'
+import type { ModulePin } from '../core/types.ts'
 import { plantGptNode } from '../examples/plantgpt.ts'
 import { syncViews } from '../wiring/sync.ts'
 import { findIssues, ignoreIssue, restoreIssue } from './issues.ts'
@@ -760,6 +762,60 @@ describe('modules typed by hand', () => {
     c.power('GND', 'U1.GND')
     c.power('5V', 'U1.3.3V')
     expect(c.issues().map((i) => i.title)).toEqual(['5 V sur 3.3V de U1 (Capteur)'])
+  })
+  it('compares the addresses of two modules that have no supply pin', () => {
+    const c = circuit()
+    c.change((d) => {
+      const made = addModule(d, { name: 'Capteur', pins: pinsFromText('SDA, SCL') })
+      return [0, 1].reduce((e) => addPart(e, { kind: made.kind, value: 'Capteur', pos: { x: 0, y: 0 } }).doc, made.doc) // one on the other: joined
+    })
+    expect(c.found()).toEqual(['warning address'])
+  })
+})
+
+describe('a file made to freeze the page', () => {
+  /** Modules of 200 pins, all joined, one on the other: how many times their pins are looked at. */
+  const looks = (copies: number): number => {
+    const signals = Array.from({ length: 198 }, (_, i): ModulePin => ({ id: `s${i}`, name: `S${i}`, side: 'left', type: 'bidi', role: 'sda', maxVolts: 3 }))
+    const pins: ModulePin[] = [{ id: 'v', name: '5V', side: 'top', type: 'power_in' }, { id: 'g', name: 'GND', side: 'bottom', type: 'ground' }, ...signals]
+    const made = addModule(emptyDoc(), { name: 'Bus', pins, ties: [signals.map((p) => p.id!)] })
+    let doc = made.doc, count = 0
+    for (let i = 0; i < copies; i++) doc = addPart(doc, { kind: made.kind, value: '', pos: { x: 0, y: 0 } }).doc
+    for (const pin of defOf(doc, made.kind).pins) {
+      const { type } = pin
+      Object.defineProperty(pin, 'type', { get: () => { count++; return type } })
+    }
+    findIssues(doc)
+    return count
+  }
+  it('looks at each pin a few times, however many there are on the net', () => {
+    const once = looks(2)
+    expect(looks(8)).toBeLessThan(5 * once) // four times the pins, sixteen times the pairs
+  })
+
+  /** Transistors, LEDs and the like, thrown between a few nets: it takes very long to settle, or never does. */
+  const tangle = (parts: number) => {
+    let seed = 1
+    const below = (n: number) => Math.floor(((seed = (seed * 48271) % 2147483647) / 2147483647) * n)
+    const kinds = [['npn', '2N2222'], ['nmos', 'IRLZ44N'], ['led', 'rouge'], ['diode', '1N4148'], ['resistor', '1k'], ['potentiometer', '10k'], ['button', '']] as const
+    const c = circuit()
+    for (let i = 0; i < parts; i++) {
+      const [kind, value] = kinds[below(kinds.length)]!
+      c.add(`X${i}`, kind, value)
+      for (const { def } of pinsOf(c.doc, c.doc.components[c.ids[`X${i}`]!]!)) c.net(['GND', '12V'][below(20)] ?? `N${below(parts * 0.3)}`, `X${i}.${def.id}`)
+    }
+    return c
+  }
+  it('stops calculating at some point, says so once, and always stops at the same one', () => {
+    const c = tangle(150), issues = c.issues()
+    const said = issues.filter((i) => i.id.startsWith('partial'))
+    expect(said).toMatchObject([{ level: 'info', title: 'Circuit trop complexe pour tout calculer' }])
+    expect(said[0]!.detail).toMatch(/^Les contrôles des tensions et des courants sont incomplets/)
+    expect(findIssues(structuredClone(c.doc))).toEqual(issues)
+    expect(issues.length).toBeGreaterThan(1) // what needs no calculation is still there
+  })
+  it('says nothing of the kind on a busy sheet that is drawn for good', () => {
+    expect(tangle(20).found()).not.toContain('info partial')
   })
 })
 

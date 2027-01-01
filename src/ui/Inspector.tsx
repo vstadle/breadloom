@@ -23,6 +23,9 @@ import { Live, Pill, useTurn } from './Moving.tsx'
 import { Controls, Measures, SimulationPanel } from './SimulationPanel.tsx'
 import { TextField, type TextFieldProps } from './TextField.tsx'
 
+/** Where a link leads: its address may come from a file that somebody else made. */
+const siteOf = (url: string): string => { try { return new URL(url).host } catch { return 'source' } }
+
 /** A text field and its label. The keys typed in it are for no one else. */
 const TextRow = ({ label, ...field }: TextFieldProps & { label: string }) => (
   <label className="form-row" onKeyDown={(e) => e.stopPropagation()}><span>{label}</span><TextField {...field} /></label>
@@ -108,7 +111,7 @@ function ComponentPanel({ doc, c, nets, sim }: { doc: SchematicDoc; c: Component
       {credit && (
         <p className="note credit">
           Dessin : {[credit.author, credit.source].filter((t, i, all) => t && all.indexOf(t) === i).join(', ')}{credit.license && ` · ${credit.license}`}
-          {credit.url && <> · <a href={credit.url} target="_blank" rel="noreferrer">source</a></>}
+          {credit.url && <> · <a href={credit.url} target="_blank" rel="noreferrer">{siteOf(credit.url)}</a></>}
         </p>
       )}
     </>

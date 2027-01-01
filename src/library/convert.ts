@@ -1,4 +1,5 @@
 import { cleanText } from '../core/text.ts'
+import { trusted } from '../core/trusted.ts'
 import type { ModuleDef, RealPart, Rect } from '../core/types.ts'
 import { PartError } from './partError.ts'
 import { fitPins, netsOfPins, MAX_PINS, modulePins, pinName, placePins, type RawPin } from './pins.ts'
@@ -105,6 +106,12 @@ function cleanCopy(from: Element, digits: number, page: Document): Element | nul
 }
 
 const DRAWN_BY = ['filter', 'mask', 'clip-path', 'marker-start', 'marker-mid', 'marker-end', 'fill', 'stroke']
+/** A name after #, as a browser reads it: %75 is u, and the spaces around don't count. */
+function nameIn(text: string | undefined): string | undefined {
+  try { return text && decodeURIComponent(text.trim()) } catch { return text }
+}
+const NAMES_ELSEWHERE = /url\(/i
+
 /**
  * Refuses the few lines that stand for billions of shapes, by naming each other: the page would never end drawing them.
  * `styleOf` gives the names that come from a style sheet.
@@ -114,12 +121,14 @@ function refuseEndless(root: Element, styleOf?: (el: Element) => CSSStyleDeclara
   for (const el of root.querySelectorAll('[id]')) if (!byId.has(el.id)) byId.set(el.id, el)
   const named = (el: Element): (string | undefined)[] => {
     const style = styleOf?.(el), values = [el.getAttribute('style'), ...DRAWN_BY.flatMap((p) => [el.getAttribute(p), style?.getPropertyValue(p)])]
-    return [/^\s*#(.+)/.exec(el.getAttributeNS(XLINK_NS, 'href') ?? '')?.[1], ...values.flatMap((v) => [...(v ?? '').matchAll(/url\(\s*["']?#([^"')]+)/g)].map((m) => m[1]))]
+    return [/^\s*#(.+)/.exec(el.getAttributeNS(XLINK_NS, 'href') ?? '')?.[1], ...values.flatMap((v) => [...(v ?? '').matchAll(/url\(\s*["']?\s*#([^"')]+)/gi)].map((m) => m[1]))].map(nameIn)
   }
+  const inside = new Set<Element>()
   const count = (el: Element): number => {
     const found = known.get(el)
     if (found !== undefined) return found
-    known.set(el, 0) // met again before the end: a loop, which draws nothing
+    if (inside.has(el)) throw new PartError(TOO_DETAILED) // a loop: it has no end, and no use
+    inside.add(el)
     let sum = 1
     for (const child of el.children) sum += count(child)
     for (const name of new Set(named(el))) {
@@ -127,6 +136,7 @@ function refuseEndless(root: Element, styleOf?: (el: Element) => CSSStyleDeclara
       if (target && !/gradient$/i.test(target.localName)) sum += count(target)
     }
     if (sum > MAX_SHAPES) throw new PartError(TOO_DETAILED)
+    inside.delete(el)
     known.set(el, sum)
     return sum
   }
@@ -141,17 +151,73 @@ function quietPage(): HTMLIFrameElement {
   document.body.append(frame)
   const page = frame.contentDocument!
   page.open()
-  page.write('<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'"><body>')
+  page.write(trusted('<!doctype html><meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src-attr \'unsafe-inline\'"><body>'))
   page.close()
   return frame
 }
+/**
+ * Puts a drawing in a page, where it can be measured, and returns what takes it back as it was. The policy of the page accepts
+ * no style sheet written in it, and the hidden page has the same one: those of the drawing are given to the browser as objects.
+ */
+function show(svg: Element, host: HTMLElement): () => void {
+  const page = host.ownerDocument, { CSSStyleSheet } = page.defaultView as unknown as typeof globalThis
+  const kept = [...svg.querySelectorAll('style')].map((style) => {
+    const mark = page.createComment(''), sheet = new CSSStyleSheet()
+    style.replaceWith(mark)
+    sheet.replaceSync(style.textContent ?? '')
+    return { style, mark, sheet }
+  })
+  // A style sheet of the drawing would otherwise reach what holds it.
+  const root = host.attachShadow({ mode: 'open' })
+  root.adoptedStyleSheets = kept.map((k) => k.sheet)
+  root.append(svg)
+  page.body.append(host)
+  return () => {
+    svg.remove() // first: back in the page, they would be refused
+    for (const { style, mark } of kept) mark.replaceWith(style)
+  }
+}
+const namesInStyles = (svg: Element): boolean => [...svg.querySelectorAll('style')].some((s) => NAMES_ELSEWHERE.test(s.textContent ?? ''))
+
+/** Whether a copy says the same as what it was made from. */
+function isSame(from: Element, to: Element): boolean {
+  const said = (el: Element) => [...el.attributes].filter((a) => a.name !== 'xmlns' && a.prefix !== 'xmlns').map((a) => `${a.name}=${a.value}`).sort().join('\n')
+  return from.localName === to.localName && said(from) === said(to) && from.children.length === to.children.length &&
+    (from.children.length > 0 || from.textContent === to.textContent) && [...from.children].every((child, i) => isSame(child, to.children[i]!))
+}
+
+/**
+ * The drawing of a part that comes inside a schematic made by somebody else, with the same rules as the one of a part that is
+ * imported. It is given back as it is when there is nothing to take out. Throws a PartError when it would stop the page.
+ */
+export function cleanDrawing(text: string): string {
+  if (text.split('<').length > MAX_TAGS) throw new PartError(TOO_DETAILED)
+  const from = new DOMParser().parseFromString(trusted(text), 'text/xml')
+  const root = from.documentElement
+  if (from.querySelector('parsererror') || root.localName !== 'svg') return text // no browser draws it
+  const copy = cleanCopy(root, 20, document.implementation.createHTMLDocument(''))!
+  refuseEndless(copy)
+  if (namesInStyles(copy)) {
+    const quiet = quietPage(), page = quiet.contentDocument!
+    try {
+      const host = page.createElement('div')
+      const takeBack = show(copy, host)
+      refuseEndless(copy, (el) => page.defaultView!.getComputedStyle(el))
+      takeBack()
+    } finally {
+      quiet.remove()
+    }
+  }
+  return /^<svg[\s>]/.test(text) && isSame(root, copy) ? text : new XMLSerializer().serializeToString(copy)
+}
+
 /** From another page: `instanceof` doesn't know its elements. */
 const isDrawn = (el: Element): el is SVGGraphicsElement => 'getBBox' in el
 const isLine = (el: Element): el is SVGLineElement => el.localName === 'line'
 
 function parseXml(text: string, what: string): Document {
   if (text.split('<').length > MAX_TAGS) throw new PartError(TOO_DETAILED)
-  const doc = new DOMParser().parseFromString(text.replace(/^\uFEFF/, '').trimStart(), 'text/xml')
+  const doc = new DOMParser().parseFromString(trusted(text.replace(/^\uFEFF/, '').trimStart()), 'text/xml')
   if (doc.querySelector('parsererror')) throw new PartError(`${what} est illisible.`)
   return doc
 }
@@ -200,10 +266,9 @@ export function convertPart(fzp: string, drawing: string): Converted {
 
     const host = page.createElement('div')
     host.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden;contain:strict;width:1px;height:1px;overflow:hidden'
-    // A style sheet inside the drawing would otherwise reach what holds it.
-    host.attachShadow({ mode: 'open' }).append(svg)
-    page.body.append(host)
-    if ([...svg.querySelectorAll('style')].some((s) => s.textContent?.includes('url('))) refuseEndless(svg, (el) => page.defaultView!.getComputedStyle(el))
+    const styled = namesInStyles(svg)
+    const takeBack = show(svg, host)
+    if (styled) refuseEndless(svg, (el) => page.defaultView!.getComputedStyle(el))
 
     const frame = svg.getScreenCTM()!.inverse()
     const view = svg.viewBox.baseVal
@@ -268,6 +333,7 @@ export function convertPart(fzp: string, drawing: string): Converted {
     const property = (name: string) => properties.find(([n]) => n === name)?.[1] ?? ''
     const name = (textOf(part, 'title') || 'Composant').slice(0, 80)
 
+    takeBack()
     svg.setAttribute('xmlns:xlink', XLINK_NS)
     return {
       module: { name, pins, ...(ties.length > 0 && { ties }), real: { legs, body, plugs } },

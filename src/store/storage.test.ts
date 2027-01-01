@@ -19,6 +19,8 @@ const edit = async (change: (d: Awaited<ReturnType<typeof raw>>) => Promise<unkn
   d.close()
 }
 
+/** What the browser writes at once, for all the pages. */
+const notes = new Map<string, string>()
 /** A page of its own, with its own memory, over the same database as the others. */
 async function page() {
   vi.unstubAllGlobals()
@@ -29,6 +31,7 @@ async function page() {
   vi.stubGlobal('window', window)
   vi.stubGlobal('document', Object.assign(new EventTarget(), { hidden: false }))
   vi.stubGlobal('navigator', { storage: { persist } })
+  vi.stubGlobal('localStorage', { getItem: (k: string) => notes.get(k) ?? null, setItem: (k: string, v: string) => notes.set(k, v), removeItem: (k: string) => notes.delete(k) })
   const states: boolean[] = []
   await storage.startAutosave((failed) => { states.push(failed) })
   const state = editor.useEditor.getState
@@ -41,7 +44,7 @@ async function page() {
   }
 }
 
-beforeEach(() => { globalThis.indexedDB = new IDBFactory() })
+beforeEach(() => { globalThis.indexedDB = new IDBFactory(); notes.clear() })
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
 it('stores a change and finds it again', async () => {
@@ -196,4 +199,32 @@ it('does not open again and again a schematic that stops the application', async
   await c.noteCrash()
   await settle()
   expect((await page()).state().doc.id).toBe(id)
+})
+
+it('does not open again a schematic that has frozen the page, where nothing is thrown', async () => {
+  const a = await page()
+  const id = await a.start('Gel')
+  const opening = (ago: number) => notes.set('opening', JSON.stringify([id, Date.now() - ago]))
+  opening(5000) // another tab is opening it at this moment, slowly
+  const since = notes.get('opening')
+  const b = await page()
+  expect(b.state().doc.id).toBe(id)
+  expect(notes.get('opening')).toBe(since) // if it is stuck, it has been since then
+  expect(JSON.parse(notes.get('opening')!)[0]).toBe(id) // until the page has shown that it answers
+  b.window.dispatchEvent(new Event('pagehide')) // it leaves by itself: it was not frozen
+  expect(notes.has('opening')).toBe(false)
+
+  opening(60_000)
+  const c = await page()
+  expect(c.state().doc.id).not.toBe(id)
+  expect(c.state().notice).toContain('« Gel »')
+  c.window.dispatchEvent(new Event('pagehide'))
+  expect((await c.listDocs()).map((d) => d.name)).toContain('Gel')
+
+  // A mark that says something else, or nothing, changes nothing.
+  expect(await c.openDoc(id)).toBe(true)
+  for (const mark of ['', '{', '[]', '["autre", 0]', '[3, "x"]']) {
+    notes.set('opening', mark)
+    expect((await page()).state().doc.id).toBe(id)
+  }
 })

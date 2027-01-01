@@ -17,8 +17,8 @@ import { endsOf } from '../core/wires.ts'
 /** Millimeters per grid unit. */
 const UNIT = 1.27
 const mm = (units: number): string => String(Number((units * UNIT).toFixed(4)))
-/** In KiCad, ${VALUE} stands for something else: such a name would be replaced, and connect other things. */
-const quote = (text: string): string => `"${cleanText(text).replace(/\$\{([^}]*)\}?/g, '$($1)').replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+/** In KiCad, ${VALUE} and @{1+1} stand for something else: such a text would be replaced. */
+const quote = (text: string): string => `"${cleanText(text).replace(/([$@])\{([^}]*)\}?/g, '$1($2)').replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
 const list = (tag: string, ...items: readonly string[]): string => `(${[tag, ...items.filter(Boolean)].join(' ')})`
 const at = (p: Point, angle?: number): string => list('at', mm(p.x), mm(p.y), angle === undefined ? '' : String(angle))
 const effects = (size = 1.27, justify = '', hide = false): string => list('effects', `(font (size ${size} ${size}))`, justify && `(justify ${justify})`, hide ? '(hide yes)' : '')
@@ -107,7 +107,7 @@ function shape(s: Shape): string {
 /** Angle from the end of a pin to its symbol, for each outward direction. */
 const PIN_ANGLE: Readonly<Record<Dir, number>> = { 0: 180, 1: 90, 2: 0, 3: 270 }
 
-interface Lib { readonly name: string; readonly def: SymbolDef; readonly text: string }
+interface Lib { readonly name: string; readonly def: SymbolDef; readonly text: string; /** Net of a supply or a ground, as KiCad names it. */ readonly power: string | null }
 
 function libSymbol(doc: SchematicDoc, def: SymbolDef, name: string, power: string | null, drivers: ReadonlySet<string>): Lib {
   const { of: numbers, printed } = pinNumbers(doc, def)
@@ -121,10 +121,31 @@ function libSymbol(doc: SchematicDoc, def: SymbolDef, name: string, power: strin
     list('symbol', quote(`${name}_0_1`), ...def.shapes.map(shape)),
     list('symbol', quote(`${name}_1_1`), ...def.pins.map((p) => list('pin', type(p), 'line', `(at ${xy(p.pos.x, p.pos.y)} ${PIN_ANGLE[p.dir]})`, `(length ${mm(p.len)})`,
       list('name', quote(power ?? (p.name || '~')), effects(inside ? 1.1 : 1.27)), list('number', quote(numbers.get(p.id)!), effects(inside ? 0.9 : 1.27))))))
-  return { name, def, text }
+  return { name, def, text, power }
 }
 
 // ----------------------------------------------------------------------------------------------------- connections
+
+/** What KiCad reads as another character between braces: A{slash}B is A/B for it. */
+const SPELLED = new Set(['dblquote', 'quote', 'lt', 'gt', 'backslash', 'slash', 'bar', 'comma', 'colon', 'space', 'dollar', 'tab', 'return', 'brace', 'amp'])
+/** Without the braces that mean something to KiCad, but those of a line over the name: ~{RST}. */
+const withoutBraces = (name: string): string => name.replace(/~\{([^{}]*)\}|[{}]/g, (all, over: string | undefined) =>
+  over === undefined ? (all === '{' ? '(' : ')') : SPELLED.has(over) ? `~(${over})` : all)
+/** A name for each net that has one. Two that are different stay so: in KiCad, the same name joins. */
+function netNames(names: Iterable<string>): ReadonlyMap<string, string> {
+  const all = [...new Set(names)], given = new Map<string, string>()
+  const taken = new Set(all.filter((n) => withoutBraces(n) === n))
+  for (const name of all) {
+    let written = withoutBraces(name)
+    if (written !== name) {
+      if (taken.has(written)) written = [...written].slice(0, 150).join('') // what is added must not be cut
+      while (taken.has(written)) written += '_'
+      taken.add(written)
+    }
+    given.set(name, written)
+  }
+  return given
+}
 
 interface Drawn {
   readonly segments: readonly (readonly [Point, Point])[]
@@ -241,7 +262,7 @@ function instance(doc: SchematicDoc, c: Component, lib: Lib, ref: string, root: 
     return list('property', quote(name), quote(text), at(move(field ? { x: field.pos.x, y: field.pos.y - 0.45 } : c.pos), field ? upright : 0), effects(1.27, side, !field))
   }
   const fields = fieldsOf(doc, c)
-  const value = def.netName ? c.value || def.netName : fields.value?.text || c.value || def.name
+  const value = lib.power ?? (fields.value?.text || c.value || def.name)
   const { of: numbers } = pinNumbers(doc, def)
   return list('symbol', `(lib_id ${quote(`BreadLoom:${lib.name}`)})`, at(move(c.pos), turn), c.mirror ? '(mirror y)' : '', '(unit 1) (exclude_from_sim no) (in_bom yes) (on_board yes) (dnp no)',
     `(uuid "${uuid(doc.id, c.id)}")`, property('Reference', ref, fields.ref), property('Value', value, fields.value), property('Footprint', ''), property('Datasheet', ''), property('Description', def.name),
@@ -257,11 +278,13 @@ export function toKicad(doc: SchematicDoc, date = new Date()): string {
   const components = Object.values(doc.components)
   const drivers = driversOf(doc, untiedNets(doc).nets)
   const { segments, labels } = connections(doc)
+  const supplyOf = (c: Component): string | null => { const { netName } = defOf(doc, c.kind); return netName ? c.value || netName : null }
+  const nets = netNames([...labels.map((l) => l.name), ...components.flatMap((c) => supplyOf(c) ?? [])])
 
   const libs = new Map<string, Lib>(), names = new Set<string>()
   const libOf = (c: Component): Lib => {
     const def = defOf(doc, c.kind)
-    const power = def.netName ? c.value || def.netName : null
+    const supply = supplyOf(c), power = supply === null ? null : nets.get(supply)!
     const id = power === null ? c.kind : `${c.kind}/${power}`
     let lib = libs.get(id)
     if (!lib) {
@@ -283,7 +306,7 @@ export function toKicad(doc: SchematicDoc, date = new Date()): string {
     ...computeNets(doc).junctions.map((p) => list('junction', at(move(p)), '(diameter 0) (color 0 0 0 0)', `(uuid "${uuid(doc.id, 'junction', key(p))}")`)),
     ...Object.values(doc.noConnects).map((p) => list('no_connect', at(move(p)), `(uuid "${uuid(doc.id, 'nc', key(p))}")`)),
     ...segments.map(([a, b]) => list('wire', `(pts ${[a, b].map(move).map((p) => `(xy ${mm(p.x)} ${mm(p.y)})`).join(' ')})`, stroke(0), `(uuid "${uuid(doc.id, 'wire', key(a), key(b))}")`)),
-    ...labels.map((l) => list('global_label', quote(l.name), '(shape passive)', at(move(l.pos), LABEL_ANGLE[l.dir]), effects(1.27, l.dir === 0 || l.dir === 3 ? 'left' : 'right'), `(uuid "${uuid(doc.id, 'label', key(l.pos), l.name)}")`)),
+    ...labels.map((l) => list('global_label', quote(nets.get(l.name)!), '(shape passive)', at(move(l.pos), LABEL_ANGLE[l.dir]), effects(1.27, l.dir === 0 || l.dir === 3 ? 'left' : 'right'), `(uuid "${uuid(doc.id, 'label', key(l.pos), l.name)}")`)),
     ...symbols,
     '(sheet_instances (path "/" (page "1")))',
   ].join('\n')}\n)\n`

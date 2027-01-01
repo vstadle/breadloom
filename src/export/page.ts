@@ -3,9 +3,15 @@ import { cleanText } from '../core/text.ts'
 import type { SchematicDoc } from '../core/types.ts'
 import { placedParts, realPart } from '../wiring/footprints.ts'
 
+/** What Windows keeps for itself, whatever the extension. */
+const RESERVED = /^(con|prn|aux|nul|com\d|lpt\d)$/i
+/** Bytes: most file systems refuse names over 255, and a letter takes up to four. */
+const LONGEST = 200
 /** Name of an exported file: the name of the schematic, without what file systems refuse. */
 export function fileName(name: string, view: string | null, extension: string): string {
-  const clean = name.replace(/[\\/:*?"<>|\p{Cc}]+/gu, ' ').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '').slice(0, 100).trim()
+  let clean = cleanText(name).replace(/[\\/:*?"<>|\p{Cc}]+/gu, ' ').replace(/\s+/g, ' ').replace(/^[. ]+|[. ]+$/g, '').slice(0, 100).trim()
+  while (new TextEncoder().encode(clean).length > LONGEST) clean = [...clean].slice(0, -1).join('')
+  if (RESERVED.test(clean.split('.')[0]!)) clean = `Schéma ${clean}`
   return `${clean || 'Schéma'}${view ? ` - ${view}` : ''}.${extension}`
 }
 
@@ -23,7 +29,7 @@ export function wrap(text: string, width: number, measure: (s: string) => number
   return line ? [...lines, line] : lines
 }
 
-const LICENSE_PAGE: Readonly<Record<string, string>> = { 'CC BY-SA 3.0': 'creativecommons.org/licenses/by-sa/3.0' }
+const LICENSE_PAGE: ReadonlyMap<string, string> = new Map([['CC BY-SA 3.0', 'creativecommons.org/licenses/by-sa/3.0']])
 
 /** Authors of the library drawings visible in the wiring view. Their license asks for it wherever the drawing is shown. */
 export function creditsOf(doc: SchematicDoc): string[] {
@@ -36,7 +42,7 @@ export function creditsOf(doc: SchematicDoc): string[] {
     byLicense.set(credit.license, (byLicense.get(credit.license) ?? new Set()).add(part))
   }
   return [...byLicense].map(([license, parts]) => license
-    ? `Dessins de composants\u00a0: ${[...parts].join(', ')}. Adaptés, sous licence ${license}${LICENSE_PAGE[license] ? `\u00a0: ${LICENSE_PAGE[license]}` : ''}`
+    ? `Dessins de composants\u00a0: ${[...parts].join(', ')}. Adaptés, sous licence ${license}${LICENSE_PAGE.has(license) ? `\u00a0: ${LICENSE_PAGE.get(license)}` : ''}`
     : `Dessins importés\u00a0: ${[...parts].join(', ')}`)
 }
 

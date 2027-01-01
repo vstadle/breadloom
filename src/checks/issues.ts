@@ -80,11 +80,17 @@ function* shorts(x: Circuit): Generator<Issue> {
   }
 }
 
+/** Pins compared two by two, and pairs of parts told about. No sheet drawn by hand comes close. */
+const MANY = 2_000_000, MANY_PAIRS = 1000
+
 function* voltages(x: Circuit): Generator<Issue> {
   const senders = new Map<string, { from: NetPin; to: NetPin[]; volts: number; max: number }>()
+  let left = MANY
   for (const net of x.nets.nets) {
     if (x.shorted.has(net.index)) continue
     const volts = x.rails.get(net.index)?.volts ?? null
+    /** What each pin puts on the net, found once for all those that receive it. */
+    const sending = net.pins.flatMap((q) => { const v = sent(x, q); return v === null ? [] : [{ q, v }] })
     for (const p of net.pins) {
       const range = peak(x, p.component, p.pin)
       if (!range) continue
@@ -93,11 +99,18 @@ function* voltages(x: Circuit): Generator<Issue> {
         yield overvoltage(x, p, volts, max)
         continue
       }
-      for (const q of net.pins) {
-        const v = q.component === p.component ? null : sent(x, q)
-        if (v === null || v <= high) continue
+      if (sending.length > left) { x.isPartial = true; continue }
+      left -= sending.length
+      let known: { from: NetPin; to: NetPin[]; volts: number; max: number } | undefined
+      for (const { q, v } of sending) {
+        if (v <= high || q.component === p.component) continue
         const pair = `${q.component}|${p.component}`
-        senders.set(pair, { from: q, volts: v, max, to: [...(senders.get(pair)?.to ?? []), p] })
+        if (known?.from.component !== q.component) known = senders.get(pair) // the pins of a part follow each other
+        if (known) {
+          Object.assign(known, { from: q, volts: v, max })
+          known.to.push(p)
+        } else if (senders.size < MANY_PAIRS) senders.set(pair, (known = { from: q, volts: v, max, to: [p] }))
+        else x.isPartial = true
       }
     }
   }
@@ -204,7 +217,8 @@ function* looseEnds(x: Circuit): Generator<Issue> {
     const basic = basicOf(c.kind)
     // Pins it can't work without: at least one of each group.
     const groups = basic ? basic.needed ?? def.pins.map((p) => [p.id]) : roles.length === 2 ? roles : []
-    const pinOf = (id: string) => def.pins.find((p) => p.id === id)!
+    const byId = new Map(def.pins.map((p) => [p.id, p]))
+    const pinOf = (id: string) => byId.get(id)!
     const linked = (id: string) => x.connected(c.id, pinOf(id))
     if (!groups.some((g) => g.some(linked))) continue // just placed, not wired yet
     // A pin with a wire that leads nowhere is reported with its wire.
@@ -227,7 +241,9 @@ function* looseEnds(x: Circuit): Generator<Issue> {
     const { pins } = nets.nets[nets.ofPoint.get(key(label.pos))!]!
     const inside = pins[0] && tiedPins(x.def(pins[0].component)).find((t) => t.includes(pins[0]!.pin.id))
     if (pins.some((p) => p.component !== pins[0]!.component || (p.pin.id !== pins[0]!.pin.id && !inside?.includes(p.pin.id)))) continue
-    lone.set(fold(label.name), [...(lone.get(fold(label.name)) ?? []), { label, pins: pins.slice(0, 1) }])
+    const name = fold(label.name), same = lone.get(name) ?? []
+    lone.set(name, same)
+    same.push({ label, pins: pins.slice(0, 1) })
   }
   for (const found of lone.values()) {
     const names = [...new Set(found.map((f) => f.label.name))].map(quoted)
@@ -263,6 +279,15 @@ function* reserved(x: Circuit): Generator<Issue> {
   }
 }
 
+/** Said last, once the other rules have given up or not. */
+function* partial(x: Circuit): Generator<Issue> {
+  if (!x.isPartial) return
+  yield {
+    id: 'partial:sheet', level: 'info', title: 'Circuit trop complexe pour tout calculer',
+    detail: 'Les contrôles des tensions et des courants sont incomplets : il peut y avoir des erreurs sans alerte. Vérifie-les toi-même avant de brancher.', pins: [],
+  }
+}
+
 // ---------------------------------------------------------------------------------------------------------- results
 
 const cache = new WeakMap<SchematicDoc, readonly Issue[]>()
@@ -273,7 +298,7 @@ export function findIssues(doc: SchematicDoc): readonly Issue[] {
   let issues = cache.get(doc)
   if (!issues) {
     const x = new Circuit(doc)
-    issues = [shorts, voltages, overvoltages, outputs, buses, supplies, grounds, looseEnds, leds, reserved].flatMap((rule) => [...rule(x)]).sort((a, b) => RANK[a.level] - RANK[b.level])
+    issues = [shorts, voltages, overvoltages, outputs, buses, supplies, grounds, looseEnds, leds, reserved, partial].flatMap((rule) => [...rule(x)]).sort((a, b) => RANK[a.level] - RANK[b.level])
     cache.set(doc, issues)
   }
   return issues

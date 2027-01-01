@@ -4,6 +4,7 @@ import { formatAmps, formatQuantity, parseQuantity } from '../core/units.ts'
 import { basicOf } from '../parts/basics.ts'
 import { GPIO, isClosed, MARGIN, MODELLED } from '../simulation/models.ts'
 import { solvePiece, type Piece, type PieceResult } from '../simulation/simulate.ts'
+import { OverBudget, spend, within, type Budget } from '../simulation/solver.ts'
 import { inVolts, isBoard, peak, sends, sent, type Circuit } from './circuit.ts'
 import { list, overvoltage, type Issue } from './issue.ts'
 
@@ -105,11 +106,32 @@ function blocksOf(x: Circuit): Block[] {
   return found
 }
 
-const cache = new WeakMap<Circuit, readonly Block[]>()
-function blocks(x: Circuit): readonly Block[] {
-  let found = cache.get(x)
-  if (!found) cache.set(x, (found = blocksOf(x)))
-  return found
+/**
+ * What all these calculations may take, in operations of the solver: less than a second, and forty times what the heaviest
+ * circuit of the tests takes. A circuit of many transistors that never settles would otherwise freeze the page at each change.
+ */
+const ENOUGH = 200_000_000
+
+interface Work { readonly blocks: readonly Block[]; readonly budget: Budget }
+const cache = new WeakMap<Circuit, Work>()
+function workOf(x: Circuit): Work {
+  let work = cache.get(x)
+  if (!work) cache.set(x, (work = { blocks: blocksOf(x), budget: { left: ENOUGH } }))
+  return work
+}
+
+/** Applies a rule to each block, until the budget is used up. Of the block under way then, nothing is said: it was only half looked at. */
+function* inBlocks(x: Circuit, rule: (block: Block) => Iterable<Issue>): Generator<Issue> {
+  const { blocks, budget } = workOf(x)
+  for (const block of blocks) {
+    try {
+      yield* within(budget, () => [...rule(block)])
+    } catch (e) {
+      if (!(e instanceof OverBudget)) throw e
+      x.isPartial = true
+      return
+    }
+  }
 }
 
 const gpioOf = (x: Circuit, p: NetPin) => GPIO[x.doc.components[p.component]!.kind]
@@ -136,14 +158,21 @@ const loadOf = (p: NetPin, max: number): number => (p.pin.type === 'power_in' ? 
 const NOTHING = 1e9
 
 /** A pin that bears only so much: see peak. */
-interface Target { readonly p: NetPin; readonly net: number; readonly max: number; readonly high: number }
+interface Target {
+  readonly p: NetPin
+  readonly net: number
+  readonly max: number
+  readonly high: number
+  /** Two pins of a board on the same track are one. */
+  readonly track: string
+}
 interface Hit { readonly volts: number; readonly when: string }
 
-const harms = ({ high }: Target, volts: number): boolean => volts > high || volts < -MARGIN
+const harms = ({ high }: Pick<Target, 'high'>, volts: number): boolean => volts > high || volts < -MARGIN
 
 const targetsOf = (x: Circuit, nets: readonly number[]): Target[] => nets.flatMap((net) => x.nets.nets[net]!.pins.flatMap((p): Target[] => {
   const range = peak(x, p.component, p.pin)
-  return range ? [{ p, net, ...range }] : []
+  return range ? [{ p, net, ...range, track: `${p.component}/${net}` }] : []
 }))
 
 /** The strongest output on each net, of a module or of a board. */
@@ -166,7 +195,8 @@ function gateDrives(x: Circuit, { parts, nets }: Block): Piece['held'][] {
     return gates.has(a) ? [b] : gates.has(b) ? [a] : []
   }))
   const commands = nets.filter((n) => gates.has(n) || behind.has(n))
-  return [[], driven(x, commands, () => true), driven(x, commands, () => false)]
+  const high = driven(x, commands, () => true)
+  return high.length ? [[], high, driven(x, commands, () => false)] : [[]] // without a GPIO, the three are the same
 }
 
 /** Looks in a block for the first setting that harms each pin, with something more held at a voltage. */
@@ -189,7 +219,8 @@ function searchIn(x: Circuit, block: Block): (wanted: readonly Target[], more?: 
   return (wanted, more = []) => {
     const hits = new Map<Target, Hit>()
     // Only a voltage that is too much by itself can harm: the others need no calculation.
-    const left = new Set(wanted.filter((t) => [...fixed, ...more].some((h) => harms(t, h.volts))))
+    const volts = [...new Set([...fixed, ...more].map((h) => h.volts))]
+    const left = new Set(wanted.filter((t) => volts.some((v) => harms(t, v))))
     const loads = new Map<number, number>()
     for (const { p, net, max } of left) loads.set(net, Math.min(loads.get(net) ?? Infinity, loadOf(p, max)))
     for (const { parts, pressed, when } of block.settings) {
@@ -198,10 +229,11 @@ function searchIn(x: Circuit, block: Block): (wanted: readonly Target[], more?: 
         const piece: Piece = { parts, pressed, held: [...fixed, ...drive, ...more] }
         const solved = solvePiece(x, { ...piece, loads })
         if (!solved) continue
+        spend(left.size)
+        const ruled = new Set(drive.map((d) => d.net))
         for (const t of left) {
           const volts = solved.volts(t.net)
-          const isDriven = drive.some((d) => d.net === t.net)
-          if (isDriven || !harms(t, volts) || isProtected(t, volts, piece)) continue
+          if (ruled.has(t.net) || !harms(t, volts) || isProtected(t, volts, piece)) continue
           hits.set(t, { volts: announced(t, volts, piece), when })
           left.delete(t)
         }
@@ -211,38 +243,36 @@ function searchIn(x: Circuit, block: Block): (wanted: readonly Target[], more?: 
   }
 }
 
-export function* overvoltages(x: Circuit): Generator<Issue> {
-  for (const block of blocks(x)) {
-    const targets = targetsOf(x, block.nets)
-    if (!targets.length) continue
-    const search = searchIn(x, block)
-    const said = new Set<string>()
-    const keyOf = ({ p, net }: Target) => `${p.component}/${net}` // two pins of a board on the same track are one
+export const overvoltages = (x: Circuit): Generator<Issue> => inBlocks(x, function* (block) {
+  const targets = targetsOf(x, block.nets)
+  if (!targets.length) return
+  const search = searchIn(x, block)
+  const said = new Set<string>()
 
-    // First what the supplies do.
-    for (const [t, { volts, when }] of search(targets)) {
-      if (said.has(keyOf(t))) continue
-      said.add(keyOf(t))
-      yield overvoltage(x, t.p, volts, t.max, when)
-    }
-    // Then the outputs of a module or of another board, further away: next to the pin, the rule on levels says it.
-    for (const output of outputsOf(x, block.nets)) {
-      const { from } = output
-      const others = targets.filter((t) => t.net !== output.net && t.p.component !== from.component && !said.has(keyOf(t)) && harms(t, output.volts))
-      if (!others.length) continue
-      for (const [t, { volts }] of search(others, [output])) {
-        if (said.has(keyOf(t))) continue
-        said.add(keyOf(t))
-        const { component, pin } = t.p
-        yield {
-          id: `level:${from.component}|${pinKey(component, pin.id)}`, level: 'warning', title: `${x.name(from.component)} peut envoyer ${inVolts(volts)} à ${x.name(component)}`,
-          detail: `${pin.name} supporte ${inVolts(t.max)} au maximum, et ce qui les sépare ne baisse pas assez la tension. Ajoute une résistance entre ${pin.name} et la masse, pour faire un diviseur.`,
-          pins: [from, t.p].map((q) => ({ component: q.component, pin: q.pin.id })),
-        }
+  // First what the supplies do.
+  for (const [t, { volts, when }] of search(targets)) {
+    if (said.has(t.track)) continue
+    said.add(t.track)
+    yield overvoltage(x, t.p, volts, t.max, when)
+  }
+  // Then the outputs of a module or of another board, further away: next to the pin, the rule on levels says it.
+  for (const output of outputsOf(x, block.nets)) {
+    const { from } = output
+    spend(targets.length)
+    const others = targets.filter((t) => harms(t, output.volts) && t.net !== output.net && t.p.component !== from.component && !said.has(t.track))
+    if (!others.length) continue
+    for (const [t, { volts }] of search(others, [output])) {
+      if (said.has(t.track)) continue
+      said.add(t.track)
+      const { component, pin } = t.p
+      yield {
+        id: `level:${from.component}|${pinKey(component, pin.id)}`, level: 'warning', title: `${x.name(from.component)} peut envoyer ${inVolts(volts)} à ${x.name(component)}`,
+        detail: `${pin.name} supporte ${inVolts(t.max)} au maximum, et ce qui les sépare ne baisse pas assez la tension. Ajoute une résistance entre ${pin.name} et la masse, pour faire un diviseur.`,
+        pins: [from, t.p].map((q) => ({ component: q.component, pin: q.pin.id })),
       }
     }
   }
-}
+})
 
 // --------------------------------------------------------------------------------------------------------------- LEDs
 
@@ -303,72 +333,70 @@ function resistorFor(x: Circuit, lamp: Lamp, worst: Worst | undefined, volts: nu
   return RESISTORS[high]!
 }
 
-export function* leds(x: Circuit): Generator<Issue> {
+export const leds = (x: Circuit): Generator<Issue> => inBlocks(x, function* (block) {
   const said = new Set<Id>()
-  for (const block of blocks(x)) {
-    const { parts } = block
-    const lamps = parts.flatMap((c) => (basicOf(c.kind)?.light?.colors ?? []).map((color): Lamp => ({ c, color })))
-    if (!lamps.length) continue
-    const bareOf = bareIn(x, block)
-    const worst = worstIn(x, block, lamps)
-    const mostOf = (l: Lamp) => worst.get(lampKey(l))?.amps ?? 0
+  const { parts } = block
+  const lamps = parts.flatMap((c) => (basicOf(c.kind)?.light?.colors ?? []).map((color): Lamp => ({ c, color })))
+  if (!lamps.length) return
+  const bareOf = bareIn(x, block)
+  const worst = worstIn(x, block, lamps)
+  const mostOf = (l: Lamp) => worst.get(lampKey(l))?.amps ?? 0
 
-    // A matrix gets one alert, not one for each of its LEDs: the same mistake is behind them all. Its worst LED comes first.
-    const order = [...new Set(lamps.map((l) => l.c))]
-    const peakOf = (c: Component) => Math.max(...lamps.filter((l) => l.c === c).map(mostOf))
-    const crowd = order.filter((c) => peakOf(c) > LED_LIMIT).sort((a, b) => peakOf(b) - peakOf(a))
-    const isMatrix = crowd.length > 4
-    if (isMatrix) order.unshift(crowd[0]!)
+  // A matrix gets one alert, not one for each of its LEDs: the same mistake is behind them all. Its worst LED comes first.
+  const order = [...new Set(lamps.map((l) => l.c))]
+  const peaks = new Map(order.map((c) => [c, Math.max(...lamps.filter((l) => l.c === c).map(mostOf))]))
+  const crowd = order.filter((c) => peaks.get(c)! > LED_LIMIT).sort((a, b) => peaks.get(b)! - peaks.get(a)!)
+  const isMatrix = crowd.length > 4
+  if (isMatrix) order.unshift(crowd[0]!)
 
-    for (const c of new Set(order)) {
-      if (said.has(c.id)) continue
-      // Its colors that get too much, or else those that nothing limits.
-      const mine = lamps.filter((l) => l.c === c)
-      const over = mine.filter((l) => mostOf(l) > LED_LIMIT)
-      const bare = mine.filter((l) => bareOf(l.c, l.color) !== null)
-      const wrong = over.length ? over : bare
-      if (!wrong.length) continue
-      const top = [...wrong].sort((a, b) => mostOf(b) - mostOf(a))[0]!
-      const most = worst.get(lampKey(top))
-      const added = resistorFor(x, top, most, bareOf(c, top.color))
+  for (const c of new Set(order)) {
+    if (said.has(c.id)) continue
+    // Its colors that get too much, or else those that nothing limits.
+    const mine = lamps.filter((l) => l.c === c)
+    const over = mine.filter((l) => mostOf(l) > LED_LIMIT)
+    const bare = mine.filter((l) => bareOf(l.c, l.color) !== null)
+    const wrong = over.length ? over : bare
+    if (!wrong.length) continue
+    const top = [...wrong].sort((a, b) => mostOf(b) - mostOf(a))[0]!
+    const most = worst.get(lampKey(top))
+    const added = resistorFor(x, top, most, bareOf(c, top.color))
 
-      // Those in the same row are right with the same resistor.
-      const before = most && over.length ? solvePiece(x, most.piece) : null
-      const after = most && over.length ? solvePiece(x, { ...most.piece, series: new Map([[lampKey(top), added]]) }) : null
-      const eased = before && after ? lamps.filter((l) => l.c !== c && !said.has(l.c.id) && ampsOf(before, l) > LED_LIMIT && ampsOf(after, l) <= LED_LIMIT) : []
-      const row = isMatrix && c === crowd[0] ? crowd.slice(1) : [...new Set(eased.map((l) => l.c))]
-      for (const o of [c, ...row]) said.add(o.id)
+    // Those in the same row are right with the same resistor.
+    const before = most && over.length ? solvePiece(x, most.piece) : null
+    const after = most && over.length ? solvePiece(x, { ...most.piece, series: new Map([[lampKey(top), added]]) }) : null
+    const eased = before && after ? lamps.filter((l) => l.c !== c && !said.has(l.c.id) && ampsOf(before, l) > LED_LIMIT && ampsOf(after, l) <= LED_LIMIT) : []
+    const row = isMatrix && c === crowd[0] ? crowd.slice(1) : [...new Set(eased.map((l) => l.c))]
+    for (const o of [c, ...row]) said.add(o.id)
 
-      // The only resistor around is in the same row: a larger one takes its place.
-      const [own, second] = parts.filter((p) => p.kind === 'resistor' || p.kind === 'potentiometer')
-      const now = own && parseQuantity(own.value)
-      const isAlone = own?.kind === 'resistor' && !second && most !== undefined && Math.abs(Math.abs(before?.amps(own.id, '1') ?? 0) - most.amps) < 0.01 * most.amps
-      const advice = isAlone && now ? `Prends une résistance plus forte que ${own.ref}, par exemple ${formatQuantity(usual(now + added), 'Ω')}.`
-        : `Ajoute une résistance en série, par exemple ${formatQuantity(added, 'Ω')}.`
+    // The only resistor around is in the same row: a larger one takes its place.
+    const [own, second] = parts.filter((p) => p.kind === 'resistor' || p.kind === 'potentiometer')
+    const now = own && parseQuantity(own.value)
+    const isAlone = own?.kind === 'resistor' && !second && most !== undefined && Math.abs(Math.abs(before?.amps(own.id, '1') ?? 0) - most.amps) < 0.01 * most.amps
+    const advice = isAlone && now ? `Prends une résistance plus forte que ${own.ref}, par exemple ${formatQuantity(usual(now + added), 'Ω')}.`
+      : `Ajoute une résistance en série, par exemple ${formatQuantity(added, 'Ω')}.`
 
-      const on = mine.length > 1 ? ` sur ${list(wrong.map((l) => l.color))}` : ''
-      const pins = [
-        ...wrong.map((l) => ({ component: c.id, pin: l.color })), { component: c.id, pin: basicOf(c.kind)!.light!.common },
-        ...row.flatMap((o) => x.def(o.id).pins.map((p) => ({ component: o.id, pin: p.id }))),
-      ]
-      if (!over.length) {
-        yield { id: `led:${c.id}`, level: 'info', title: `${c.ref} n’a pas de résistance${on}`, detail: `Trop de courant peut y passer et l’abîmer. ${advice}`, pins }
-        continue
-      }
-      const names = row.length > 3 ? `${row.length + 1} LED` : list([c, ...row].map((o) => o.ref))
-      const isMany = row.length > 0
-      const title = own && over.some((l) => !bare.includes(l)) ? `${names} ${isMany ? 'reçoivent' : 'reçoit'} trop de courant${on}` : `${names} ${isMany ? 'n’ont' : 'n’a'} pas de résistance${on}`
-      const isBurnt = most!.amps > 2 * LED_LIMIT
-      const flows = formatAmps(Number(most!.amps.toPrecision(2)))
-      const pass = flows.startsWith('1 ') || flows.startsWith('1,') ? 'passe' : 'passent'
-      yield {
-        // Not the id of the simple remark: ignoring that one must not hide this one, once the supply is stronger.
-        id: `ledover:${c.id}`, level: isBurnt ? 'error' : 'warning', title, pins,
-        detail: `${most!.when || 'À cette tension, '}${flows} y ${pass}, pour 20 mA conseillés : ${isBurnt ? 'de quoi brûler aussitôt' : 'de quoi s’abîmer vite'}. ${advice}`,
-      }
+    const on = mine.length > 1 ? ` sur ${list(wrong.map((l) => l.color))}` : ''
+    const pins = [
+      ...wrong.map((l) => ({ component: c.id, pin: l.color })), { component: c.id, pin: basicOf(c.kind)!.light!.common },
+      ...row.flatMap((o) => x.def(o.id).pins.map((p) => ({ component: o.id, pin: p.id }))),
+    ]
+    if (!over.length) {
+      yield { id: `led:${c.id}`, level: 'info', title: `${c.ref} n’a pas de résistance${on}`, detail: `Trop de courant peut y passer et l’abîmer. ${advice}`, pins }
+      continue
+    }
+    const names = row.length > 3 ? `${row.length + 1} LED` : list([c, ...row].map((o) => o.ref))
+    const isMany = row.length > 0
+    const title = own && over.some((l) => !bare.includes(l)) ? `${names} ${isMany ? 'reçoivent' : 'reçoit'} trop de courant${on}` : `${names} ${isMany ? 'n’ont' : 'n’a'} pas de résistance${on}`
+    const isBurnt = most!.amps > 2 * LED_LIMIT
+    const flows = formatAmps(Number(most!.amps.toPrecision(2)))
+    const pass = flows.startsWith('1 ') || flows.startsWith('1,') ? 'passe' : 'passent'
+    yield {
+      // Not the id of the simple remark: ignoring that one must not hide this one, once the supply is stronger.
+      id: `ledover:${c.id}`, level: isBurnt ? 'error' : 'warning', title, pins,
+      detail: `${most!.when || 'À cette tension, '}${flows} y ${pass}, pour 20 mA conseillés : ${isBurnt ? 'de quoi brûler aussitôt' : 'de quoi s’abîmer vite'}. ${advice}`,
     }
   }
-}
+})
 
 /** Nets on the side of an anode. A GPIO there lights the LED on Haut. */
 function sidesOf(x: Circuit, parts: readonly Component[]): Set<number> {
@@ -394,8 +422,14 @@ function bareIn(x: Circuit, { parts }: Block): (c: Component, color: string) => 
     across.set(a, [...(across.get(a) ?? []), b])
     across.set(b, [...(across.get(b) ?? []), a])
   }
-  /** Voltages that reach a net without any resistor on the way. Null when one of them is unknown. */
-  const reaching = (from: number): (number | null)[] => {
+  const found = new Map<number, readonly (number | null)[]>()
+  /** Voltages that reach a net without any resistor on the way, each of them once. Null when one of them is unknown. */
+  const reaching = (from: number): readonly (number | null)[] => {
+    let volts = found.get(from)
+    if (!volts) found.set(from, (volts = [...new Set(search(from))]))
+    return volts
+  }
+  const search = (from: number): (number | null)[] => {
     const seen = new Set([from])
     for (const n of seen) { // grows while it is read
       if (n === from || !x.rails.has(n)) for (const next of across.get(n) ?? []) seen.add(next)

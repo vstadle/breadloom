@@ -26,6 +26,10 @@ describe('file names', () => {
     expect(fileName('a/b\\c: "d" <e>|f?*\n', null, 'json')).toBe('a b c d e f.json')
     expect(fileName('../..', 'schéma', 'png')).toBe('Schéma - schéma.png')
     expect(fileName('x'.repeat(300), null, 'svg')).toHaveLength(104)
+    expect(new TextEncoder().encode(fileName('電'.repeat(200), 'câblage', 'kicad_sch')).length).toBeLessThan(255)
+    expect(fileName('con', null, 'json')).toBe('Schéma con.json')
+    expect(fileName('aux.1', null, 'json')).toBe('Schéma aux.1.json')
+    expect(fileName('facture\u202Efdp', null, 'json')).toBe('facturefdp.json') // its real extension is not hidden
   })
 })
 

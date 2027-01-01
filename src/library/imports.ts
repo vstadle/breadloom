@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { ModuleDef } from '../core/types.ts'
 import { parseModule } from '../store/schema.ts'
 import { deleteImport, listImports, saveImport } from '../store/storage.ts'
+import { toBase64 } from './base64.ts'
 import { convertPart } from './convert.ts'
 import { PartError } from './partError.ts'
 import { drawingOf, unpackPart } from './import.ts'
@@ -13,12 +14,6 @@ const MAX_DRAWING = 3_000_000
 export const useImports = create<{ parts: readonly ModuleDef[] }>()(() => ({ parts: [] }))
 
 export const readImports = async (): Promise<void> => useImports.setState({ parts: await listImports() })
-
-function base64(text: string): string {
-  let binary = ''
-  for (const b of new TextEncoder().encode(text)) binary += String.fromCharCode(b)
-  return btoa(binary)
-}
 
 async function idOf(data: Uint8Array<ArrayBuffer>): Promise<string> {
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', data))
@@ -32,7 +27,7 @@ export async function importPart(file: File): Promise<ModuleDef> {
   const { fzp, svg } = await unpackPart(data)
   const part = convertPart(fzp, svg)
   const { drawing, type } = await drawingOf(part.svg, part.art)
-  const src = type === 'webp' ? `data:image/webp;base64,${drawing}` : `data:image/svg+xml;base64,${base64(drawing)}`
+  const src = type === 'webp' ? `data:image/webp;base64,${drawing}` : `data:image/svg+xml;base64,${toBase64(drawing)}`
   if (src.length > MAX_DRAWING) throw new PartError('Le dessin de ce composant est trop lourd.')
   // Checked like any part read again later: one that is refused then would take the whole schematic with it.
   const module = parseModule({

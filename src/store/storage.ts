@@ -1,6 +1,8 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import { MAX_TEXT } from '../core/text.ts'
 import type { Id, ModuleDef, SchematicDoc } from '../core/types.ts'
+import { PartError } from '../library/partError.ts'
+import { withCleanDrawings } from '../library/received.ts'
 import { newId } from '../core/wires.ts'
 import { plantGptNode } from '../examples/plantgpt.ts'
 import { continueAs, QUIET, useEditor } from './editor.ts'
@@ -118,6 +120,52 @@ export const saveDoc = (doc: SchematicDoc): Promise<void> => inTurn(async () => 
   if (!waiting.size) report(false)
 })
 
+/** A page that still answers after this time has drawn what it opened, in milliseconds. */
+const CALM = 3000
+/** A mark as old as this is the one of a page that never came back. Before, it may be another tab that starts slowly. */
+const FROZEN = 10_000
+const OPENING = 'opening'
+/** What was being opened, and since when. */
+function marked(): readonly [Id, number] | null {
+  try {
+    const [id, since] = JSON.parse(localStorage.getItem(OPENING) ?? '[]') as [unknown?, unknown?]
+    return typeof id === 'string' && typeof since === 'number' ? [id, since] : null
+  } catch { return null }
+}
+function note(opening: Id | null): void {
+  try {
+    if (opening === null) localStorage.removeItem(OPENING)
+    // Tried again and again in a hurry, it has been stuck since the first time.
+    else if (marked()?.[0] !== opening) localStorage.setItem(OPENING, JSON.stringify([opening, Date.now()]))
+  } catch { /* storage is blocked: nothing is opened again at the next visit either */ }
+}
+/** The schematic that a page began to open and never finished. */
+function frozen(): Id | null {
+  const mark = marked()
+  return mark && Date.now() - mark[1] > FROZEN ? mark[0] : null
+}
+let calm: ReturnType<typeof setTimeout> | undefined
+function endOpening(): void {
+  if (calm === undefined) return // the mark of another tab
+  clearTimeout(calm)
+  calm = undefined
+  note(null)
+}
+/**
+ * Puts a schematic on screen, and notes it until the page has shown that it still answers. One can be valid and endless to
+ * draw: nothing is thrown then, as noteCrash expects, the page never comes back, and it would be the same at each visit. The
+ * mark is not with the schematics, since it has to be written at once.
+ */
+function show(doc: SchematicDoc): void {
+  note(doc.id)
+  clearTimeout(calm)
+  try {
+    loadDoc(doc)
+  } finally {
+    calm = setTimeout(endOpening, CALM)
+  }
+}
+
 /** Leaves the screen as it is, and says why. */
 function refuse(name: string, data: unknown): false {
   useEditor.setState({ ...QUIET, notice: isNewer(data)
@@ -130,7 +178,7 @@ function refuse(name: string, data: unknown): false {
 export async function openDoc(id: Id): Promise<boolean> {
   const held = unsaved().find((doc) => doc.id === id)
   if (held) { // newer than what is stored
-    loadDoc(held)
+    show(held)
     return true
   }
   const d = await open()
@@ -141,7 +189,7 @@ export async function openDoc(id: Id): Promise<boolean> {
   }
   const doc = parseDoc(stored.doc)
   if (!doc) return refuse(stored.name, stored.doc)
-  loadDoc(doc)
+  show(doc)
   kept.set(id, { doc: useEditor.getState().doc, savedAt: stored.savedAt })
   await Promise.all([d.put('settings', id, 'current'), d.delete('settings', 'crashed')])
   return true
@@ -167,6 +215,28 @@ export async function restoreDoc(stored: StoredDoc): Promise<boolean> {
   return true
 }
 
+/** Far more than anybody draws, parts, wires and names together: a file beyond that was made to stop the page. */
+const MAX_ITEMS = 20_000
+const itemsOf = ({ components, wires, labels, noConnects, wiring }: SchematicDoc): number =>
+  [components, wires, labels, noConnects, wiring.parts, wiring.boards, wiring.wires].reduce((n, items) => n + Object.keys(items).length, 0)
+
+/** What is read from a file, made safe to draw. Null when it can't be: the notice then says why. */
+function received(data: unknown): SchematicDoc | null {
+  const doc = parseDoc(data)
+  if (!doc) return null
+  const tooLarge = (why: string) => {
+    useEditor.setState({ ...QUIET, notice: `« ${doc.name} » n’a pas été ouvert : ${why}` })
+    return null
+  }
+  if (itemsOf(doc) > MAX_ITEMS) return tooLarge('il est trop grand, et bloquerait la page.')
+  try {
+    return withCleanDrawings(doc)
+  } catch (e) {
+    if (e instanceof PartError) return tooLarge('un de ses composants est trop détaillé, et bloquerait la page.')
+    throw e
+  }
+}
+
 /**
  * Opens the text of a backup file. Returns false when it isn't a schematic. When the browser holds another state of the same
  * schematic, even one that can't be read, both are kept: the file is opened as a copy.
@@ -179,13 +249,13 @@ export async function openBackup(text: string): Promise<boolean> {
     return false
   }
   if (isNewer(data)) return refuse(data !== null && typeof data === 'object' && 'name' in data ? String(data.name).slice(0, MAX_TEXT) : 'Ce fichier', data)
-  const doc = parseDoc(data)
+  const doc = received(data)
   if (!doc) return false
   // Without storage there is nothing to protect, and the file can still be opened.
   const stored = await open().then((d) => d.get('docs', doc.id)).catch(() => undefined)
   const held = unsaved().some((d) => d.id === doc.id)
   const same = stored && !held && JSON.stringify(parseDoc(stored.doc)) === JSON.stringify(doc)
-  loadDoc(same || (!stored && !held) ? doc : copyOf(doc))
+  show(same || (!stored && !held) ? doc : copyOf(doc))
   if (same) kept.set(doc.id, { doc: useEditor.getState().doc, savedAt: stored.savedAt })
   return true
 }
@@ -201,7 +271,9 @@ async function restore(): Promise<void> {
   const [current, sheet, crashed] = await Promise.all([d.get('settings', 'current'), d.get('settings', 'sheet'), d.get('settings', 'crashed')])
   if (sheet === 'wiring') useEditor.setState({ sheet }) // first, or the other view would show for a moment
   let notice: string | null = null
-  if (current && current === crashed) {
+  const stopped = frozen()
+  if (stopped) note(null)
+  if (current && (current === crashed || current === stopped)) {
     const name = (await d.get('docs', current))?.name
     await Promise.all([d.delete('settings', 'current'), d.delete('settings', 'crashed')])
     if (name) notice = `« ${name} » a arrêté BreadLoom en s’ouvrant. Il est toujours dans « Mes schémas » : tu peux réessayer de l’ouvrir.`
@@ -274,6 +346,9 @@ export function startAutosave(onState: (failed: boolean) => void): Promise<void>
       storeIn(SOON)
     })
     document.addEventListener('visibilitychange', () => { if (document.hidden) flush() })
-    window.addEventListener('pagehide', flush)
+    window.addEventListener('pagehide', () => {
+      flush()
+      endOpening() // a page that leaves by itself is not frozen
+    })
   })())
 }

@@ -168,6 +168,23 @@ describe.skipIf(!installed)('KiCad', () => {
     expect(nets.filter((n) => n.split(' ').length >= 2)).toHaveLength(names.length)
   })
 
+  it('keeps apart names that KiCad would read as the same', async () => {
+    const c = circuit()
+    const pairs = [['@{"GND"}', 'GND'], ['@{1+1}', '2'], ['A{slash}B', 'A/B'], ['{brace}X', '{X'], ['${X}', '$(X)'], ['~{RST}', '~{slash}'], ['~{slash}', '~/'], ['{A B}', '(A B)'], ['x_', 'x'], ['é', 'e\u0301']]
+    const names = [...new Set(pairs.flat())]
+    names.forEach((name, i) => {
+      c.add(`R${2 * i + 1}`, 'resistor', '1k')
+      c.add(`R${2 * i + 2}`, 'resistor', name)
+      c.net(name, `R${2 * i + 1}.1`, `R${2 * i + 2}.1`)
+    })
+    c.power('A{slash}B', 'R1.2') // a supply follows the same rule as the name of a wire
+    // A name typed here loses the space at its end, not one that is read from a file.
+    c.change((d) => ({ ...d, labels: Object.fromEntries(Object.entries(d.labels).map(([id, l]) => [id, l.name === 'x_' ? { ...l, name: 'x ' } : l])) }))
+    const nets = await kicadNets(c.doc)
+    expect(nets).toEqual(ourNets(c.doc))
+    expect(nets.filter((n) => n.split(' ').length >= 2)).toHaveLength(names.length)
+  })
+
   it('finds the same connections as us on random sheets', { timeout: 60_000 }, async () => {
     const wrong: string[] = []
     const seeds = Array.from({ length: 40 }, (_, i) => i + 1)

@@ -9,6 +9,8 @@ const OVER_HOLE = 30
 const OVER_PART = 90
 const OVER_LEG = 250 // a wire crossing a pin looks connected to it
 const MARGIN = 8
+/** Grid points that are looked at, about ten times a large sheet. Beyond, the search would take seconds for each wire. */
+const MAX_AREA = 500_000
 
 /**
  * Path of a wire from hole to hole. Nothing is forbidden, since a wire can pass over anything, but running between the
@@ -22,6 +24,7 @@ export function jumperPath(doc: SchematicDoc, from: Point, to: Point, ignore: Re
   for (const r of parts) {
     if (overlaps(r, span)) area = union(area, inflate({ x1: Math.floor(r.x1), y1: Math.floor(r.y1), x2: Math.ceil(r.x2), y2: Math.ceil(r.y2) }, 4))
   }
+  if ((area.x2 - area.x1) * (area.y2 - area.y1) > MAX_AREA) return direct({ pos: from }, { pos: to })
   const g = new Grid(area)
   const atLeast = (cost: number) => (i: number) => { g.extra[i] = Math.max(g.extra[i]!, cost) }
   const point = (p: Point, cost: number) => { if (g.inside(p.x, p.y)) atLeast(cost)(g.index(p.x, p.y)) }

@@ -3,7 +3,7 @@ import type { Component, Id } from '../core/types.ts'
 import { fieldOf } from '../parts/index.ts'
 import type { I2cAddress } from '../parts/part.ts'
 import { isBoard, type Circuit } from './circuit.ts'
-import { list, refs, type Issue } from './issue.ts'
+import { list, type Issue } from './issue.ts'
 
 /** Alerts on the I2C buses: wires swapped or joined, and two parts that answer to the same address. */
 
@@ -37,7 +37,17 @@ export function* buses(x: Circuit): Generator<Issue> {
   const netsWith = (id: Id, role: 'sda' | 'scl') => new Set(x.def(id).pins.filter((p) => p.role === role && x.connected(id, p)).map((p) => x.net(id, p.id)))
   const talkers = x.parts.map((c) => ({ c, board: isBoard(x.def(c.id)), sda: netsWith(c.id, 'sda'), scl: netsWith(c.id, 'scl') }))
     .filter((t) => t.sda.size || t.scl.size).sort((a, b) => Number(b.board) - Number(a.board))
-  const rolePins = (net: Net, id?: Id) => net.pins.filter((p) => p.pin.role && (!id || p.component === id))
+  /** The I2C pins of a part, by net. */
+  const byNet = (id: Id): ReadonlyMap<Net, Issue['pins']> => {
+    const found = new Map<Net, { component: Id; pin: string }[]>()
+    for (const p of x.def(id).pins) {
+      if (!p.role) continue
+      const net = x.net(id, p.id), pins = found.get(net) ?? []
+      found.set(net, pins)
+      pins.push({ component: id, pin: p.id })
+    }
+    return found
+  }
 
   const joined = new Set<Net>()
   for (const t of talkers) {
@@ -45,23 +55,30 @@ export function* buses(x: Circuit): Generator<Issue> {
       if (!t.scl.has(net) || joined.has(net)) continue
       joined.add(net)
       if (x.shorted.has(net.index)) continue
-      yield { id: `i2cjoined:${t.c.id}`, level: 'error', title: 'SDA et SCL sont reliés ensemble', detail: `Sur ${x.name(t.c.id)}, les deux fils de l’I2C se touchent. Sépare-les.`, pins: refs(rolePins(net, t.c.id)) }
+      yield { id: `i2cjoined:${t.c.id}`, level: 'error', title: 'SDA et SCL sont reliés ensemble', detail: `Sur ${x.name(t.c.id)}, les deux fils de l’I2C se touchent. Sépare-les.`, pins: byNet(t.c.id).get(net)! }
     }
   }
   const swapped = new Set<Id>()
+  /** The first talker on each net, by the pin it has there. */
+  const first = { sda: new Map<Net, number>(), scl: new Map<Net, number>() }
   for (const [i, t] of talkers.entries()) {
-    const wrong = (a: Set<Net>, b: Set<Net>) => [...a].filter((n) => b.has(n) && !joined.has(n) && !x.shorted.has(n.index))
-    for (const other of talkers.slice(0, i)) {
-      const nets = swapped.has(other.c.id) ? [] : [...wrong(t.sda, other.scl), ...wrong(t.scl, other.sda)]
-      if (!nets.length) continue
+    const usable = (nets: Set<Net>) => [...nets].filter((n) => !joined.has(n) && !x.shorted.has(n.index))
+    const sda = usable(t.sda), scl = usable(t.scl)
+    const at = Math.min(...sda.map((n) => first.scl.get(n) ?? Infinity), ...scl.map((n) => first.sda.get(n) ?? Infinity))
+    const other = talkers[at]
+    if (other) {
+      const nets = [...sda.filter((n) => other.scl.has(n)), ...scl.filter((n) => other.sda.has(n))]
+      const mine = byNet(t.c.id), theirs = byNet(other.c.id)
       swapped.add(t.c.id)
       yield {
         id: `i2cswap:${t.c.id}|${other.c.id}`, level: 'error', title: `SDA et SCL inversés sur ${x.name(t.c.id)}`,
         detail: `Ils sont croisés avec ceux de ${x.name(other.c.id)}. Relie SDA à SDA, et SCL à SCL.`,
-        pins: refs(nets.flatMap((n) => [...rolePins(n, t.c.id), ...rolePins(n, other.c.id)])),
+        pins: nets.flatMap((n) => [...mine.get(n)!, ...theirs.get(n)!]),
       }
-      break
+      continue
     }
+    for (const n of sda) if (!first.sda.has(n)) first.sda.set(n, i)
+    for (const n of scl) if (!first.scl.has(n)) first.scl.set(n, i)
   }
 
   const byAddress = new Map<string, { c: Component; address: number | string }[]>()
@@ -71,20 +88,22 @@ export function* buses(x: Circuit): Generator<Issue> {
     if (!sda || !scl || joined.has(sda)) continue
     const address = addressOf(x, t.c, sda, scl)
     const at = `${sda.index}/${scl.index}/${address}`
-    byAddress.set(at, [...(byAddress.get(at) ?? []), { c: t.c, address }])
+    const same = byAddress.get(at) ?? []
+    byAddress.set(at, same)
+    same.push({ c: t.c, address })
   }
   for (const same of byAddress.values()) {
     if (same.length < 2) continue
     const { c, address } = same[0]!
     const known = ADDRESSES[c.kind]
-    const supply = x.def(c.id).pins.find((p) => p.type === 'power_in')!.name
+    const supply = x.def(c.id).pins.find((p) => p.type === 'power_in')?.name // a module typed by hand may have none
     const sure = typeof address === 'number'
     yield {
       id: `address:${same.map((s) => s.c.id).join('|').slice(0, 180)}`, level: sure ? 'error' : 'warning',
       title: sure ? `Même adresse I2C : ${hex(address)}` : 'Même adresse I2C, sans doute',
       detail: `${list(same.map((s) => x.name(s.c.id)))} répondent en même temps. ${known?.pin && address === known.low ? `Relie ${known.pin} de l’un d’eux à ${supply} : il passe en ${hex(known.high!)}.`
         : 'Change l’adresse de l’un d’eux si sa carte le permet, puis écris-la dans sa valeur, par exemple (0x77).'}`,
-      pins: same.flatMap((s) => refs(rolePins(sdaNet(x, s.c.id), s.c.id))),
+      pins: same.flatMap((s) => byNet(s.c.id).get(sdaNet(x, s.c.id))!),
     }
   }
 }
